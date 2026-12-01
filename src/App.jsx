@@ -1,3 +1,4 @@
+import {warmCachedCarouselLogos} from "./core/carouselLogoWarmup.mjs";
 import CompanyWeeklySignup from "./components/CompanyWeeklySignup.jsx";
 import ExhibitionPlayerNotice, {markExhibitionPushOpened} from "./components/ExhibitionPlayerNotice.jsx";
 import {useClubExhibition} from "./storage/useClubExhibition.js";
@@ -2613,7 +2614,10 @@ const FANM_ENVIRONMENT_BADGE = FANM_DEVELOPMENT_DEPLOYMENT
       }
     : null;
 
-export default function App() { return <FieldRecoveryGate><MainApp /></FieldRecoveryGate>; }
+export default function App() {
+  useEffect(()=>{warmCachedCarouselLogos(activeFirebaseProjectId);},[]);
+  return <FieldRecoveryGate><MainApp /></FieldRecoveryGate>;
+}
 
 function MainApp() {
   const [nearbyClubRequest, setNearbyClubRequest] = useState(false);

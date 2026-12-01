@@ -1,3 +1,4 @@
+import {warmCarouselLogos,clubCarouselLogo} from "../core/carouselLogoWarmup.mjs";
 import {fieldLogoStudioRequest} from "../storage/fieldLogoStudioGateway.js";
 import {challengeDistanceKm, FANM_CHALLENGE_ORGANISERS} from "../../functions/clubChallengeLocation.mjs";
 import {clubChallengeRequest, clubChallengesEnabled} from "../storage/clubChallengeGateway.js";
@@ -759,6 +760,12 @@ export default function HomePage_HUB({
             const status = String(club?.status || "").trim().toLowerCase();
             return status !== "deleted" && club?.deleted !== true;
           });
+        // Display cards while member counts refresh.
+        if(cancelled)return;
+        const initialClubs=firebaseClubsRaw.length?firebaseClubsRaw:FALLBACK_CLUBS;
+        warmCarouselLogos(initialClubs.map(clubCarouselLogo));
+        setClubs(initialClubs.map(hydrateClubHubStats));
+        setLoadingClubs(false);
         const firebaseClubs = await Promise.all(
           firebaseClubsRaw.map(async (club) => {
             const hydratedClub = hydrateClubHubStats(club);

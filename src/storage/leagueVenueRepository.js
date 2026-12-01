@@ -1,3 +1,4 @@
+import {warmCarouselLogos,fieldCarouselLogo} from "../core/carouselLogoWarmup.mjs";
 import {
   getDownloadURL,
   getStorage,
@@ -92,6 +93,7 @@ export function watchLeagueVenues(onVenues, onError) {
   const publish = () => {
     const venues = (latest ?? readLeagueVenueCache()).filter(visibleField);
     if (latest !== null) rememberLeagueVenues(venues);
+    warmCarouselLogos(venues.map(fieldCarouselLogo));
     onVenues(venues);
   };
   const unsubscribe = onSnapshot(

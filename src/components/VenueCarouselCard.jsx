@@ -1,5 +1,5 @@
 import {fieldAlert} from './FieldDialog.jsx';
-import React, {useEffect, useState} from "react";
+import React, {useEffect, useMemo, useState} from "react";
 import {onAuthStateChanged} from "firebase/auth";
 import {auth} from "../firebaseConfig.js";
 import HomePage_HUB_ClubCard from "./HomePage_HUB/HomePage_HUB_ClubCard.jsx";
@@ -21,8 +21,9 @@ export default function VenueCarouselCard({venue, onEnter}) {
   }
   const location = [venue.location?.suburb, venue.location?.city].filter(Boolean).join(", ");
   const clubCount = venue.league?.activeSeason?.clubIds?.length;
-  const stockLogo = ["exclusive_stock", "local_designer"].includes(venue.branding?.logoSource) &&
-    validSpec(venue.branding?.spec) ? svgDataUrl(renderFieldLogo(venue.branding.spec, venue.name)) : "";
+  const stockLogo = useMemo(()=>["exclusive_stock", "local_designer"].includes(venue.branding?.logoSource) &&
+    validSpec(venue.branding?.spec) ? svgDataUrl(renderFieldLogo(venue.branding.spec, venue.name)) : "",
+    [venue.branding?.logoSource,venue.branding?.spec,venue.name]);
   const profile = {
     ...venue,
     image: stockLogo || venue.branding?.carouselLogo || venue.branding?.logoUrl || venue.logoUrl || venue.image || "",
