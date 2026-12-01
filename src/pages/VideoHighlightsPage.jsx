@@ -1,3 +1,4 @@
+import HighlightMatchCleanup from "../components/HighlightMatchCleanup.jsx";
 import HighlightGameNavigator from "../components/HighlightGameNavigator.jsx";
 import { partitionMatchHighlights, highlightMatchDay, highlightClipKey, UNASSIGNED_HIGHLIGHT_FIXTURE } from "../core/highlightFixtures.mjs";
 import ClubPageRibbon from '../components/ClubPageRibbon.jsx';
@@ -939,17 +940,15 @@ function HighlightCard({
           <div className="fanm-clip-surface">
       <HighlightThumbnail highlight={highlight} onWatched={onWatched} onFinish={()=>setIsExpanded(false)}
         playerActions={<>
-          {eligibleForLike && canLike && (
-            <button type="button" className="fanm-highlight-player-like" aria-pressed={isLiked}
-              onPointerDown={startLikeLongPress} onPointerUp={cancelLikeLongPress}
-              onPointerCancel={cancelLikeLongPress} onPointerLeave={cancelLikeLongPress}
-              onContextMenu={handleLikeContextMenu} onClick={handleLikeClick}>
-              <span aria-hidden="true">{isLiked ? "♥" : "♡"}</span> {isLiked ? (voteLabel ? "Voted" : "Liked") : (voteLabel || "Like")}
-              {Number(likeCount || 0) > 0 ? ` · ${Number(likeCount || 0)}` : ""}
-            </button>
-          )}
-          <button type="button" className="fanm-highlight-player-download"
-            onClick={()=>handleShare("download")}>Download</button>
+          <button type="button" className="fanm-highlight-player-like" aria-pressed={isLiked}
+            disabled={!eligibleForLike || !canLike}
+            title={!eligibleForLike ? "Likes are unavailable for this clip under the current voting rules." : !canLike ? "Sign in with an eligible account to like." : "Like this video"}
+            onPointerDown={startLikeLongPress} onPointerUp={cancelLikeLongPress}
+            onPointerCancel={cancelLikeLongPress} onPointerLeave={cancelLikeLongPress}
+            onContextMenu={handleLikeContextMenu} onClick={handleLikeClick}>
+            <span aria-hidden="true">{isLiked ? "♥" : "♡"}</span> {isLiked ? "Liked" : "Like"}
+            {Number(likeCount || 0) > 0 ? ` · ${Number(likeCount || 0)}` : ""}
+          </button>
           {canAttachToChat && (
             <button type="button" className="fanm-highlight-player-comment" onClick={()=>onAttachToClubChat?.(highlight)}>
               Comment
@@ -3260,11 +3259,13 @@ export function VideoHighlightsPage({
 
     try {
 
-      if ((highlight?.matchId || resolvedMatchId) && highlight?.clipId) {
+      const deleteClipId=highlight?.clipId||highlight?.id;
+      if(!(highlight?.matchId||resolvedMatchId)||!deleteClipId)throw Error("This clip has no valid match reference. Its records have been kept.");
+      if ((highlight?.matchId || resolvedMatchId) && deleteClipId) {
         await VideoHighlightsRepository.deleteRawHighlightFromFirebase({
           matchId: highlight.matchId || resolvedMatchId,
           clubId: activeClubId,
-          clipId: highlight.clipId,
+          clipId: deleteClipId,
           storagePath: highlight.storagePath,
         });
       }
@@ -5209,6 +5210,10 @@ export function VideoHighlightsPage({
           <HighlightGameNavigator fixtures={fixtureChoices} clips={categoryClips}
             value={fixtureFilter} onChange={setFixtureFilter}
             unassigned={UNASSIGNED_HIGHLIGHT_FIXTURE}/>
+          {isModerator&&<HighlightMatchCleanup kind="club" ownerId={activeClubId}
+            matchId={fixtureFilter&&fixtureFilter!==UNASSIGNED_HIGHLIGHT_FIXTURE?fixtureFilter:""}
+            label={fixtureChoices.find(game=>String(game.matchId)===String(fixtureFilter))?.label||"the selected game"}
+            onDeleted={loadHighlights}/>}
           <details className="fanm-game-folder-browser">
             <summary>Browse game folders</summary>
         {(mainTab==='currentWeek'||mainTab==='throwback')&&<HighlightMatchFolders kind="club" ownerId={activeClubId} voting={mainTab==='currentWeek'} fixtures={fixtureChoices} value={fixtureFilter} onChange={value=>{setFixtureFilter(value);}}/>}
