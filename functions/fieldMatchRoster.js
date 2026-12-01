@@ -11,6 +11,7 @@ async function loadFieldMatchRoster({
   const bookingVersions = {};
   const squadVersions = {};
   const squadFingerprints = {};
+  const matchColours = {};
   await Promise.all([fixture.clubAId, fixture.clubBId].map(async clubId=>{
     if (!(season.clubIds || []).includes(clubId)) {
       throw new Error("Both Clubs must be registered for this season.");
@@ -27,6 +28,7 @@ async function loadFieldMatchRoster({
       throw new Error(`${data.club?.name || "This club"} needs at least ${minimum} available players.`);
     }
     squadFingerprints[clubId] = data.submission.fingerprint;
+    matchColours[clubId] = data.submission.matchColour || "";
     const seasonSquad = {
       eligible: data.submission.players,
       updatedAt: data.squad?.updatedAt,
@@ -44,6 +46,6 @@ async function loadFieldMatchRoster({
     squads[clubId] = eligible;
   }));
   if(requireMinimum){const {assertOpponentColours}=await import("./opponentKitColours.mjs");assertOpponentColours(squads);}
-  return {squads, bookingVersions, squadVersions, squadFingerprints};
+  return {squads, bookingVersions, squadVersions, squadFingerprints, matchColours};
 }
 exports.loadFieldMatchRoster = loadFieldMatchRoster;

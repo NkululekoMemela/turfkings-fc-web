@@ -29,7 +29,7 @@ export default function FieldRecoveryGate({children}) {
  if(!recovery)return children;
  const {scope,context}=recovery;
  return <div className="app-root app-root--field"><div className="field-live-runtime">
-  {stats?<><button className="secondary-btn" onClick={()=>setStats(false)}>Return to match</button><VenueLeagueStatsPage venue={context.venue} season={context.season} clubs={context.teams} canCorrectResults={false} onBack={()=>setStats(false)}/></>:
+  {stats?<>{context.season?.recoverySummaryOnly && <p role="status">Offline recovery shows this match only. Full season statistics remain on the server.</p>}<button className="secondary-btn" onClick={()=>setStats(false)}>Return to match</button><VenueLeagueStatsPage venue={context.venue} season={context.season} clubs={context.teams} canCorrectResults={false} onBack={()=>setStats(false)}/></>:
    <VenueLiveMatchRuntime dataScope={scope} venue={context.venue} season={context.season} teams={context.teams}
     identity={{uid:user?.uid,name:user?.displayName||'Field official',role:'referee'}} activeRole="referee" canOperateMatch
     onControlState={setControls} onGoToStats={()=>setStats(true)} onBack={()=>{

@@ -1,3 +1,4 @@
+import HighlightGameNavigator from "../components/HighlightGameNavigator.jsx";
 import { partitionMatchHighlights, highlightMatchDay, highlightClipKey, UNASSIGNED_HIGHLIGHT_FIXTURE } from "../core/highlightFixtures.mjs";
 import HighlightFilters from '../components/HighlightFilters.jsx';
 import HighlightMatchFolders from '../components/HighlightMatchFolders.jsx';
@@ -808,7 +809,7 @@ function HighlightCard({
     if (!url) return;
 
     try {
-      if (canShare) {
+      if (shareType === "native" && canShare) {
         await navigator.share({
           title: highlight.title || "Club highlight",
           text: `${highlight.title || "Club highlight"} • ${matchupLabel}`,
@@ -947,6 +948,8 @@ function HighlightCard({
               {Number(likeCount || 0) > 0 ? ` · ${Number(likeCount || 0)}` : ""}
             </button>
           )}
+          <button type="button" className="fanm-highlight-player-download"
+            onClick={()=>handleShare("download")}>Download</button>
           {canAttachToChat && (
             <button type="button" className="fanm-highlight-player-comment" onClick={()=>onAttachToClubChat?.(highlight)}>
               Comment
@@ -3126,7 +3129,6 @@ export function VideoHighlightsPage({
     if (!confirmed) return;
 
     try {
-      removeLocalHighlight(highlight);
 
       if ((highlight?.matchId || resolvedMatchId) && highlight?.clipId) {
         await VideoHighlightsRepository.deleteRawHighlightFromFirebase({
@@ -3136,6 +3138,8 @@ export function VideoHighlightsPage({
           storagePath: highlight.storagePath,
         });
       }
+
+      removeLocalHighlight(highlight);
 
       await onDeleteHighlight?.(highlight);
       await loadHighlights();
@@ -5069,7 +5073,15 @@ export function VideoHighlightsPage({
         </div>
 
         {(mainTab==='currentWeek'||mainTab==='throwback')&&<HighlightFilters type={selectedFilter} onType={setSelectedFilter} player={selectedPlayerFilter} onPlayer={setSelectedPlayerFilter} viewed={watchedFilter} onViewed={setWatchedFilter} review={selectedTab} onReview={setSelectedTab} moderator={isModerator} players={playerOptions} rejected={(mainTab === "throwback" ? throwbackHighlights : currentWeekHighlights).some(clip => clip.status === "rejected")}/>}
+        {(mainTab==='currentWeek'||mainTab==='throwback')&&<>
+          <HighlightGameNavigator fixtures={fixtureChoices} clips={categoryClips}
+            value={fixtureFilter} onChange={setFixtureFilter}
+            unassigned={UNASSIGNED_HIGHLIGHT_FIXTURE}/>
+          <details className="fanm-game-folder-browser">
+            <summary>Browse game folders</summary>
         {(mainTab==='currentWeek'||mainTab==='throwback')&&<HighlightMatchFolders kind="field" ownerId={activeClubId} voting={mainTab==='currentWeek'} fixtures={fixtureChoices} value={fixtureFilter} onChange={value=>{setFixtureFilter(value);}}/>}
+          </details>
+        </>}
 
         {(mainTab === "currentWeek" || mainTab === "throwback") && !isModerator && scopedPendingHighlights.length > 0 && (
           <div className="tkh-system-note">

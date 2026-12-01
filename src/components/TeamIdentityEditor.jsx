@@ -2,6 +2,8 @@ import TeamColourPalette from "./TeamColourPalette.jsx";
 import React from "react";
 
 export const TEAM_COLOUR_OPTIONS = [
+  {name:"Orange",hex:"#F97316",emoji:"🟠",label:"Wear orange"},
+  {name:"Gold",hex:"#D4AF37",emoji:"🟡",label:"Wear gold"},
   {
     name: "Black",
     hex: "#0F172A",
