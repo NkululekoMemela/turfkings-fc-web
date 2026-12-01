@@ -1,3 +1,6 @@
+import BookingTermsDetails from "../legal/BookingTermsDetails.jsx";
+import { calculateLateBookingFee } from "../../functions/lateBookingPolicy.mjs";
+import { getActiveFirebaseFunctionsBaseUrl } from "../firebaseConfig.js";
 // src/pages/PaymentPage.jsx
 import React, { useEffect, useMemo, useState } from "react";
 import {
@@ -98,32 +101,7 @@ function derivePaymentStatus(amountDue, amountPaid, fallbackStatus = "unpaid") {
 }
 
 function getFunctionsBaseUrl() {
-  const viteEnv =
-    typeof import.meta !== "undefined" && import.meta.env
-      ? import.meta.env
-      : {};
-
-  const explicit = String(viteEnv.VITE_FUNCTIONS_BASE_URL || "").trim();
-  if (explicit) return explicit.replace(/\/$/, "");
-
-  const projectId = String(
-    viteEnv.VITE_FIREBASE_PROJECT_ID || activeFirebaseProjectId || ""
-  ).trim();
-  if (!projectId) return "";
-
-  const useFunctionsEmulator =
-    String(viteEnv.VITE_USE_FUNCTIONS_EMULATOR || "").trim() === "true";
-
-  if (
-    useFunctionsEmulator &&
-    typeof window !== "undefined" &&
-    (window.location.hostname === "localhost" ||
-      window.location.hostname === "127.0.0.1")
-  ) {
-    return `http://127.0.0.1:5001/${projectId}/${FUNCTIONS_REGION}`;
-  }
-
-  return `https://${FUNCTIONS_REGION}-${projectId}.cloudfunctions.net`;
+  return getActiveFirebaseFunctionsBaseUrl({});
 }
 
 async function postJson(url, body) {
@@ -157,6 +135,7 @@ export default function PaymentPage({
   activeClubId: explicitActiveClubId = "",
   isPracticeMode = false,
   practiceSessionId = null,
+  practiceCompanyFunding = false,
   dataScope = null,
   isAdmin = false,
   isCaptain = false,
@@ -302,6 +281,7 @@ export default function PaymentPage({
 
   const [signup, setSignup] = useState(null);
   const [loading, setLoading] = useState(true);
+  const [bookingTermsAccepted, setBookingTermsAccepted] = useState(false);
   const [creatingCheckout, setCreatingCheckout] = useState(false);
   const [verifyingPayment, setVerifyingPayment] = useState(false);
   const [error, setError] = useState("");
@@ -515,7 +495,14 @@ export default function PaymentPage({
       ? recomputedFullAmount
       : Number(signup?.amountDue ?? contextAmountDue ?? 0);
 
-  const amountToPayNow = unpaidTotalGames * costPerGame;
+  const lateBookingFee = calculateLateBookingFee({
+    policy: clubProfile?.bookingSettings?.lateBookingFee || {},
+    games: [
+      ...unpaidPrimaryWeeks.map(id => ({ id: `primary:${id}`, monthKey: String(id).slice(0, 7) })),
+      ...unpaidSecondWeeks.map(id => ({ id: `second:${id}`, monthKey: String(id).slice(0, 7) })),
+    ],
+  });
+  const amountToPayNow = unpaidTotalGames * costPerGame + lateBookingFee.amount;
   const captainContributionToPayNow = unpaidTotalGames * captainContributionPerGame;
   const platformUpliftToPayNow = unpaidTotalGames * platformUpliftPerGame;
   const fanmBookingFee = platformUpliftToPayNow;
@@ -555,6 +542,10 @@ export default function PaymentPage({
     // card transaction or real financial settlement may occur.
     // --------------------------------------------------------
     if (isPracticeMode) {
+      if (dataScope?.environment !== "practice") {
+        setError("The Practice booking session is unavailable. Return to Club and start a new session.");
+        return;
+      }
       setCreatingCheckout(true);
       setError("");
       setSlowPaymentMessage("");
@@ -611,7 +602,7 @@ export default function PaymentPage({
 
             // Explicitly distinguish this disposable football simulation
             // from a real payment-provider transaction.
-            paymentMethod: "Practice simulation",
+            paymentMethod: practiceCompanyFunding ? "Practice company authorisation" : "Practice simulation",
             paymentReference: `practice-${signupDocId}`,
             paymentIntentAmount: amountToPayNow,
             paymentStatus: simulatedFullyPaid ? "paid" : "part_paid",
@@ -638,6 +629,11 @@ export default function PaymentPage({
         setSlowPaymentMessage("");
       }
 
+      return;
+    }
+
+    if (!bookingTermsAccepted) {
+      setError("Review and accept the booking terms before paying.");
       return;
     }
 
@@ -691,6 +687,7 @@ export default function PaymentPage({
           unpaidSecondWeeks,
           costPerGame: captainContributionPerGame,
           serviceFeePerGame: platformUpliftPerGame,
+          quotedLateBookingFee: lateBookingFee.amount,
           paymentReference: buildReferenceLabel(primaryDisplayName),
           returnUrl,
           successUrl: returnUrl
@@ -843,6 +840,15 @@ export default function PaymentPage({
         {
           amountPaid: verifiedAmount,
           paymentStatus: nextStatus,
+
+          // This is genuine manual confirmation that money was received.
+          // Launch access overrides and Practice simulations use separate
+          // payment methods and must never produce payment notifications.
+          paymentMethod: "manual_admin_verify",
+          paymentSimulation: false,
+          paymentActuallyReceived: true,
+          paymentProviderContacted: false,
+
           adminNote: note,
           verifiedBy: verifier,
           verifiedAt: serverTimestamp(),
@@ -859,6 +865,22 @@ export default function PaymentPage({
       setVerifyingPayment(false);
     }
   }
+
+  if (isPracticeMode && practiceCompanyFunding) return (
+    <main className="page"><section className="card">
+      <h2>Practice company authorisation</h2>
+      <p>Confirm the selected match dates against simulated company funding. No player is charged and no invoice is created.</p>
+      <p>{[...new Set([...effectivePrimaryWeeks, ...effectiveSecondWeeks])].join(" · ")}</p>
+      {error && <p role="alert">{error}</p>}
+      {isFullyPaid
+        ? <button type="button" className="primary-btn" data-practice-guide="club-pay" onClick={onDone}>Continue with authorised booking</button>
+        : <button type="button" className="primary-btn" data-practice-guide="club-pay"
+            disabled={loading || creatingCheckout || amountToPayNow <= 0} onClick={handlePayNow}>
+            {creatingCheckout ? "Confirming…" : "Authorise practice booking"}
+          </button>}
+      <button type="button" className="secondary-btn" onClick={onBack}>Back</button>
+    </section></main>
+  );
 
   return (
     <div className="page payment-page">
@@ -952,6 +974,12 @@ export default function PaymentPage({
                       <strong>{formatCurrency(fanmBookingFee)}</strong>
                     </div>
                   ) : null}
+                  {lateBookingFee.amount > 0 && (
+                    <div className="summary-row">
+                      <span>Late booking fee ({lateBookingFee.lateGameCount} games)</span>
+                      <strong>{formatCurrency(lateBookingFee.amount)}</strong>
+                    </div>
+                  )}
                   <div className="summary-row">
                     <span>Paid so far</span>
                     <strong>{formatCurrency(amountPaid)}</strong>
@@ -963,14 +991,25 @@ export default function PaymentPage({
                 </div>
               ) : null}
 
+              {!isPracticeMode && isTurfKingsYoco && !isFullyPaid && (
+                <section className="payment-help-text" aria-label="Booking terms">
+                  <BookingTermsDetails/>
+                  <label>
+                    <input type="checkbox" checked={bookingTermsAccepted}
+                      onChange={event => setBookingTermsAccepted(event.target.checked)} />
+                    {" "}I accept the booking terms, including the cancellation, refund and delivery policies.
+                  </label>
+                </section>
+              )}
               {!isFullyPaid ? (
                 <button
                   type="button"
                   className="primary-btn payment-action-btn"
+                  data-practice-guide="club-pay"
                   disabled={
                     creatingCheckout ||
                     amountToPayNow <= 0 ||
-                    (!isPracticeMode && !isTurfKingsYoco)
+                    (!isPracticeMode && (!isTurfKingsYoco || !bookingTermsAccepted))
                   }
                   onClick={handlePayNow}
                 >

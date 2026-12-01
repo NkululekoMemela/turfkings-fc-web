@@ -1,3 +1,4 @@
+import {clubFixtureHighlightMatchId,clipBelongsToLiveFixture} from "../core/liveFixtureClips.mjs";
 // src/pages/SpectatorPage.jsx
 
 import React, { useEffect, useMemo, useState } from "react";
@@ -126,15 +127,16 @@ function getSpectatorTeamLabel(team = {}, short = false) {
 
 function SpectatorTeamBadge({ team, short = false }) {
   const identity = resolveSpectatorTeamIdentity(team);
+  const logo = team?.transparentLogoUrl || team?.logoUrl || team?.branding?.logoUrl || team?.image || identity?.logo32;
   const label = getSpectatorTeamLabel(team, short);
 
   return (
     <span className="fanm-live-team-badge spectator-team-badge">
       {identity?.type === "national" && identity.flag ? (
         <span className="fanm-live-team-flag">{identity.flag}</span>
-      ) : identity?.logo32 ? (
+      ) : logo ? (
         <img
-          src={identity.logo32}
+          src={logo}
           alt=""
           className="fanm-live-team-logo"
           onError={(event) => {
@@ -463,8 +465,6 @@ export function SpectatorPage(props) {
   const activeClubId =
     String(props.activeClubId || "turf-kings").trim();
   const dataScope = props.dataScope || null;
-  const liveHighlightsMatchId =
-    String(props.currentVideoHighlightsMatchId || "").trim();
   const matchDaySnapshot =
     props.matchDaySpectatorSnapshot &&
     typeof props.matchDaySpectatorSnapshot === "object"
@@ -478,7 +478,7 @@ export function SpectatorPage(props) {
   const hasUpcomingMatch =
     props.hasUpcomingMatch !== false;
   const highlightsClubId =
-    String(props.videoHighlightsClubId || "turf-kings").trim();
+    String(props.videoHighlightsClubId || activeClubId).trim();
 
   const [matchDoc, setMatchDoc] = useState(null);
   const [loading, setLoading] = useState(true);
@@ -487,17 +487,22 @@ export function SpectatorPage(props) {
   const [matchReelOpen, setMatchReelOpen] = useState(false);
   const [matchReelIndex, setMatchReelIndex] = useState(0);
 
-  const displayMatchDoc = matchDoc || matchDaySnapshot;
-  const highlightsMatchId = String(
-    matchDoc
-      ? liveHighlightsMatchId
-      : matchDaySnapshot?.videoHighlightsMatchId || ""
-  ).trim();
+  const external = props.externalView;
+  const displayMatchDoc = external ? external.match : matchDoc || matchDaySnapshot;
+  const highlightsMatchId = clubFixtureHighlightMatchId(
+    displayMatchDoc, dataScope?.seasonId || props.activeSeasonId,
+  );
+  const highlightsKey = highlightsMatchId && [
+    highlightsClubId, highlightsMatchId, displayMatchDoc?.matchNumber,
+    displayMatchDoc?.startedAtISO || displayMatchDoc?.createdAt?.toMillis?.(),
+    displayMatchDoc?.teamAId, displayMatchDoc?.teamBId,
+  ].join(":");
 
   // local countdown state for smoother timer
   const [localSecondsLeft, setLocalSecondsLeft] = useState(null);
 
   useEffect(() => {
+    if (external) return;
     const ref = dataScope
       ? getScopedMatchDoc(db, "current", dataScope)
       : getMatchDoc(db, "current", activeClubId);
@@ -545,27 +550,24 @@ export function SpectatorPage(props) {
     );
 
     return () => unsub();
-  }, [expectedMatchType, activeClubId, dataScope]);
+  }, [expectedMatchType, activeClubId, dataScope, Boolean(external)]);
 
   useEffect(() => {
-    setMatchHighlights([]);
-
-    return subscribeToMatchHighlights({
+    if (external || !highlightsKey || dataScope?.environment === "practice") return;
+    let active = true;
+    const stop = subscribeToMatchHighlights({
       matchId: highlightsMatchId,
       clubId: highlightsClubId,
-      onChange: setMatchHighlights,
-      onError: (error) => {
-        console.error(
-          "Spectator match-highlight listener failed:",
-          error
-        );
-        setMatchHighlights([]);
-      },
+      onChange: items => { if (active) setMatchHighlights({key: highlightsKey, items}); },
+      onError: () => { if (active) setMatchHighlights({key: highlightsKey, items: []}); },
     });
-  }, [highlightsMatchId, highlightsClubId]);
+    return () => { active = false; stop(); };
+  }, [highlightsKey, highlightsMatchId, highlightsClubId, dataScope?.environment, Boolean(external)]);
 
   const orderedMatchHighlights = useMemo(() => {
-    return [...matchHighlights].sort((a, b) => {
+    if (external) return external.clips || [];
+    const items = matchHighlights.key === highlightsKey ? matchHighlights.items : [];
+    return items.filter(clip => clipBelongsToLiveFixture(clip, {matchId: highlightsMatchId, match: displayMatchDoc})).sort((a, b) => {
       const aSeconds = getSpectatorHighlightSeconds(a);
       const bSeconds = getSpectatorHighlightSeconds(b);
 
@@ -578,7 +580,7 @@ export function SpectatorPage(props) {
         getSpectatorHighlightCreatedAt(b)
       );
     });
-  }, [matchHighlights]);
+  }, [matchHighlights, highlightsKey, highlightsMatchId, displayMatchDoc, external]);
 
   useEffect(() => {
     if (!orderedMatchHighlights.length) {
@@ -658,7 +660,7 @@ export function SpectatorPage(props) {
     return { goalsA: 0, goalsB: 0 };
   }, [displayMatchDoc, events, finalSummary, isFinished]);
 
-  const { goalsA, goalsB } = computedScores;
+  const { goalsA, goalsB } = external?.scores || computedScores;
 
   const teamAForDisplay = teamASnapshot || {
     id: teamAId,
@@ -759,14 +761,14 @@ export function SpectatorPage(props) {
     return () => clearInterval(id);
   }, [matchDoc, isFinished, localSecondsLeft]);
 
-  const hasLiveTimer =
-    localSecondsLeft != null && Number.isFinite(localSecondsLeft);
+  const displaySeconds = external ? external.secondsLeft : localSecondsLeft;
+  const hasLiveTimer = Number.isFinite(displaySeconds);
 
-  const timerText = hasLiveTimer ? formatSeconds(localSecondsLeft) : "--:--";
+  const timerText = hasLiveTimer ? formatSeconds(displaySeconds) : "--:--";
   const regulationTimeComplete =
     !isFinished &&
     hasLiveTimer &&
-    Number(localSecondsLeft) <= 0;
+    Number(displaySeconds) <= 0;
 
   const futureMatchDayLabel =
     formatNextSpectatorMatchDay(nextMatchDaySchedule);
@@ -780,7 +782,7 @@ export function SpectatorPage(props) {
           onClick={goBack}
           style={{ marginBottom: "0.75rem" }}
         >
-          ← Back to Home
+          {external?.backLabel || "← Back to Home"}
         </button>
 
         <h1>Spectator View</h1>
@@ -792,7 +794,7 @@ export function SpectatorPage(props) {
       </header>
 
       <section className="card">
-        {loading && (
+        {!external && loading && (
           <p className="muted" style={{ textAlign: "center" }}>
             Connecting to live match…
           </p>
@@ -821,9 +823,9 @@ export function SpectatorPage(props) {
           </div>
         )}
 
-        {errorText && (
+        {(external?.error || errorText) && (
           <p className="error-text" style={{ textAlign: "center" }}>
-            {errorText}
+            {external?.error || errorText}
           </p>
         )}
 
@@ -862,9 +864,10 @@ export function SpectatorPage(props) {
                   </span>
                 </>
               )}
+              {external?.phase && !isFinished && <span className="muted"> · {external.phase}</span>}
             </div>
 
-            {isFinished && (
+            {isFinished && (!external || nextMatchDaySchedule) && (
               <div
                 style={{
                   margin: "0 0 1rem",

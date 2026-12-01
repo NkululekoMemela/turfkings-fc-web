@@ -1,6 +1,14 @@
+import { partitionMatchHighlights, highlightMatchDay, highlightClipKey, UNASSIGNED_HIGHLIGHT_FIXTURE } from "../core/highlightFixtures.mjs";
+import ClubPageRibbon from '../components/ClubPageRibbon.jsx';
+import HighlightFilters from '../components/HighlightFilters.jsx';
+import HighlightMatchFolders from '../components/HighlightMatchFolders.jsx';
+import {highlightFixtureId,groupHighlightFixtures,clubHighlightFixtureOptions,highlightMatchesMode,filterHighlightClips} from "../core/highlightFixtures.mjs";
+import PremiumSelect from "../components/PremiumSelect.jsx";
 // src/pages/VideoHighlightsPage.jsx
 
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import ClipOptions from "../components/ClipOptions.jsx";
+import {HighlightPlaybackProvider,HighlightThumbnail} from "../components/HighlightPlayback.jsx";
 import ReactionUsersSheet from "../components/ReactionUsersSheet.jsx";
 import { createPortal } from "react-dom";
 import VideoHighlightsRepository, {
@@ -741,6 +749,10 @@ function HighlightCard({
     onLike?.(highlight);
   };
 
+  const eligibleForLike = (highlight.status === "approved" || isArchivedTopVotedClip(highlight)) &&
+    !(highlight.highlightEra === "throwback" || highlight.isThrowback) &&
+    ["goal", "save", "skill", "momish"].includes(highlight.normalizedType);
+
   const handleLikeContextMenu = (event) => {
     if (!Number(likeCount || 0)) return;
 
@@ -748,7 +760,6 @@ function HighlightCard({
     cancelLikeLongPress();
     onShowLikes?.(highlight, likerUsers);
   };
-  const missingBadges = getMissingBadges(highlight);
   const matchupLabel = getMatchupLabel(highlight, teams, matchType);
   const canShare = typeof navigator !== "undefined" && typeof navigator.share === "function";
   const canDeleteHighlight =
@@ -924,57 +935,30 @@ function HighlightCard({
         </button>
       ) : (
         <>
-          <div className="tkh-card-progress">
-            <span>
-              Clip {feedPosition || 1} of {feedTotal || 1}
-            </span>
-            <span className={isWatched ? "is-complete" : ""}>
-              {isWatched ? "✓ Watched" : "New"}
-            </span>
-          </div>
-      <div className="tkh-card-top">
-        <div className="tkh-card-title-block">
-          <div className="tkh-player-name">
-  {String(highlight.playerName || "")
-    .trim()
-    .split(" ")[0]}
-</div>
-          <div className="tkh-clip-title">
-            {String(highlight.title || "")
-              .replace(/\bby\s+([A-Za-zÀ-ÿ'-]+)\s+([A-Za-zÀ-ÿ'-]+)/i, "by $1")}
-          </div>
-        </div>
-
-        <div style={{ display: "grid", gap: "0.35rem", justifyItems: "end" }}>
-          {(highlight.highlightEra === "throwback" || highlight.isThrowback) && (
-            <span className="tkh-throwback-badge">Throwback ✨</span>
+          <div className="fanm-clip-surface">
+      <HighlightThumbnail highlight={highlight} onWatched={onWatched} onFinish={()=>setIsExpanded(false)}
+        playerActions={<>
+          {eligibleForLike && canLike && (
+            <button type="button" className="fanm-highlight-player-like" aria-pressed={isLiked}
+              onPointerDown={startLikeLongPress} onPointerUp={cancelLikeLongPress}
+              onPointerCancel={cancelLikeLongPress} onPointerLeave={cancelLikeLongPress}
+              onContextMenu={handleLikeContextMenu} onClick={handleLikeClick}>
+              <span aria-hidden="true">{isLiked ? "♥" : "♡"}</span> {isLiked ? (voteLabel ? "Voted" : "Liked") : (voteLabel || "Like")}
+              {Number(likeCount || 0) > 0 ? ` · ${Number(likeCount || 0)}` : ""}
+            </button>
           )}
-          {!compactWinner && (
-            <span className={`tkh-status-badge ${statusClass(highlight.status)}`}>
-              {statusBadgeLabel(highlight.status)}
-            </span>
+          {canAttachToChat && (
+            <button type="button" className="fanm-highlight-player-comment" onClick={()=>onAttachToClubChat?.(highlight)}>
+              Comment
+            </button>
           )}
-        </div>
-      </div>
-
-      <video
-        className="tkh-video"
-        controls
-        preload="metadata"
-        playsInline
-        src={highlight.mediaUrl}
-        onPlay={() => {
-          setIsExpanded(true);
-          onWatched?.(highlight);
-        }}
-        onEnded={() => {
-          onWatched?.(highlight);
-          setIsExpanded(false);
-        }}
+        </>}
       />
 
+      <span className="fanm-clip-type">{typeBadgeLabel(highlight.normalizedType)}</span>
+      <ClipOptions title={`Clip options · ${highlight.playerName||"Player"}`} onClose={()=>setShowShareMenu(false)}>
       <div className="tkh-badge-row">
-        <span className="tkh-type-badge">{typeBadgeLabel(highlight.normalizedType)}</span>
+
 
         <div
           style={{
@@ -997,7 +981,7 @@ function HighlightCard({
                 fontSize: "0.72rem",
               }}
             >
-              ✏️
+              ✏️ Edit clip
             </button>
           )}
 
@@ -1014,7 +998,7 @@ function HighlightCard({
                 fontSize: "0.72rem",
               }}
             >
-              🗑️
+              🗑️ Delete clip
             </button>
           )}
 
@@ -1025,6 +1009,7 @@ function HighlightCard({
             >
               <button
                 ref={shareButtonRef}
+                data-keep-clip-options="true"
                 type="button"
                 className="tkh-btn"
                 title="Share highlight"
@@ -1037,7 +1022,7 @@ function HighlightCard({
                   fontSize: "0.72rem",
                 }}
               >
-                ↗️
+                ↗ Share
               </button>
 
               {showShareMenu &&
@@ -1118,10 +1103,6 @@ function HighlightCard({
           )}
         </div>
 
-        {!compactWinner && missingBadges.map((badge) => (
-          <span key={badge} className="tkh-missing-badge">{badge}</span>
-        ))}
-
         {!compactWinner && needsPlayer(highlight) && (
           <button
             type="button"
@@ -1135,51 +1116,26 @@ function HighlightCard({
               background: "rgba(14,165,233,0.10)",
             }}
           >
-            Help identify player
+            Identify player
           </button>
         )}
       </div>
 
-      {!compactWinner && (
-        <div className="tkh-meta-row">
-          <span>{highlight.clubName}</span>
-          <span className="tkh-matchup-label">{matchupLabel}</span>
-          {!needsTeam(highlight) && (
-            <span>{highlight.teamName}</span>
-          )}
-        </div>
-      )}
+      {!compactWinner&&<div className="fanm-clip-details"><h3>Clip details</h3><p>{highlight.clubName} · {matchupLabel}{highlight.assist?` · Assist: ${highlight.assist}`:""}</p>{isModerator&&<p>Uploaded {formatDate(highlight.createdAt)}{highlight.createdByName?` by ${highlight.createdByName}`:""}</p>}</div>}
 
-      {!compactWinner && highlight.assist && (
-        <div className="tkh-soft-line">
-  Assist:{" "}
-  <strong>
-    {String(toTitleCaseLoose(highlight.assist) || "")
-      .trim()
-      .split(" ")[0]}
-  </strong>
-</div>
-      )}
-
-      {!compactWinner && isModerator && (
-        <div className="tkh-soft-line">
-          Uploaded {formatDate(highlight.createdAt)}
-          {highlight.createdByName
-            ? ` by ${String(highlight.createdByName)
-                .trim()
-                .split(" ")[0]}`
-            : ""}
-        </div>
-      )}
-
-      <div className="tkh-card-actions">
-        {(highlight.status === "approved" ||
-          isArchivedTopVotedClip(highlight)) &&
-          canLike &&
-          !(highlight.highlightEra === "throwback" || highlight.isThrowback) &&
-          ["goal", "save", "skill", "momish"].includes(
-            highlight.normalizedType
-          ) && (
+        {isModerator && highlight.status === "pending" && (
+          <>
+            <button type="button" className="tkh-btn tkh-btn-approve" onClick={() => onApprove?.(highlight)}>
+              Approve
+            </button>
+            <button type="button" className="tkh-btn tkh-btn-reject" onClick={() => onReject?.(highlight)}>
+              Reject
+            </button>
+          </>
+        )}
+      </ClipOptions>
+      <div className="tkh-card-actions fanm-clip-social">
+        {eligibleForLike && canLike && (
             <button
               type="button"
               className={`tkh-btn tkh-btn-vote ${
@@ -1217,13 +1173,7 @@ function HighlightCard({
             </button>
           )}
 
-        {(highlight.status === "approved" ||
-          isArchivedTopVotedClip(highlight)) &&
-          !canLike &&
-          !(highlight.highlightEra === "throwback" || highlight.isThrowback) &&
-          ["goal", "save", "skill", "momish"].includes(
-            highlight.normalizedType
-          ) && (
+        {eligibleForLike && !canLike && (
             <span
               className="tkh-btn tkh-btn-vote"
               title="Highlight votes"
@@ -1243,24 +1193,16 @@ function HighlightCard({
             className="tkh-btn"
             onClick={() => onAttachToClubChat?.(highlight)}
           >
-            💬 Chat
+            💬 Comment
           </button>
         )}
 
 
 
-        {isModerator && highlight.status === "pending" && (
-          <>
-            <button type="button" className="tkh-btn tkh-btn-approve" onClick={() => onApprove?.(highlight)}>
-              Approve
-            </button>
-            <button type="button" className="tkh-btn tkh-btn-reject" onClick={() => onReject?.(highlight)}>
-              Reject
-            </button>
-          </>
-        )}
+
 
       </div>
+          </div>
         </>
       )}
     </article>
@@ -1953,7 +1895,7 @@ function TopShelfAwardsWatch({
 }
 
 export function VideoHighlightsPage({
-  matchId,
+  matchId, initialMatchFilter="", fixtureOptions=[], fixtureResults=[], sharedExhibitionClips=[],
   activeClubId = "turf-kings",
   activeSeasonId = null,
   currentMatchNo = 1,
@@ -1974,20 +1916,23 @@ export function VideoHighlightsPage({
   onAttachHighlightToClubChat,
   onBack,
 }) {
+  const [fixtureFilter,setFixtureFilter]=useState(initialMatchFilter);
+  const routedFixture = useRef("");
+  useEffect(()=>{routedFixture.current = "";setFixtureFilter(initialMatchFilter||'');if(initialMatchFilter){setMainTab('currentWeek');setSelectedTab('approved');}},[initialMatchFilter]);
   const fileInputRef = useRef(null);
   const categorySelectorRef = useRef(null);
   const stickyCategoryTimerRef = useRef(null);
 
   const resolvedMatchId = useMemo(
     () =>
-      String(matchId || "").trim() ||
+      String((fixtureFilter !== UNASSIGNED_HIGHLIGHT_FIXTURE && fixtureFilter) || matchId || "").trim() ||
       buildFallbackMatchId({
         matchType,
         gameFormat,
         activeSeasonId,
         currentMatchNo,
       }),
-    [matchId, matchType, gameFormat, activeSeasonId, currentMatchNo]
+    [fixtureFilter, matchId, matchType, gameFormat, activeSeasonId, currentMatchNo]
   );
 
   const [firebaseHighlights, setFirebaseHighlights] = useState([]);
@@ -2059,15 +2004,13 @@ export function VideoHighlightsPage({
   const [showStickyCategories, setShowStickyCategories] = useState(false);
   const [loadingHighlights, setLoadingHighlights] = useState(true);
   const [clipPreviewsReady, setClipPreviewsReady] = useState(false);
-  const [splashDismissed, setSplashDismissed] = useState(false);
+  const [splashDismissed, setSplashDismissed] = useState(true);
   const [previewLoadStatus, setPreviewLoadStatus] = useState(
     "Loading match clips…"
   );
   const [loadError, setLoadError] = useState("");
 
-  const [curationResult, setCurationResult] = useState(null);
   const [runningCuration, setRunningCuration] = useState(false);
-  const [cleanupInProgress, setCleanupInProgress] = useState(false);
   const [curationNotice, setCurationNotice] = useState("");
 
   const [showUploadModal, setShowUploadModal] = useState(false);
@@ -2100,6 +2043,7 @@ export function VideoHighlightsPage({
   const [clipDuration, setClipDuration] = useState(null);
   const [clipType, setClipType] = useState("goal");
   const [highlightEra, setHighlightEra] = useState("current_week");
+  const [uploadMatchId, setUploadMatchId] = useState(null);
   const [playerName, setPlayerName] = useState("");
   const [assistName, setAssistName] = useState("");
   const [teamName, setTeamName] = useState("");
@@ -2314,9 +2258,7 @@ export function VideoHighlightsPage({
       const seen = new Set();
 
       const deduplicatedRaw = combinedRaw.filter((clip) => {
-        const key = String(
-          clip?.clipId || clip?.id || ""
-        ).trim();
+        const key = highlightClipKey(clip);
 
         if (!key) return true;
         if (seen.has(key)) return false;
@@ -2405,94 +2347,15 @@ export function VideoHighlightsPage({
   }, [votesByUser]);
 
   useEffect(() => {
-    setSplashDismissed(false);
+    setSplashDismissed(true);
     setClipPreviewsReady(false);
     setPreviewLoadStatus("Loading match clips…");
     loadHighlights();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [resolvedMatchId, activeClubId]);
 
-  useEffect(() => {
-    if (loadingHighlights) return undefined;
+  useEffect(()=>{if(!loadingHighlights){setPreviewLoadStatus("Highlights ready");setClipPreviewsReady(true);}},[loadingHighlights]);
 
-    let cancelled = false;
-    let finished = false;
-    let fallbackTimer = null;
-
-    const frame = window.requestAnimationFrame(() => {
-      const videos = Array.from(
-        document.querySelectorAll(
-          ".video-highlights-page .tkh-video"
-        )
-      ).slice(0, 3);
-
-      if (videos.length === 0) {
-        setPreviewLoadStatus("Highlights ready");
-        setClipPreviewsReady(true);
-        return;
-      }
-
-      let settledCount = 0;
-
-      const finish = () => {
-        if (cancelled || finished) return;
-        finished = true;
-        setPreviewLoadStatus("Your highlights are ready");
-        setClipPreviewsReady(true);
-      };
-
-      const settleVideo = () => {
-        settledCount += 1;
-
-        if (!cancelled && settledCount < videos.length) {
-          setPreviewLoadStatus(
-            `Preparing preview ${settledCount + 1} of ${videos.length}…`
-          );
-        }
-
-        if (settledCount >= videos.length) finish();
-      };
-
-      setPreviewLoadStatus(
-        `Preparing preview 1 of ${videos.length}…`
-      );
-
-      videos.forEach((video) => {
-        if (video.readyState >= 2) {
-          settleVideo();
-          return;
-        }
-
-        video.preload = "auto";
-        video.addEventListener("loadeddata", settleVideo, {
-          once: true,
-        });
-        video.addEventListener("error", settleVideo, {
-          once: true,
-        });
-        video.load();
-      });
-
-      fallbackTimer = window.setTimeout(finish, 12000);
-    });
-
-    return () => {
-      cancelled = true;
-      window.cancelAnimationFrame(frame);
-      if (fallbackTimer) window.clearTimeout(fallbackTimer);
-    };
-  }, [loadingHighlights]);
-
-  useEffect(() => {
-    if (splashDismissed) return undefined;
-
-    const previousOverflow = document.body.style.overflow;
-    document.body.style.overflow = "hidden";
-
-    return () => {
-      document.body.style.overflow = previousOverflow;
-    };
-  }, [splashDismissed]);
 
   useEffect(() => {
     return () => {
@@ -2502,9 +2365,10 @@ export function VideoHighlightsPage({
 
   const allHighlights = useMemo(() => {
     const combined = [
-      ...(Array.isArray(currentMatchDayHighlights) ? currentMatchDayHighlights : []),
       ...(Array.isArray(firebaseHighlights) ? firebaseHighlights : []),
+      ...(Array.isArray(currentMatchDayHighlights) ? currentMatchDayHighlights : []),
       ...(Array.isArray(localHighlights) ? localHighlights : []),
+      ...(Array.isArray(sharedExhibitionClips) ? sharedExhibitionClips : []),
     ];
 
     const seen = new Set();
@@ -2512,14 +2376,14 @@ export function VideoHighlightsPage({
     return combined
       .map((highlight, index) => normalizeHighlight(highlight, index))
       .filter((highlight) => {
-        const key = String(highlight?.id || highlight?.clipId || "").trim();
+        const key = highlightClipKey(highlight);
         if (!key) return true;
         if (seen.has(key)) return false;
         seen.add(key);
         return true;
       })
       .sort((a, b) => new Date(b.createdAt || 0).getTime() - new Date(a.createdAt || 0).getTime());
-  }, [currentMatchDayHighlights, firebaseHighlights, localHighlights]);
+  }, [currentMatchDayHighlights, firebaseHighlights, localHighlights, sharedExhibitionClips, matchType]);
 
   useEffect(() => {
     let cancelled = false;
@@ -2732,10 +2596,6 @@ export function VideoHighlightsPage({
     [allHighlights]
   );
 
-  const rejectedHighlights = useMemo(
-    () => allHighlights.filter((item) => item.status === "rejected"),
-    [allHighlights]
-  );
 
   const getHighlightDate = (item = {}) => {
     const value =
@@ -2762,296 +2622,59 @@ export function VideoHighlightsPage({
     return new Date(value);
   };
 
-  const isPreviousSeasonLeagueClip = (item = {}) => {
-    const searchable = [
-      item?.teamName,
-      item?.opponentName,
-      item?.homeTeam,
-      item?.awayTeam,
-      item?.title,
-      item?.description,
-      item?.matchId,
-      item?.fixtureId,
-      item?.seasonId,
-      item?.activeSeasonId,
-      item?.matchContext?.seasonId,
-    ]
-      .map((value) => String(value || "").toLowerCase())
-      .join(" ");
+  const { current: currentWeekHighlights, throwbacks: throwbackHighlights } = useMemo(
+    () => partitionMatchHighlights(allHighlights, archivedHighlights.map(normalizeHighlight), {
+      now: nowTick, fixtures: fixtureOptions, results: fixtureResults, mode: matchType,
+    }),
+    [allHighlights, archivedHighlights, nowTick, fixtureOptions, fixtureResults, matchType]
+  );
 
-    return (
-      searchable.includes("2026-s5") ||
-      searchable.includes("morocco") ||
-      searchable.includes("morroco") ||
-      searchable.includes("cabo verde") ||
-      searchable.includes("supa strikers") ||
-      searchable.includes("supa strickers")
-    );
+  useEffect(() => {
+    if (!initialMatchFilter || loadingHighlights || routedFixture.current === initialMatchFilter) return;
+    if (throwbackHighlights.some(clip => highlightFixtureId(clip) === initialMatchFilter) &&
+        !currentWeekHighlights.some(clip => highlightFixtureId(clip) === initialMatchFilter)) {
+      routedFixture.current = initialMatchFilter;
+      setMainTab("throwback");
+    } else if (currentWeekHighlights.some(clip => highlightFixtureId(clip) === initialMatchFilter)) {
+      routedFixture.current = initialMatchFilter;
+    }
+  }, [initialMatchFilter, loadingHighlights, currentWeekHighlights, throwbackHighlights]);
+
+  const scopedPendingHighlights = (mainTab === "throwback" ? throwbackHighlights : currentWeekHighlights)
+    .filter(clip => clip.status === "pending");
+
+  const uploadMatches = useMemo(() => {
+    const choices = [...fixtureOptions, ...fixtureResults.map(result => ({...result, matchId: result.id || result.matchId}))];
+    const today = highlightMatchDay(nowTick);
+    return [...new Map(choices.filter(fixture =>
+      fixture.matchId && fixture.label && highlightMatchDay(fixture.date) && highlightMatchDay(fixture.date) <= today
+    ).map(fixture => [fixture.matchId, fixture])).values()]
+      .sort((a,b) => highlightMatchDay(b.date).localeCompare(highlightMatchDay(a.date)));
+  }, [fixtureOptions, fixtureResults, nowTick]);
+  const selectedUploadMatch = uploadMatches.find(fixture =>
+    fixture.matchId === (uploadMatchId ?? fixtureFilter));
+
+  const categoryClips = useMemo(() => {
+    const clips = mainTab === "throwback" ? throwbackHighlights : currentWeekHighlights;
+    return filterHighlightClips(clips.filter(clip =>
+      selectedTab === "approved" ? clip.status === "approved" :
+        isModerator && clip.status === selectedTab
+    ), {type: selectedFilter, player: selectedPlayerFilter, viewed: watchedFilter, watchedIds: watchedClipIds});
+  }, [mainTab, currentWeekHighlights, throwbackHighlights, selectedTab, isModerator,
+    selectedFilter, selectedPlayerFilter, watchedFilter, watchedClipIds]);
+
+  const fixtureChoices = useMemo(() => clubHighlightFixtureOptions(
+    categoryClips, fixtureOptions, clip => getMatchupLabel(clip, teams, clip.matchType || matchType),
+    UNASSIGNED_HIGHLIGHT_FIXTURE, fixtureResults
+  ), [categoryClips, fixtureOptions, teams, matchType, fixtureResults]);
+  const fixtureLabel = clip => {
+    const entry = fixtureChoices.find(f => f.matchId === highlightFixtureId(clip, UNASSIGNED_HIGHLIGHT_FIXTURE));
+    return [entry?.label || "Match highlights", entry?.date].filter(Boolean).join(" · ");
   };
-
-  const currentWeekHighlights = useMemo(
-    () =>
-      allHighlights.filter((item) => {
-        if (
-          item?.highlightEra === "throwback" ||
-          item?.isThrowback === true ||
-          item?.archivedClubFeed === true ||
-          item?.weeklyVotingClosed === true ||
-          item?.votingLocked === true ||
-          item?.seasonWinner === true ||
-          Boolean(item?.archivedAtISO) ||
-          isPreviousSeasonLeagueClip(item)
-        ) {
-          return false;
-        }
-
-        const clipSeasonId =
-          String(getHighlightSeasonId(item) || "").trim();
-
-        if (
-          isLeagueMode &&
-          activeSeasonId &&
-          clipSeasonId &&
-          clipSeasonId !== String(activeSeasonId).trim()
-        ) {
-          return false;
-        }
-
-        const clipMatchId = String(
-          item?.matchId ||
-          item?.fixtureId ||
-          item?.matchContext?.matchId ||
-          ""
-        ).trim();
-
-        const clipDate = getHighlightDate(item);
-
-        if (Number.isNaN(clipDate.getTime())) {
-          return Boolean(
-            clipMatchId &&
-            resolvedMatchId &&
-            clipMatchId === resolvedMatchId
-          );
-        }
-
-        const windowEnd = votingDeadline.getTime();
-        const windowStart =
-          windowEnd - (7 * 24 * 60 * 60 * 1000);
-
-        return (
-          clipDate.getTime() > windowStart &&
-          clipDate.getTime() <= windowEnd
-        );
-      }),
-    [
-      allHighlights,
-      resolvedMatchId,
-      votingDeadline,
-      activeSeasonId,
-      isLeagueMode,
-    ]
+  const visibleHighlights = useMemo(
+    () => groupHighlightFixtures(categoryClips, fixtureFilter, UNASSIGNED_HIGHLIGHT_FIXTURE),
+    [categoryClips, fixtureFilter]
   );
-
-  const currentWeekCountdown = useMemo(() => {
-    const clipTimes = currentWeekHighlights
-      .map((clip) => getHighlightDate(clip).getTime())
-      .filter(Number.isFinite);
-
-    if (!clipTimes.length) return null;
-
-    /*
-     * The earliest clip marks the beginning of the current
-     * matchday/week voting batch. Voting remains open for five days.
-     */
-    const votingStartedAt = Math.min(...clipTimes);
-    const votingDurationMs =
-      5 * 24 * 60 * 60 * 1000;
-    const closesAt = votingStartedAt + votingDurationMs;
-    const remainingMs = Math.max(0, closesAt - nowTick);
-
-    const wholeDays = Math.floor(
-      remainingMs / (24 * 60 * 60 * 1000)
-    );
-    const wholeHours = Math.floor(
-      (remainingMs % (24 * 60 * 60 * 1000)) /
-      (60 * 60 * 1000)
-    );
-
-    const elapsedPercentage = Math.min(
-      100,
-      Math.max(
-        0,
-        ((nowTick - votingStartedAt) / votingDurationMs) * 100
-      )
-    );
-
-    return {
-      closesAt,
-      remainingMs,
-      wholeDays,
-      wholeHours,
-      elapsedPercentage,
-      label:
-        remainingMs <= 0
-          ? "Voting window complete"
-          : wholeDays > 0
-          ? `${wholeDays}d ${wholeHours}h remaining`
-          : `${wholeHours}h remaining`,
-    };
-  }, [currentWeekHighlights, nowTick]);
-
-  const throwbackHighlights = useMemo(
-    () =>
-      allHighlights.filter((item) => {
-        const isThrowback =
-          item?.highlightEra === "throwback" ||
-          item?.isThrowback === true;
-
-        return (
-          isThrowback &&
-          item?.status === "approved" &&
-          Boolean(getHighlightMediaUrl(item))
-        );
-      }),
-    [allHighlights]
-  );
-
-  const scopedApprovedHighlights = useMemo(
-    () => allHighlights.filter((item) => item.status === "approved"),
-    [allHighlights]
-  );
-
-  const scopedPendingHighlights = useMemo(
-    () => allHighlights.filter((item) => item.status === "pending"),
-    [allHighlights]
-  );
-
-  const scopedRejectedHighlights = useMemo(
-    () => allHighlights.filter((item) => item.status === "rejected"),
-    [allHighlights]
-  );
-
-  const tabHighlights = useMemo(() => {
-    if (selectedTab === "pending") return scopedPendingHighlights;
-    if (selectedTab === "rejected") return scopedRejectedHighlights;
-    return scopedApprovedHighlights;
-  }, [selectedTab, scopedApprovedHighlights, scopedPendingHighlights, scopedRejectedHighlights]);
-
-  const visibleHighlights = useMemo(() => {
-    const isThrowbackClip = (item) =>
-      item?.highlightEra === "throwback" ||
-      item?.isThrowback === true;
-
-    const belongsToCurrentWeek = (item) => {
-      if (
-        isThrowbackClip(item) ||
-        item?.archivedClubFeed === true ||
-        item?.weeklyVotingClosed === true ||
-        item?.votingLocked === true ||
-        item?.seasonWinner === true ||
-        Boolean(item?.archivedAtISO) ||
-        isPreviousSeasonLeagueClip(item)
-      ) {
-        return false;
-      }
-
-      const clipSeasonId =
-        String(getHighlightSeasonId(item) || "").trim();
-
-      if (
-        isLeagueMode &&
-        activeSeasonId &&
-        clipSeasonId &&
-        clipSeasonId !== String(activeSeasonId).trim()
-      ) {
-        return false;
-      }
-
-      const clipMatchId = String(
-        item?.matchId ||
-        item?.fixtureId ||
-        item?.matchContext?.matchId ||
-        ""
-      ).trim();
-
-      /*
-       * Upload date is the primary current-week identity.
-       * Match identity is only a fallback for undated clips.
-       */
-      const clipDate = getHighlightDate(item);
-      if (Number.isNaN(clipDate.getTime())) {
-        return Boolean(
-          clipMatchId &&
-          resolvedMatchId &&
-          clipMatchId === resolvedMatchId
-        );
-      }
-
-      const windowEnd = votingDeadline.getTime();
-      const windowStart =
-        windowEnd - (7 * 24 * 60 * 60 * 1000);
-
-      return (
-        clipDate.getTime() > windowStart &&
-        clipDate.getTime() <= windowEnd
-      );
-    };
-
-    let filtered = tabHighlights.filter((item) => {
-      if (mainTab === "currentWeek") {
-        return belongsToCurrentWeek(item);
-      }
-
-      if (mainTab === "throwback") {
-        return isThrowbackClip(item);
-      }
-
-      return false;
-    });
-
-    if (selectedFilter !== "all") {
-      filtered = filtered.filter(
-        (item) => item.normalizedType === selectedFilter
-      );
-    }
-
-    if (selectedPlayerFilter !== "all") {
-      filtered = filtered.filter(
-        (item) =>
-          safeLower(item?.playerName) ===
-          safeLower(selectedPlayerFilter)
-      );
-    }
-
-    if (watchedFilter !== "all") {
-      filtered = filtered.filter((item) => {
-        const clipId = String(
-          item?.clipId ||
-          item?.id ||
-          ""
-        ).trim();
-
-        const watched = watchedClipIds.has(clipId);
-
-        return watchedFilter === "watched"
-          ? watched
-          : !watched;
-      });
-    }
-
-    return filtered;
-  }, [
-    tabHighlights,
-    selectedFilter,
-    selectedPlayerFilter,
-    watchedFilter,
-    watchedClipIds,
-    mainTab,
-    resolvedMatchId,
-    votingDeadline,
-    activeSeasonId,
-    isLeagueMode,
-  ]);
 
   const voteCounts = useMemo(
     () => getVoteBuckets(localVotesByUser, approvedHighlights),
@@ -3243,6 +2866,7 @@ export function VideoHighlightsPage({
   }, [archiveSelection, onHighlightsSelectionChange]);
 
   const resetUpload = () => {
+    setUploadMatchId(null);
     setClipFile(null);
     setClipDuration(null);
     setClipType("goal");
@@ -3362,6 +2986,13 @@ export function VideoHighlightsPage({
       return;
     }
 
+    if (highlightEra !== "throwback" && !selectedUploadMatch) {
+      setUploadStage("failed");
+      setUploadStep("Choose the match played");
+      setUploadError("Choose a match for this clip, or use Throwbacks if the match is unknown.");
+      return;
+    }
+
     const basicError = validateFileBasics(clipFile);
     if (basicError) {
       setUploadStage("failed");
@@ -3420,17 +3051,30 @@ export function VideoHighlightsPage({
             ? "MOM-ish moment"
             : `MOM-ish moment by ${cleanPlayerName}`
           : cleanPlayerName === PENDING_PLAYER ? "Match clip" : `Highlight by ${cleanPlayerName}`,
+      playerMemberId: (() => {
+        const matching = members.filter(member => [member.fullName, member.shortName, ...(member.profileNameAliases || [])]
+          .some(name => String(name || "").trim().toLowerCase() === cleanPlayerName.toLowerCase()));
+        return matching.length === 1 ? matching[0].id : null;
+      })(),
       metadataComplete: cleanPlayerName !== PENDING_PLAYER && cleanTeamName !== PENDING_TEAM,
       needsPlayer: cleanPlayerName === PENDING_PLAYER,
       needsTeam: cleanTeamName === PENDING_TEAM,
       durationSeconds: Math.round(clipDuration),
       fileSizeBytes: clipFile.size,
-      matchId: resolvedMatchId,
+      matchId: selectedUploadMatch?.matchId || UNASSIGNED_HIGHLIGHT_FIXTURE,
+      matchDateISO: highlightMatchDay(selectedUploadMatch?.date) || null,
+      teamAName: selectedUploadMatch?.label?.split(/\s+vs\s+/i)[0] || null,
+      teamBName: selectedUploadMatch?.label?.split(/\s+vs\s+/i).slice(1).join(" vs ") || null,
+      teamAId: selectedUploadMatch?.teamAId || null,
+      teamBId: selectedUploadMatch?.teamBId || null,
+      teamALogoUrl: selectedUploadMatch?.teamALogoUrl || null,
+      teamBLogoUrl: selectedUploadMatch?.teamBLogoUrl || null,
+      seasonId: selectedUploadMatch?.matchType === "FRIENDLY" ? null : selectedUploadMatch?.seasonId || activeSeasonId || null,
       activeClubId,
       clubId: activeClubId,
-      activeSeasonId,
-      matchType,
-      gameFormat,
+      activeSeasonId: selectedUploadMatch?.seasonId || activeSeasonId || null,
+      matchType: selectedUploadMatch?.matchType || matchType,
+      gameFormat: selectedUploadMatch?.gameFormat || gameFormat,
       matchNo: currentMatchNo,
       createdBy: identityKey,
       createdByName: identityName,
@@ -3448,7 +3092,7 @@ export function VideoHighlightsPage({
 
       if (resolvedMatchId) {
         savedHighlight = await VideoHighlightsRepository.uploadAndSaveRawHighlight({
-          matchId: resolvedMatchId,
+          matchId: payload.matchId,
           clubId: activeClubId,
           file: clipFile,
           highlight: payload,
@@ -3579,6 +3223,7 @@ export function VideoHighlightsPage({
   };
 
   const handleApprove = async (highlight) => {
+    if (highlight?.source === "exhibition_shared") return;
     try {
       const updated = await persistStatus(highlight, "approved");
       await onApproveHighlight?.(updated);
@@ -3590,6 +3235,7 @@ export function VideoHighlightsPage({
   };
 
   const handleReject = async (highlight) => {
+    if (highlight?.source === "exhibition_shared") return;
     try {
       const updated = await persistStatus(highlight, "rejected");
       await onRejectHighlight?.(updated);
@@ -3600,21 +3246,24 @@ export function VideoHighlightsPage({
   };
 
   const handleDelete = async (highlight) => {
-    const confirmed = window.confirm("Delete this highlight permanently?");
+    if (highlight?.source === "exhibition_shared") return;
+    const confirmed = window.confirm("Permanently delete this video and its stored file? This cannot be undone.");
     if (!confirmed) return;
 
     try {
       removeLocalHighlight(highlight);
 
-      if (resolvedMatchId && highlight?.clipId) {
+      if ((highlight?.matchId || resolvedMatchId) && highlight?.clipId) {
         await VideoHighlightsRepository.deleteRawHighlightFromFirebase({
-          matchId: resolvedMatchId,
+          matchId: highlight.matchId || resolvedMatchId,
+          clubId: activeClubId,
           clipId: highlight.clipId,
           storagePath: highlight.storagePath,
         });
       }
 
       await onDeleteHighlight?.(highlight);
+      await loadHighlights();
     } catch (error) {
       console.error("[TK HIGHLIGHTS] Delete failed:", error);
       window.alert(error?.message || "Could not delete this highlight.");
@@ -3895,82 +3544,17 @@ export function VideoHighlightsPage({
       setRunningCuration(true);
       setCurationNotice("");
 
-      const result = await VideoHighlightsRepository.runVideoHighlightCuration({
-        matchId: resolvedMatchId,
-        highlights: approvedHighlights,
-        votesByUser: localVotesByUser,
-        curationMeta: {
-          matchType,
-          gameFormat,
-          activeSeasonId,
-          currentMatchNo,
-          teamContextText,
-        },
-      });
+      const {getActiveFirebaseFunctionsBaseUrl,auth}=await import('../firebaseConfig.js');
+      const user=auth.currentUser;if(!user?.emailVerified)throw Error('Sign in with your verified account.');
+      const response=await fetch(`${getActiveFirebaseFunctionsBaseUrl()}/closeHighlightWeek`,{method:'POST',headers:{'Content-Type':'application/json',Authorization:`Bearer ${await user.getIdToken()}`},body:JSON.stringify({kind:'club',ownerId:activeClubId,matchId:resolvedMatchId}),signal:AbortSignal.timeout(180000)});
+      const result=await response.json();if(!response.ok||result.error)throw Error(result.error||'Could not close weekly voting.');
+      await loadHighlights();setMainTab('winners');setCurationNotice('Weekly voting closed. Winners are preserved. Non-winning videos stay available for review in Throwbacks once the match week ends.');
 
-      setCurationResult(result);
-      setMainTab("currentWeek");
-      setSelectedTab("approved");
-      setSelectedFilter("all");
     } catch (error) {
       console.error("[TK HIGHLIGHTS] Curation failed:", error);
       window.alert(error?.message || "Could not run curation.");
     } finally {
       setRunningCuration(false);
-    }
-  };
-
-  const handleConfirmCleanup = async () => {
-    if (!isModerator || !curationResult) return;
-
-    const cleanupCandidates = Array.isArray(curationResult.cleanupCandidates)
-      ? curationResult.cleanupCandidates
-      : [];
-
-    const winners = getCurationWinners(curationResult);
-
-    const confirmed = window.confirm(
-      `Confirm cleanup? ${winners.length} winning clip${winners.length === 1 ? "" : "s"} will be archived permanently and ${cleanupCandidates.length} non-winning clip${cleanupCandidates.length === 1 ? "" : "s"} will be removed from the server.`
-    );
-
-    if (!confirmed) return;
-
-    try {
-      setCleanupInProgress(true);
-      setCurationNotice("");
-
-      const confirmCleanup =
-        VideoHighlightsRepository.confirmCleanupAndArchiveHighlights ||
-        VideoHighlightsRepository.confirmAndDeleteVideoCleanupCandidates;
-
-      const result = await confirmCleanup({
-        matchId: resolvedMatchId,
-        winners,
-        cleanupCandidates,
-        curationRunId: curationResult.curationRunId || "",
-        curationMeta: {
-          matchType,
-          gameFormat,
-          activeSeasonId,
-          currentMatchNo,
-          teamContextText,
-        },
-      });
-
-      (result?.deleted || []).forEach((clip) => removeLocalHighlight(clip));
-
-      await loadHighlights();
-      setMainTab("winners");
-      setCurationNotice(
-        `Cleanup complete. ${result?.archivedCount ?? winners.length} winner${(result?.archivedCount ?? winners.length) === 1 ? "" : "s"} archived and ${result?.deletedCount ?? cleanupCandidates.length} clip${(result?.deletedCount ?? cleanupCandidates.length) === 1 ? "" : "s"} removed.`
-      );
-      setCurationResult(null);
-    } catch (error) {
-      console.error("[TK HIGHLIGHTS] Cleanup failed:", error);
-      window.alert(error?.message || "Could not complete cleanup.");
-      await loadHighlights();
-    } finally {
-      setCleanupInProgress(false);
     }
   };
 
@@ -4079,7 +3663,7 @@ export function VideoHighlightsPage({
   };
 
   return (
-    <div className="page video-highlights-page">
+    <HighlightPlaybackProvider><div className="page video-highlights-page">
       <style>{`
         .video-highlights-page {
           padding-bottom: calc(92px + env(safe-area-inset-bottom, 0px));
@@ -5354,27 +4938,7 @@ export function VideoHighlightsPage({
         }
       `}</style>
 
-      <div className={`landing-header-sticky ${headerScrolled ? "is-scrolled" : ""}`}>
-        <header className="header">
-          <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: "0.75rem", width: "100%" }}>
-            <div className="header-title" style={{ minWidth: 0 }}>
-              <h1 style={{ margin: 0 }}>Video Highlights</h1>
-              <p className="subtitle tkh-ribbon-subtitle-line">
-                <strong>{isLeagueMode ? "League highlights" : "Friendly highlights"}</strong> • {teamContextText}
-              </p>
-            </div>
-            <button
-              className="secondary-btn"
-              onClick={onBack}
-              aria-label="Home"
-              title="Home"
-              style={{ minWidth: "46px", width: "46px", height: "46px", padding: 0, display: "inline-flex", alignItems: "center", justifyContent: "center", fontSize: "1.05rem", flexShrink: 0 }}
-            >
-              🏠
-            </button>
-          </div>
-        </header>
-      </div>
+      <ClubPageRibbon title={<>Video Highlights</>} onHome={onBack}/>
 
       {!splashDismissed &&
         typeof document !== "undefined" &&
@@ -5474,7 +5038,7 @@ export function VideoHighlightsPage({
               background: "linear-gradient(135deg, rgba(249,115,22,0.12), rgba(168,85,247,0.14))",
             }}
           >
-            Throwback ✨
+            Throwbacks ✨
           </button>
           </div>
         )}
@@ -5506,7 +5070,7 @@ export function VideoHighlightsPage({
                 ? "is-active"
                 : ""
             }
-            onClick={() => setMainTab("currentWeek")}
+            onClick={() => {setFixtureFilter("");setMainTab("currentWeek");}}
           >
             This Week
           </button>
@@ -5542,7 +5106,7 @@ export function VideoHighlightsPage({
                 ? "is-active"
                 : ""
             }
-            onClick={() => setMainTab("throwback")}
+            onClick={() => {setFixtureFilter("");setMainTab("throwback");}}
           >
             Club Memories
           </button>
@@ -5555,10 +5119,8 @@ export function VideoHighlightsPage({
                 showFeedFilters ? "is-active" : ""
               }`}
               onClick={() => {
-                setShowStickyCategories(true);
-                setShowFeedFilters((current) => !current);
+                document.querySelector('[data-highlight-filters]')?.scrollIntoView({behavior:'smooth',block:'center'});
               }}
-              aria-expanded={showFeedFilters}
             >
               Filters
             </button>
@@ -5578,12 +5140,12 @@ export function VideoHighlightsPage({
               type="button"
               className={`pill-toggle ${mainTab === "currentWeek" ? "pill-toggle-active" : ""}`}
               onClick={() => setMainTab("currentWeek")}
-              title={`Fresh clips competing this week. Voting closes ${votingDeadlineLabel}`}
+              title="Matches played this week, Monday to Sunday in South Africa."
             >
               <span className="tkh-category-title">This Week</span>
               <small>Fresh competition</small>
               <span className="tkh-category-count">
-                {currentWeekHighlights.length}
+                {currentWeekHighlights.filter(clip => isModerator || clip.status === "approved").length}
               </span>
             </button>
 
@@ -5621,259 +5183,20 @@ export function VideoHighlightsPage({
               type="button"
               className={`pill-toggle ${mainTab === "throwback" ? "pill-toggle-active" : ""}`}
               onClick={() => setMainTab("throwback")}
-              title="Special club moments curated by admins"
+              title="Older clips available to watch or review"
             >
-              <span className="tkh-category-title">Club Memories</span>
-              <small>Special moments</small>
+              <span className="tkh-category-title">Throwbacks</span>
+              <small>Older match clips</small>
               <span className="tkh-category-count">
-                {throwbackHighlights.length}
+                {throwbackHighlights.filter(clip => isModerator || clip.status === "approved").length}
               </span>
             </button>
           </div>
 
         </div>
 
-        {mainTab === "currentWeek" &&
-          currentWeekCountdown && (
-            <section
-              aria-label="Highlight voting countdown"
-              style={{
-                position: "relative",
-                overflow: "hidden",
-                width: "100%",
-                minWidth: 0,
-                boxSizing: "border-box",
-                marginBottom: "0.85rem",
-                padding: "0.82rem 0.9rem",
-                borderRadius: "17px",
-                border:
-                  currentWeekCountdown.remainingMs > 0
-                    ? "1px solid rgba(56,189,248,0.3)"
-                    : "1px solid rgba(250,204,21,0.34)",
-                background:
-                  "linear-gradient(135deg, rgba(8,47,73,0.92), rgba(15,23,42,0.97))",
-                boxShadow:
-                  "0 14px 30px rgba(2,132,199,0.12)",
-              }}
-            >
-              <div
-                style={{
-                  display: "flex",
-                  alignItems: "center",
-                  justifyContent: "space-between",
-                  gap: "0.75rem",
-                }}
-              >
-                <div style={{ minWidth: 0 }}>
-                  <div
-                    style={{
-                      color: "#7dd3fc",
-                      fontSize: "0.68rem",
-                      fontWeight: 900,
-                      letterSpacing: "0.08em",
-                      textTransform: "uppercase",
-                    }}
-                  >
-                    Voting countdown
-                  </div>
-
-                  <strong
-                    style={{
-                      display: "block",
-                      marginTop: "0.22rem",
-                      color: "#f8fafc",
-                      fontSize: "0.96rem",
-                    }}
-                  >
-                    {currentWeekCountdown.label}
-                  </strong>
-                </div>
-
-                <div
-                  aria-hidden="true"
-                  style={{
-                    flex: "0 0 auto",
-                    display: "grid",
-                    placeItems: "center",
-                    width: "42px",
-                    height: "42px",
-                    borderRadius: "14px",
-                    color: "#fde68a",
-                    background: "rgba(250,204,21,0.11)",
-                    border: "1px solid rgba(250,204,21,0.22)",
-                    fontSize: "1.15rem",
-                  }}
-                >
-                  ⏳
-                </div>
-              </div>
-
-              <div
-                style={{
-                  height: "5px",
-                  marginTop: "0.7rem",
-                  overflow: "hidden",
-                  borderRadius: "999px",
-                  background: "rgba(148,163,184,0.18)",
-                }}
-              >
-                <div
-                  style={{
-                    width:
-                      `${currentWeekCountdown.elapsedPercentage}%`,
-                    height: "100%",
-                    borderRadius: "inherit",
-                    background:
-                      "linear-gradient(90deg, #38bdf8, #22c55e, #facc15)",
-                    transition: "width 500ms ease",
-                  }}
-                />
-              </div>
-
-              <div
-                style={{
-                  marginTop: "0.52rem",
-                  color: "#cbd5e1",
-                  fontSize: "0.72rem",
-                  lineHeight: 1.35,
-                }}
-              >
-                Vote before{" "}
-                {new Date(
-                  currentWeekCountdown.closesAt
-                ).toLocaleDateString(undefined, {
-                  weekday: "short",
-                  day: "numeric",
-                  month: "short",
-                  hour: "2-digit",
-                  minute: "2-digit",
-                })}
-                . Winners advance; non-winners become deletion-eligible.
-              </div>
-            </section>
-          )}
-
-        {(mainTab === "currentWeek" || mainTab === "throwback") && (
-          <div className="tkh-feed-toolbar">
-            <div className="tkh-filter-summary">
-              <strong>
-                {mainTab === "throwback"
-                  ? "Previous Seasons"
-                  : "Current Season"}
-              </strong>
-              <span>
-                {visibleHighlights.length} clip
-                {visibleHighlights.length === 1 ? "" : "s"}
-              </span>
-            </div>
-
-            <button
-              type="button"
-              className={`tkh-filter-toggle ${
-                showFeedFilters ? "is-open" : ""
-              }`}
-              onClick={() =>
-                setShowFeedFilters((current) => !current)
-              }
-              aria-expanded={showFeedFilters}
-            >
-              <span aria-hidden="true">☰</span>
-              Filters
-              {[
-                selectedFilter !== "all",
-                selectedPlayerFilter !== "all",
-                watchedFilter !== "all",
-                isModerator && selectedTab !== "approved",
-              ].filter(Boolean).length > 0 && (
-                <strong>
-                  {
-                    [
-                      selectedFilter !== "all",
-                      selectedPlayerFilter !== "all",
-                      watchedFilter !== "all",
-                      isModerator && selectedTab !== "approved",
-                    ].filter(Boolean).length
-                  }
-                </strong>
-              )}
-            </button>
-
-            {showFeedFilters && (
-              <div className="tkh-feed-filter-fields">
-                {isModerator && (
-                  <label className="tkh-compact-select-label">
-                    Review status
-                    <select
-                      className="tkh-compact-select"
-                      value={selectedTab}
-                      onChange={(event) =>
-                        setSelectedTab(event.target.value)
-                      }
-                    >
-                      <option value="approved">Approved</option>
-                      <option value="pending">Pending review</option>
-                      {rejectedHighlights.length > 0 && (
-                        <option value="rejected">Rejected</option>
-                      )}
-                    </select>
-                  </label>
-                )}
-
-                <label className="tkh-compact-select-label">
-                  Moment
-                  <select
-                    className="tkh-compact-select"
-                    value={selectedFilter}
-                    onChange={(event) =>
-                      setSelectedFilter(event.target.value)
-                    }
-                  >
-                    {["all", "goal", "save", "skill", "other"].map(
-                      (filter) => (
-                        <option key={filter} value={filter}>
-                          {getFilterLabel(filter)}
-                        </option>
-                      )
-                    )}
-                  </select>
-                </label>
-
-                <label className="tkh-compact-select-label">
-                  Player
-                  <select
-                    className="tkh-compact-select"
-                    value={selectedPlayerFilter}
-                    onChange={(event) =>
-                      setSelectedPlayerFilter(event.target.value)
-                    }
-                  >
-                    <option value="all">All players</option>
-                    {playerOptions.map((name) => (
-                      <option key={name} value={name}>
-                        {name}
-                      </option>
-                    ))}
-                  </select>
-                </label>
-
-                <label className="tkh-compact-select-label">
-                  Viewed
-                  <select
-                    className="tkh-compact-select"
-                    value={watchedFilter}
-                    onChange={(event) =>
-                      setWatchedFilter(event.target.value)
-                    }
-                  >
-                    <option value="all">All clips</option>
-                    <option value="unwatched">Not watched</option>
-                    <option value="watched">Watched</option>
-                  </select>
-                </label>
-              </div>
-            )}
-          </div>
-        )}
+        {(mainTab==='currentWeek'||mainTab==='throwback')&&<HighlightFilters type={selectedFilter} onType={setSelectedFilter} player={selectedPlayerFilter} onPlayer={setSelectedPlayerFilter} viewed={watchedFilter} onViewed={setWatchedFilter} review={selectedTab} onReview={setSelectedTab} moderator={isModerator} players={playerOptions} rejected={(mainTab === "throwback" ? throwbackHighlights : currentWeekHighlights).some(clip => clip.status === "rejected")}/>}
+        {(mainTab==='currentWeek'||mainTab==='throwback')&&<HighlightMatchFolders kind="club" ownerId={activeClubId} voting={mainTab==='currentWeek'} fixtures={fixtureChoices} value={fixtureFilter} onChange={value=>{setFixtureFilter(value);}}/>}
 
         {(mainTab === "currentWeek" || mainTab === "throwback") && !isModerator && scopedPendingHighlights.length > 0 && (
           <div className="tkh-system-note">
@@ -5887,48 +5210,9 @@ export function VideoHighlightsPage({
           </div>
         )}
 
-        {isModerator && curationResult && (
-          <div className="tkh-curation-panel">
-            <div className="tkh-curation-title">
-              <span>⚠️ Cleanup preview</span>
-              <span className="tkh-curation-count">
-                {curationResult.cleanupCandidates?.length || 0} clip{(curationResult.cleanupCandidates?.length || 0) === 1 ? "" : "s"} will be removed
-              </span>
-            </div>
 
-            <div className="tkh-curation-summary">
-              <span>⭐ Winners: <strong>{getCurationWinners(curationResult).length}</strong></span>
-              <span>🧤 Best save: <strong>{curationResult.bestSave?.playerName || curationResult.bestSave?.title || "Pending"}</strong></span>
-              <span>🎯 Best skill: <strong>{curationResult.bestSkill?.playerName || curationResult.bestSkill?.title || "Pending"}</strong></span>
-            </div>
-
-            <div className="tkh-soft-line">
-              Review this before confirming. Winners remain; only non-selected clips are deleted from the server.
-            </div>
-
-            <div className="tkh-curation-actions">
-              <button
-                type="button"
-                className="tkh-btn tkh-btn-danger"
-                onClick={handleConfirmCleanup}
-                disabled={cleanupInProgress}
-              >
-                {cleanupInProgress ? "Cleaning..." : "Confirm Cleanup"}
-              </button>
-              <button
-                type="button"
-                className="tkh-btn"
-                onClick={() => setCurationResult(null)}
-                disabled={cleanupInProgress}
-              >
-                Cancel
-              </button>
-            </div>
-          </div>
-        )}
-
-        {(mainTab === "currentWeek" || mainTab === "throwback") && (
-          <>
+        {(mainTab === "currentWeek" || mainTab === "throwback") && Boolean(fixtureFilter) && (
+          <React.Fragment key={fixtureFilter}>
             {votingWindowClosed && (
               <div className="tkh-system-note">
                 Voting for this week has closed. Top Voted is now the main highlights hub, but you can still review current-week clips here.
@@ -5988,10 +5272,11 @@ export function VideoHighlightsPage({
                     isThrowback && !previousWasThrowback;
 
                   return (
-                    <React.Fragment key={highlight.id}>
+                    <React.Fragment key={`${highlightFixtureId(highlight,UNASSIGNED_HIGHLIGHT_FIXTURE)}:${highlight.id}`}>
+                      {(!previous||highlightFixtureId(previous,UNASSIGNED_HIGHLIGHT_FIXTURE)!==highlightFixtureId(highlight,UNASSIGNED_HIGHLIGHT_FIXTURE))&&<h3 className="fanm-highlight-fixture-heading">{fixtureLabel(highlight)}</h3>}
                       {shouldShowThrowbackDivider && (
                         <div className="tkh-throwback-divider">
-                          <strong>Throwback ✨</strong>
+                          <strong>Throwbacks ✨</strong>
                           <span>
                             Classic club memories, old rivalries, and nostalgic football moments.
                           </span>
@@ -6053,7 +5338,7 @@ export function VideoHighlightsPage({
                 })}
               </div>
             )}
-          </>
+          </React.Fragment>
         )}
 
         {mainTab === "topShelf" && (
@@ -6321,7 +5606,7 @@ export function VideoHighlightsPage({
 
               <label className="tkh-field">
                 <span>Clip type</span>
-                <select
+                <PremiumSelect
                   className="tkh-select"
                   value={editClipType}
                   onChange={(event) =>
@@ -6334,7 +5619,7 @@ export function VideoHighlightsPage({
                   <option value="skill">✨ Skill</option>
                   <option value="momish">😂 MOM-ish</option>
                   <option value="other">🎥 Other</option>
-                </select>
+                </PremiumSelect>
               </label>
 
               <label className="tkh-field">
@@ -6366,7 +5651,7 @@ export function VideoHighlightsPage({
 
               <label className="tkh-field">
                 <span>Player's team</span>
-                <select
+                <PremiumSelect
                   className="tkh-select"
                   value={editPlayerTeamName}
                   onChange={(event) =>
@@ -6382,7 +5667,7 @@ export function VideoHighlightsPage({
                       {name}
                     </option>
                   ))}
-                </select>
+                </PremiumSelect>
               </label>
 
               <label className="tkh-field">
@@ -6391,7 +5676,7 @@ export function VideoHighlightsPage({
                     ? "League Team A"
                     : "Match Team A"}
                 </span>
-                <select
+                <PremiumSelect
                   className="tkh-select"
                   value={editTeamAName}
                   onChange={(event) =>
@@ -6405,7 +5690,7 @@ export function VideoHighlightsPage({
                       {name}
                     </option>
                   ))}
-                </select>
+                </PremiumSelect>
               </label>
 
               <label className="tkh-field">
@@ -6414,7 +5699,7 @@ export function VideoHighlightsPage({
                     ? "League Team B"
                     : "Match Team B"}
                 </span>
-                <select
+                <PremiumSelect
                   className="tkh-select"
                   value={editTeamBName}
                   onChange={(event) =>
@@ -6428,7 +5713,7 @@ export function VideoHighlightsPage({
                       {name}
                     </option>
                   ))}
-                </select>
+                </PremiumSelect>
               </label>
 
               <datalist id="tkh-edit-player-options">
@@ -6497,7 +5782,7 @@ export function VideoHighlightsPage({
                       color: highlightEra === "throwback" ? "#fb923c" : "#4ade80",
                     }}
                   >
-                    {highlightEra === "throwback" ? "Throwback ✨" : "Current Week"}
+                    {highlightEra === "throwback" ? "Throwbacks ✨" : "Current Week"}
                   </span>
                 </h2>
                 <div className="tkh-help">
@@ -6554,6 +5839,18 @@ export function VideoHighlightsPage({
             </div>
 
             <div className="tkh-form-grid">
+              <div className="tkh-field" style={{gridColumn:"1 / -1"}}>
+                <label htmlFor="highlight-upload-match">Match played</label>
+                <PremiumSelect id="highlight-upload-match" className="tkh-select"
+                  value={selectedUploadMatch?.matchId || ""} disabled={uploading}
+                  onChange={event => setUploadMatchId(event.target.value)}>
+                  <option value="">{highlightEra === "throwback" ? "Match unknown" : "Choose the match"}</option>
+                  {uploadMatches.map(fixture => <option key={fixture.matchId} value={fixture.matchId}>
+                    {highlightMatchDay(fixture.date)} · {fixture.label}
+                  </option>)}
+                </PremiumSelect>
+              </div>
+
               <div className="tkh-field" style={{ gridColumn: "1 / -1" }}>
                 <label>Video file</label>
                 <input
@@ -6571,13 +5868,13 @@ export function VideoHighlightsPage({
 
               <div className="tkh-field">
                 <label>Type</label>
-                <select className="tkh-select" value={clipType} onChange={(e) => setClipType(e.target.value)} disabled={uploading}>
+                <PremiumSelect className="tkh-select" value={clipType} onChange={(e) => setClipType(e.target.value)} disabled={uploading}>
                   <option value="goal">⚽ Goal</option>
                   <option value="save">🧤 Save</option>
                   <option value="skill">✨ Skill</option>
                   <option value="momish">😂 MOM-ish</option>
                   <option value="other">🎥 Other</option>
-                </select>
+                </PremiumSelect>
               </div>
 
               {highlightEra !== "throwback" ? (
@@ -6709,7 +6006,7 @@ export function VideoHighlightsPage({
 
             {clipPreviewUrl && (
               <div style={{ marginTop: 12 }}>
-                <video className="tkh-preview-video" controls playsInline preload="metadata" src={clipPreviewUrl} />
+                <video className="tkh-preview-video" controls playsInline preload="auto" src={clipPreviewUrl} />
               </div>
             )}
 
@@ -6758,7 +6055,7 @@ export function VideoHighlightsPage({
           </div>
         </div>
       )}
-    </div>
+    </div></HighlightPlaybackProvider>
   );
 }
 

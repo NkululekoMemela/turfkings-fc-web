@@ -1,17 +1,31 @@
+import {fieldLogoStudioRequest} from "../storage/fieldLogoStudioGateway.js";
+import {challengeDistanceKm, FANM_CHALLENGE_ORGANISERS} from "../../functions/clubChallengeLocation.mjs";
+import {clubChallengeRequest, clubChallengesEnabled} from "../storage/clubChallengeGateway.js";
+import PremiumSelect from "../components/PremiumSelect.jsx";
+import FanmOperations from "../components/FanmOperations.jsx";
+import OrganizationArchiveControls, {canManageOrganizationArchive, confirmOrganizationArchive} from "../components/OrganizationArchiveControls.jsx";
+import { clubFounderName } from "../core/clubFounderCredit.mjs";
+import HubMarketingAdvert from "../components/HubMarketingAdvert.jsx";
+import CompanyClubWorkspace from "../components/CompanyClubWorkspace.jsx";
+import {clubsInCategory} from "../core/clubCategory.mjs";
+import "../styles/FieldIdentityHub.css";
+import {ownMembershipSnapshots} from "../storage/playerPrivacyGateway.js";
+import FirebaseEnvironmentControl from "../components/FirebaseEnvironmentControl.jsx";
+import { LEGAL } from "../legal/policies.js";
+import LegalSignature from "../components/LegalSignature.jsx";
+const CLUB_POLICY = LEGAL.club;
+import { ABOUT_RELEASE } from "../content/aboutRelease.js";
 // src/pages/HomePage_HUB.jsx
 
 import React, { useEffect, useMemo, useState } from "react";
 import {
-  addDoc,
   collection,
   doc,
   getDoc,
   getDocs,
-  serverTimestamp,
-  updateDoc,
 } from "firebase/firestore";
 import { onAuthStateChanged } from "firebase/auth";
-import { auth, db } from "../firebaseConfig";
+import { auth, db, isStagingFirebase } from "../firebaseConfig";
 import "../styles/HomePage_HUB.css";
 import HomePage_HUB_ClubCard from "../components/HomePage_HUB/HomePage_HUB_ClubCard.jsx";
 import { getClubFeaturedHighlight } from "../storage/VideoHighlightsRepository.js";
@@ -324,9 +338,9 @@ function getMissingClubRequirements(club = {}) {
 
   if (!club?.completion?.hasLogo) missing.push("Upload a club logo");
   if (!club?.completion?.hasPhotos) missing.push("Add up to 3 club/team photos");
-  if (!club?.completion?.hasBanking) missing.push("Add banking details");
+  if (club.clubType!=="company" && !club?.completion?.hasBanking) missing.push("Add banking details");
   if (!club?.completion?.hasLocation) missing.push("Complete club location");
-  if (!club?.completion?.hasSchedule) missing.push("Add weekly play day/time");
+  if (club.clubType!=="company" && !club?.completion?.hasSchedule) missing.push("Add weekly play day/time");
 
   return missing;
 }
@@ -375,7 +389,7 @@ const HUB_INFO_CONTENT = {
     body: [
       "Browse clubs using the rotating club cards or the interactive map.",
       "Select a club, open its club page, then choose Join Club.",
-      "Complete the sign-up form with your name, surname, Gmail address and contact number.",
+      "Complete the sign-up form with your name, surname, Google account email and contact number.",
       "Once registered, you can sign up for upcoming match days inside that club.",
     ],
   },
@@ -399,29 +413,11 @@ const HUB_INFO_CONTENT = {
   },
   about: {
     title: "About 5 Asides Near Me",
-    body: [
-      "September 2026 · Matchday Intelligence Edition",
-      "This release makes match-day planning, player development and club presentation smarter and clearer.",
-      "• Smarter lineup placement using player mentality and shooting profiles.",
-      "• Fairer goalkeeper, substitute, and positional rotations.",
-      "• Dedicated Mentality & Shooting player profiles.",
-      "• Improved club-badge visibility across cards, formations, tables, and team sheets.",
-      "• Unlimited isolated 15-minute Practice sessions.",
-      "• Improved News archiving and the renamed Video Highlights experience.",
-    ],
+    body: ABOUT_RELEASE,
   },
   terms: {
-    title: "Terms & Privacy",
-    body: [
-      "5 Asides Near Me is a football discovery, club management and match coordination platform.",
-      "Players and captains must provide honest and accurate information when joining or creating clubs.",
-      "Captains confirm that they are authorised to manage the club they create and must not create fake clubs, impersonate other clubs or collect money dishonestly.",
-      "Captains are responsible for using player contributions for legitimate football-related club costs, including field bookings and agreed club expenses.",
-      "The platform must not be used for fraud, money laundering, unlawful fundraising, fake club creation or any illegal financial activity.",
-      "5 Asides Near Me may suspend, hide, investigate or remove clubs that appear fraudulent, misleading, abusive or unlawful.",
-      "User information is used to operate the platform, manage club membership, support match coordination and communicate important club or support updates.",
-      "This is a starter platform policy and should be reviewed by a qualified legal professional before full commercial launch.",
-    ],
+    title: CLUB_POLICY.title,
+    body: CLUB_POLICY.sections.map(([heading, detail]) => `${heading}: ${detail}`),
   },
 };
 
@@ -480,8 +476,9 @@ export default function HomePage_HUB({
   onRegisterClub,
   onFindClub,
   onJoinClub,
-  onChallengeClub,
+  isPracticeMode = false,
   onNavigateToEntryPage,
+  onBackToWelcome,
 }) {
   const [showTour, setShowTour] = React.useState(false);
   const [clubFeaturedVideos, setClubFeaturedVideos] = useState({});
@@ -526,7 +523,53 @@ export default function HomePage_HUB({
   const [locationStatus, setLocationStatus] = useState("idle");
   const [clubSearchQuery, setClubSearchQuery] = useState("");
   const [clubFilter, setClubFilter] = useState("all");
+  const [clubCategoryView,setClubCategoryView]=useState(()=>{try{return sessionStorage.getItem("fanm:club-category")==="company"?"company":"community";}catch{return "community";}});
+  useEffect(()=>{try{sessionStorage.setItem("fanm:club-category",clubCategoryView);}catch{}},[clubCategoryView]);
+  const [companyWorkspaceOpen,setCompanyWorkspaceOpen]=useState(false);
+  const [operationsManagerUid,setOperationsManagerUid]=useState("");
+  useEffect(()=>{
+    if (!currentUser?.uid || !currentUser.emailVerified || isPracticeMode || canManageOrganizationArchive(currentUser)) return;
+    const controller=new AbortController();
+    fieldLogoStudioRequest({action:"organizationAccess",kind:"field"},controller.signal).then(result=>{
+      if (!controller.signal.aborted && result.canManage) setOperationsManagerUid(currentUser.uid);
+    }).catch(()=>{});
+    return ()=>controller.abort();
+  },[currentUser?.uid,currentUser?.emailVerified,isPracticeMode]);
+  const [operationsOpen, setOperationsOpen] = useState(false);
   const [challengeClub, setChallengeClub] = useState(null);
+  const [challengeCaptainScope, setChallengeCaptainScope] = useState("");
+  const [challengeVenue, setChallengeVenue] = useState("");
+  const [challengeTotal, setChallengeTotal] = useState("");
+  const [environmentToolsOpen, setEnvironmentToolsOpen] = useState(false);
+  const [homeColour, setHomeColour] = useState("#1d4ed8");
+  const [distanceAcknowledged, setDistanceAcknowledged] = useState(false);
+  const [serverDistanceWarning, setServerDistanceWarning] = useState("");
+  const [instigateHome, setInstigateHome] = useState("");
+  const [instigateAway, setInstigateAway] = useState("");
+  const [instigateClubs, setInstigateClubs] = useState([]);
+  const [instigateLoading, setInstigateLoading] = useState(false);
+  const [instigateLoadError, setInstigateLoadError] = useState("");
+  const isPlatformAdmin = isSuperAdmin(currentUser);
+  const isChallengeOrganiser = FANM_CHALLENGE_ORGANISERS.includes(normalizeEmail(currentUser?.email));
+  const canInstigate = clubChallengesEnabled && !isPracticeMode && currentUser?.emailVerified && isChallengeOrganiser;
+  const challengeDistance = challengeClub?.instigate
+    ? challengeDistanceKm(instigateClubs.find(club => club.id === instigateHome), instigateClubs.find(club => club.id === instigateAway))
+    : challengeDistanceKm(clubs.find(club => club.id === identity?.clubId), challengeClub);
+  const distanceWarning = challengeDistance > 20
+    ? `These Clubs are about ${Math.round(challengeDistance)} km apart (straight line). Check that you’ve selected the right Clubs and city.`
+    : serverDistanceWarning;
+  const instigationBlock = !currentUser?.emailVerified ? "Verify your FANM Google account to continue."
+    : isPracticeMode ? "Switch to Official to create a FANM Challenge."
+    : !clubChallengesEnabled ? (isStagingFirebase ? "Club challenges are disabled in this build." : "Open a Staging build to organise a FANM exhibition.") : "";
+  const challengeScope = `${currentUser?.uid || ""}:${identity?.clubId || ""}`;
+  useEffect(() => {
+    if (!clubChallengesEnabled || isPracticeMode || !currentUser?.emailVerified || !identity?.clubId) return;
+    const controller = new AbortController();
+    clubChallengeRequest("list", {clubId: identity.clubId, accessOnly: true}, controller.signal)
+      .then(({allowed}) => { if (allowed && !controller.signal.aborted) setChallengeCaptainScope(challengeScope); })
+      .catch(() => {});
+    return () => controller.abort();
+  }, [challengeScope, currentUser?.emailVerified, identity?.clubId, isPracticeMode]);
   const [challengeFormat, setChallengeFormat] = useState("5v5");
   const [challengeDate, setChallengeDate] = useState("");
   const [challengeKickoff, setChallengeKickoff] = useState("19:00");
@@ -591,9 +634,7 @@ export default function HomePage_HUB({
         if (!clubId) continue;
 
         try {
-          const membersSnap = await getDocs(
-            collection(db, "clubs", clubId, "members")
-          );
+          const membersSnap = await ownMembershipSnapshots(clubId);
 
           const matchedMemberDoc = membersSnap.docs.find((memberDoc) => {
             const member = memberDoc.data() || {};
@@ -697,6 +738,7 @@ export default function HomePage_HUB({
     clubs,
   ]);
 
+  const [archiveRefresh, setArchiveRefresh] = useState(0);
   useEffect(() => {
     let cancelled = false;
 
@@ -726,59 +768,15 @@ export default function HomePage_HUB({
 
             try {
               const membersSnap = await getDocs(
-                collection(db, "clubs", clubId, "members")
+                collection(db, "clubs", clubId, "publicMembers")
               );
 
-              const platformSuperAdminEmail =
-                "nkululekolerato@gmail.com";
-
               const activeAdministrators = membersSnap.docs
-                .map((memberDoc) => ({
-                  id: memberDoc.id,
-                  ...(memberDoc.data() || {}),
-                }))
-                .filter((member) => {
-                  const role = String(member?.role || "")
-                    .trim()
-                    .toLowerCase();
-
-                  const status = String(member?.status || "active")
-                    .trim()
-                    .toLowerCase();
-
-                  return (
-                    role === "admin" &&
-                    !["deleted", "withdrawn", "terminated"].includes(status)
-                  );
-                });
-
-              const delegatedAdministrator =
-                activeAdministrators.find((member) => {
-                  const email = String(member?.email || "")
-                    .trim()
-                    .toLowerCase();
-
-                  return (
-                    email &&
-                    email !== platformSuperAdminEmail
-                  );
-                }) || null;
-
-              const fallbackAdministrator =
-                activeAdministrators[0] || null;
-
-              const recognisedAdministrator =
-                delegatedAdministrator || fallbackAdministrator;
-
-              const displayLeaderName = String(
-                recognisedAdministrator?.fullName ||
-                recognisedAdministrator?.shortName ||
-                recognisedAdministrator?.name ||
-                hydratedClub?.captain?.name ||
-                hydratedClub?.captainName ||
-                hydratedClub?.captainFirstName ||
-                ""
-              ).trim();
+                .map(memberDoc => ({ id: memberDoc.id, ...(memberDoc.data() || {}) }))
+                .filter(member => String(member.role || "").toLowerCase() === "admin" &&
+                  !["deleted", "withdrawn", "terminated", "removed"].includes(
+                    String(member.status || "active").toLowerCase()));
+              const displayLeaderName = clubFounderName(hydratedClub, activeAdministrators);
 
               return {
                 ...hydratedClub,
@@ -820,7 +818,7 @@ export default function HomePage_HUB({
     return () => {
       cancelled = true;
     };
-  }, []);
+  }, [archiveRefresh]);
 
   /*
    * Launch-screen progress is deliberately capped below 100% until
@@ -928,7 +926,7 @@ export default function HomePage_HUB({
   const filteredVisibleClubs = useMemo(() => {
     const query = String(clubSearchQuery || "").trim().toLowerCase();
 
-    let nextClubs = [...visibleClubs];
+    let nextClubs = clubsInCategory(visibleClubs,clubCategoryView);
 
     if (clubFilter === "mine") {
       nextClubs = nextClubs.filter((club) => isUsersOwnClub(club));
@@ -947,7 +945,7 @@ export default function HomePage_HUB({
     }
 
     if (clubFilter === "admin") {
-      nextClubs = [...visibleClubs];
+      nextClubs = clubsInCategory(visibleClubs,clubCategoryView);
     }
 
     if (clubFilter === "new") {
@@ -995,7 +993,7 @@ export default function HomePage_HUB({
 
       return haystack.includes(query);
     });
-  }, [visibleClubs, clubSearchQuery, clubFilter, identity]);
+  }, [visibleClubs, clubSearchQuery, clubFilter, identity, clubCategoryView]);
 
   function normalizeNewClubForHome(club) {
     const fakeDocSnap = {
@@ -1050,11 +1048,46 @@ export default function HomePage_HUB({
 
 
   function canCurrentUserSendChallenge() {
-    const role = String(identity?.role || identity?.actingRole || identity?.realRole || "").toLowerCase();
-    return Boolean(currentUser?.email) && ["admin", "captain"].includes(role);
+    return clubChallengesEnabled && !isPracticeMode && challengeCaptainScope === challengeScope;
+  }
+
+  async function loadInstigateClubs() {
+    setInstigateLoading(true);setInstigateLoadError("");setInstigateClubs([]);
+    try {
+      const {clubs}=await clubChallengeRequest("instigateClubs",{});
+      setInstigateClubs(clubs||[]);
+    } catch (error) {
+      setInstigateLoadError(error.message || "Could not load Clubs.");
+    } finally {setInstigateLoading(false);}
+  }
+
+  function openInstigateMatch() {
+    if (!canInstigate) return;
+    setInstigateHome("");
+    setInstigateAway("");
+    setChallengeClub({instigate: true});
+    void loadInstigateClubs();
+    setHomeColour("#1d4ed8");
+    setDistanceAcknowledged(false);
+    setServerDistanceWarning("");
+    setChallengeFormat("11v11");
+    setChallengeDate("");
+    setChallengeKickoff("19:00");
+    setChallengeVenue("");
+    setChallengeTotal("2200");
+    setChallengeMessage("");
+    setChallengeError("");
+    setChallengeStatus("");
   }
 
   function openChallengeRequest(club) {
+    if (!canCurrentUserSendChallenge() || isUsersOwnClub(club)) return;
+    setChallengeVenue("");
+    setChallengeTotal("0");
+    const homeKit = clubs.find(item => item.id === identity?.clubId)?.homeColor;
+    setHomeColour(/^#[0-9a-f]{6}$/i.test(homeKit || "") ? homeKit : "#1d4ed8");
+    setDistanceAcknowledged(false);
+    setServerDistanceWarning("");
     setActiveClub(null);
     setActiveMapClub(null);
     setChallengeClub(club);
@@ -1069,33 +1102,10 @@ export default function HomePage_HUB({
   async function handleDeleteClub(club) {
     const clubId = String(club?.id || club?.clubId || "").trim();
 
-    if (!isSuperAdmin(currentUser)) {
-      window.alert("Only the super admin can delete clubs.");
-      return;
-    }
-
-    if (!clubId) {
-      window.alert("Could not identify this club.");
-      return;
-    }
-
-    const clubName = club?.name || clubId;
-    const typed = window.prompt(
-      `Type DELETE to remove ${clubName} from the public hub. This will hide the club but keep a record for audit purposes.`
-    );
-
-    if (typed !== "DELETE") return;
-
+    if (!canManageOrganizationArchive(currentUser) || !clubId || deletingClubId) return;
     try {
       setDeletingClubId(clubId);
-
-      await updateDoc(doc(db, "clubs", clubId), {
-        status: "deleted",
-        deleted: true,
-        deletedAt: serverTimestamp(),
-        deletedByEmail: currentUser?.email || "",
-        deletedByUid: currentUser?.uid || "",
-      });
+      if (!await confirmOrganizationArchive({kind: "club", id: clubId, name: club.name})) return;
 
       setClubs((current) => {
         const next = current.filter((item) => String(item?.id || item?.clubId || "") !== clubId);
@@ -1113,7 +1123,7 @@ export default function HomePage_HUB({
       setActiveMapClub(null);
     } catch (error) {
       console.error("[HomePage_HUB] Could not delete club:", error);
-      window.alert("Could not delete this club. Please try again.");
+      window.alert(error.message || "Could not archive this club. Please try again.");
     } finally {
       setDeletingClubId("");
     }
@@ -1123,18 +1133,19 @@ export default function HomePage_HUB({
     setChallengeError("");
     setChallengeStatus("");
 
-    if (!canCurrentUserSendChallenge()) {
-      setChallengeError("Only a signed-in club admin or captain can send a challenge.");
+    const instigated = Boolean(challengeClub?.instigate);
+    if (instigated ? !canInstigate : !canCurrentUserSendChallenge()) {
+      setChallengeError(instigated ? "Use your verified FANM superuser account in an Official build with challenges enabled." : "Only a verified Club captain can send a challenge.");
       return;
     }
 
-    if (!identity?.clubId) {
+    if (!instigated && !identity?.clubId) {
       setChallengeError("Open your own club first before sending challenges.");
       return;
     }
 
-    if (!challengeClub?.id) {
-      setChallengeError("Select a club to challenge.");
+    if (instigated ? (!instigateHome || !instigateAway || instigateHome === instigateAway) : !challengeClub?.id) {
+      setChallengeError(instigated ? "Select two different Clubs." : "Select a Club to challenge.");
       return;
     }
 
@@ -1143,48 +1154,35 @@ export default function HomePage_HUB({
       return;
     }
 
+    const total = challengeTotal.trim().replace(",", ".");
+    if (!/^\d{1,7}(?:\.\d{1,2})?$/.test(total)) {
+      setChallengeError("Enter the total each Club must collect. Use 0 for a free match.");
+      return;
+    }
+    const [rand, cents = ""] = total.split(".");
+    const clubTotalCents = Number(rand) * 100 + Number(cents.padEnd(2, "0"));
+
     try {
       setIsSubmittingChallenge(true);
 
-      const payload = {
-        challengerClubId: identity.clubId,
-        challengerClubName: identity.clubName || identity.clubShortName || "Challenger club",
-
-        challengerClubLogo:
-          identity?.logoUrl ||
-          identity?.clubLogoUrl ||
-          identity?.image ||
-          "",
-
-        challengerAdminEmail: currentUser?.email || identity?.email || "",
-        challengerAdminName: identity?.shortName || identity?.fullName || currentUser?.displayName || "Club admin",
-
-        targetClubId: challengeClub.id,
-        targetClubName: challengeClub.name || "Target club",
-
-        targetClubLogo:
-          challengeClub?.logoUrl ||
-          challengeClub?.image ||
-          "",
-
+      await clubChallengeRequest(instigated ? "instigate" : "send", {
+        homeClubId: instigated ? instigateHome : identity.clubId,
+        awayClubId: instigated ? instigateAway : challengeClub.id,
         format: challengeFormat,
         proposedDate: challengeDate,
         proposedKickoff: challengeKickoff,
-        message: challengeMessage.trim(),
-
-        status: "pending",
-        createdAt: serverTimestamp(),
-        createdAtMs: Date.now(),
-      };
-
-      await addDoc(collection(db, "clubs", challengeClub.id, "incomingChallenges"), payload);
-      await addDoc(collection(db, "clubChallenges"), payload);
-
-      setChallengeStatus("Challenge sent. The other club admin can review it once incoming challenges are connected.");
+        venue: challengeVenue,
+        clubTotalCents, ...(instigated ? {} : {homeColour}), distanceAcknowledged,
+        message: challengeMessage,
+      });
+      setChallengeStatus(instigated
+        ? "Invitations sent. Both captains must accept before signups open."
+        : "Challenge sent. The other captain can review it in their Club inbox.");
       setChallengeMessage("");
     } catch (error) {
       console.error("[HomePage_HUB] Challenge request failed:", error);
-      setChallengeError("Could not send the challenge request. Please try again.");
+      if (/km apart/i.test(error.message || "")) setServerDistanceWarning(error.message);
+      else setChallengeError(error.message || "Could not send the challenge.");
     } finally {
       setIsSubmittingChallenge(false);
     }
@@ -1196,6 +1194,10 @@ export default function HomePage_HUB({
     setActiveClub(null);
     setCompletionPromptClub(null);
 
+    if (!club) {
+      onFindClub?.();
+      return;
+    }
     if (club) {
       onJoinClub?.(club);
     }
@@ -1327,6 +1329,14 @@ export default function HomePage_HUB({
     return [...logos].sort(() => Math.random() - 0.5);
   }, []);
 
+  if (operationsOpen && !isPracticeMode && (canManageOrganizationArchive(currentUser) ||
+      (currentUser?.uid && operationsManagerUid===currentUser.uid))) {
+    return <FanmOperations director={canManageOrganizationArchive(currentUser)} user={currentUser}
+      onClose={()=>setOperationsOpen(false)}
+      onChallenge={canInstigate?()=>{setOperationsOpen(false);openInstigateMatch();}:null}
+      onOrganizationsChanged={()=>setArchiveRefresh(count=>count+1)}/>;
+  }
+
   return (
     <main className="homepage-hub-shell homepage-hub-shell--clubs-first">
       {startupVisible ? (
@@ -1399,21 +1409,13 @@ export default function HomePage_HUB({
                 )}
               </span>
 
-              <button
-                type="button"
-                className="hub-nav__primary"
-                onClick={() => {
-                  console.log("[HomePage_HUB] New Challenge clicked");
-                }}
-              >
-                New Challenge
-              </button>
+
             </>
           ) : (
             <button
               type="button"
               className="hub-nav__primary"
-              onClick={() => setSignupOpen(true)}
+              onClick={() => clubCategoryView==="company"?setCompanyWorkspaceOpen(true):setSignupOpen(true)}
             >
               Sign up free
             </button>
@@ -1421,10 +1423,15 @@ export default function HomePage_HUB({
         </nav>
       </header>
 
+
+
       <section className="hub-clubs-section hub-clubs-section--hero" id="hub-clubs">
         <div className="hub-section-head hub-section-head--clubs-first">
           <div>
             <span className="hub-kicker">Discover clubs near you</span>
+            <div style={{
+              display: "flex", alignItems: "center", gap: "10px",
+            }}>
             {isSuperAdmin(currentUser) ? (
               <button
                 type="button"
@@ -1437,9 +1444,30 @@ export default function HomePage_HUB({
                 Admin
               </button>
             ) : null}
+              <button
+                type="button"
+                onClick={() => onBackToWelcome?.()}
+                aria-label="Back to welcome"
+                title="Back to welcome"
+                style={{
+                  width: "44px", height: "44px", flexShrink: 0,
+                  display: "grid", placeItems: "center",
+                  borderRadius: "50%",
+                  border: "1px solid rgba(148,163,184,.3)",
+                  background: "rgba(15,23,42,.6)",
+                  color: "#a7f3d0", fontSize: "30px",
+                  lineHeight: 1, cursor: "pointer",
+                }}
+              >
+                <span aria-hidden="true">↶</span>
+              </button>
+            </div>
           </div>
         </div>
 
+
+
+        <p className="club-category-heading" aria-live="polite"><strong>{clubCategoryView==="company"?"Company clubs":"Community clubs"}</strong><span>{clubCategoryView==="company"?"Company-funded football":"Community-organised football"}</span></p>
         <div className="hub-club-filter-ribbon">
           <div className="hub-club-filter-ribbon__scroll">
             <button
@@ -1491,15 +1519,15 @@ export default function HomePage_HUB({
           <div className="hub-loading-card">Loading clubs...</div>
         ) : null}
 
-        <div className="hub-club-carousel" aria-label="Club carousel">
+        <div key={clubCategoryView} className="hub-club-carousel" aria-label={clubCategoryView==="company"?"Company Club carousel":"Community Club carousel"}>
           <button
             type="button"
-            className="hub-register-card"
-            onClick={() => setSignupOpen(true)}
+            className={`hub-register-card${clubCategoryView==="company"?" company-request-card":""}`}
+            onClick={() => clubCategoryView==="company"?setCompanyWorkspaceOpen(true):setSignupOpen(true)}
           >
             <span>+</span>
-            <strong>Register your club</strong>
-            <small>Free setup for captains</small>
+            <strong>{clubCategoryView==="company"?"Create a Company Club":"Register your club"}</strong>
+            <small>{clubCategoryView==="company"?"Free setup for creating a company team":"Free setup for captains"}</small>
           </button>
 
           {filteredVisibleClubs.map((club) => {
@@ -1518,12 +1546,15 @@ export default function HomePage_HUB({
                 onChallengeClub={openChallengeRequest}
                 onDeleteClub={handleDeleteClub}
                 canJoin={!isUsersOwnClub(club)}
-                canChallenge={canCurrentUserSendChallenge() && !isUsersOwnClub(club)}
-                canDelete={isSuperAdmin(currentUser)}
+                canChallenge={clubCategoryView==="community" && canCurrentUserSendChallenge() && !isUsersOwnClub(club)}
+                canDelete={canManageOrganizationArchive(currentUser)}
               />
             );
           })}
         </div>
+        <div className="club-category-switch" role="group" aria-label="Choose Club category">{[["community","Community"],["company","Company"]].map(([key,label])=><button key={key} type="button" data-category={key} aria-pressed={clubCategoryView===key} onClick={()=>{setClubCategoryView(key);setActiveMapClub(null);}}>{key==="company"&&<span className="club-category-crown" aria-hidden="true">♛</span>}{label} clubs</button>)}</div>
+
+
       </section>
 
       <section className="hub-map-section" aria-label="Club map preview">
@@ -1540,7 +1571,7 @@ export default function HomePage_HUB({
           <div className="hub-map-surface hub-map-surface--google">
             <HomePage_HUB_ClubGoogleMap
               apiKey={HAS_GOOGLE_MAPS_API_KEY ? GOOGLE_MAPS_API_KEY : ""}
-              clubs={clubFilter === "admin" ? visibleClubs : filteredVisibleClubs}
+              clubs={filteredVisibleClubs}
               onSelectClub={setActiveMapClub}
             />
           </div>
@@ -1577,7 +1608,21 @@ export default function HomePage_HUB({
         </div>
       </section>
 
-      <footer className="hub-footer-brand">
+
+
+      <HubMarketingAdvert audience="club"/>
+      {isChallengeOrganiser && !canManageOrganizationArchive(currentUser) && <section className="hub-fanm-challenge-shortcut" aria-label="FANM exhibition organiser">
+        <div><strong>FANM Club vs Club Exhibition</strong><p>Invite two Clubs to a FANM-hosted match.</p></div>
+        <button type="button" className="hub-fanm-create-button" disabled={!canInstigate} onClick={openInstigateMatch}><span aria-hidden="true">⚔</span> Create FANM Challenge</button>
+        {instigationBlock && <p role="status">{instigationBlock}</p>}
+      </section>}
+      {(canManageOrganizationArchive(currentUser) || (currentUser?.uid && operationsManagerUid === currentUser.uid)) && !isPracticeMode && <>
+        <button type="button" className="fanm-operations-entry" onClick={() => setOperationsOpen(true)}>
+          <span aria-hidden="true">◈</span><span><strong>FANM Operations</strong><small>Management desk</small></span><span aria-hidden="true">›</span>
+        </button>
+
+      </>}
+      <footer className="hub-footer-brand hub-footer-brand--flush-photo club-marketing-footer fanm-marketing-split">
         <div className="hub-footer-logo-stage">
           {footerLogoRotation.map((logo, index) => (
             <img
@@ -1596,8 +1641,7 @@ export default function HomePage_HUB({
           <span className="hub-kicker">Club-first football</span>
           <h2>Find football. Play today.</h2>
           <p>
-            5 Asides Near Me connects players, captains, payments, highlights
-            and club discovery in one clean football platform.
+            Community clubs organise their own football. Company clubs join through FANM for company-funded football. Play, connect and share your best moments.
           </p>
           <div className="hub-footer-actions">
             <button
@@ -1607,132 +1651,59 @@ export default function HomePage_HUB({
             >
               Take the tour
             </button>
+            <button type="button" className="hub-footer-help-button"
+              aria-haspopup="dialog"
+              onClick={() => setHubInfoModal({
+                title: "How can we help?", body: [], isHelp: true,
+              })}>
+              Help? <span aria-hidden="true">🎧</span>
+            </button>
           </div>
 
         </section>
-
-        <div className="hub-premium-footer-panels" aria-label="5 Asides Near Me support, FAQs and quick links">
-          <section className="hub-premium-footer-card">
-            <h3>Need help? <span>🎧</span></h3>
-
-            <a className="hub-premium-footer-row" href="mailto:support@5asidesnearme.com">
-              <span className="hub-premium-footer-icon">✉️</span>
-              <span>
-                <strong>Email us</strong>
-                <small>support@5asidesnearme.com</small>
-              </span>
-              <em>›</em>
-            </a>
-
-            <a className="hub-premium-footer-row" href="https://wa.me/27762849740" target="_blank" rel="noreferrer">
-              <span className="hub-premium-footer-icon">💬</span>
-              <span>
-                <strong>Chat on WhatsApp</strong>
-                <small>We’re here to help</small>
-              </span>
-              <em>›</em>
-            </a>
-
-            <div className="hub-premium-footer-row hub-premium-footer-row--static">
-              <span className="hub-premium-footer-icon">🕒</span>
-              <span>
-                <strong>Support hours</strong>
-                <small>Mon–Fri: 08:00–18:00 SAST</small>
-              </span>
-            </div>
-          </section>
-
-          <section className="hub-premium-footer-card">
-            <h3>FAQs <span>❔</span></h3>
-            <button type="button" className="hub-premium-footer-row" onClick={() => openHubInfoModal("joinClub")}>
-              <span><strong>How do I join a club?</strong></span>
-              <em>›</em>
-            </button>
-            <button type="button" className="hub-premium-footer-row" onClick={() => openHubInfoModal("payments")}>
-              <span><strong>How do payments work?</strong></span>
-              <em>›</em>
-            </button>
-            <button type="button" className="hub-premium-footer-row" onClick={() => openHubInfoModal("challengeClub")}>
-              <span><strong>How do I challenge another club?</strong></span>
-              <em>›</em>
-            </button>
-            <button type="button" className="hub-premium-footer-view-all" onClick={() => openHubInfoModal("joinClub")}>
-              View FAQs <span>›</span>
-            </button>
-          </section>
-
-          <section className="hub-premium-footer-card">
-            <h3>Quick links <span>🔗</span></h3>
-            <button
-              type="button"
-              className="hub-premium-footer-row"
-              onClick={() => openHubInfoModal("about")}
-            >
-              <span className="hub-premium-footer-icon">👥</span>
-              <span><strong>About 5 Asides Near Me</strong></span>
-              <em>›</em>
-            </button>
-            <button type="button" className="hub-premium-footer-row" onClick={() => openHubInfoModal("terms")}>
-              <span className="hub-premium-footer-icon">📄</span>
-              <span><strong>Terms & Privacy</strong></span>
-              <em>›</em>
-            </button>
-            <button type="button" className="hub-premium-footer-row" onClick={() => openHubContactModal("feedback")}>
-              <span className="hub-premium-footer-icon">💬</span>
-              <span><strong>Send feedback</strong></span>
-              <em>›</em>
-            </button>
-          </section>
-        </div>
-
-        <details className="hub-mobile-help-accordion">
-          <summary>Help? <span>🎧</span></summary>
-
-          <details className="hub-mobile-help-group">
-            <summary>✉️ Need help?</summary>
-            <a href="mailto:support@5asidesnearme.com">Email support</a>
-            <a href="https://wa.me/27762849740" target="_blank" rel="noreferrer">Chat on WhatsApp</a>
-            <span>Mon–Fri: 08:00–18:00 SAST</span>
-          </details>
-
-          <details className="hub-mobile-help-group">
-            <summary>❔ FAQs</summary>
-            <button type="button" onClick={() => openHubInfoModal("joinClub")}>How do I join a club?</button>
-            <button type="button" onClick={() => openHubInfoModal("payments")}>How do payments work?</button>
-            <button type="button" onClick={() => openHubInfoModal("challengeClub")}>How do I challenge another club?</button>
-          </details>
-
-          <details className="hub-mobile-help-group">
-            <summary>🔗 Quick links</summary>
-            <button
-              type="button"
-              onClick={() => openHubInfoModal("about")}
-            >
-              About 5 Asides Near Me
-            </button>
-            <button type="button" onClick={() => openHubInfoModal("terms")}>Terms & Privacy</button>
-            <button type="button" onClick={() => openHubContactModal("feedback")}>Send feedback</button>
-          </details>
-        </details>
 
       </footer>
 
 
       {hubInfoModal ? (
-        <div className="hub-action-sheet-backdrop" onMouseDown={(event) => {
+        <div className="hub-action-sheet-backdrop field-support-backdrop" onMouseDown={(event) => {
           if (event.target === event.currentTarget) setHubInfoModal(null);
         }}>
-          <section className="hub-info-modal" aria-label={hubInfoModal.title}>
+          <section
+            className={`hub-info-modal field-support-modal ${
+              hubInfoModal.isHelp ? "field-support-modal--help" : ""
+            }`}
+            role="dialog" aria-modal="true"
+            aria-label={hubInfoModal.title}>
             <button type="button" className="hub-action-sheet__close" onClick={() => setHubInfoModal(null)}>
               ×
             </button>
             <span className="hub-kicker">5 Asides Near Me</span>
             <h2>{hubInfoModal.title}</h2>
+            {hubInfoModal.isHelp && (
+              <p className="field-support-intro">
+                Support, answers and everything you need to get started.
+              </p>
+            )}
             <div className="hub-info-modal__body">
-              {hubInfoModal.body.map((item, index) => (
+              {hubInfoModal.isHelp ? (
+                <ClubHubSupport openHubInfoModal={openHubInfoModal} />
+              ) : hubInfoModal.body === ABOUT_RELEASE ? (
+                <ul>
+                  {ABOUT_RELEASE.map((item, index) => (
+                    <li key={index}>{item}</li>
+                  ))}
+                </ul>
+              ) : hubInfoModal.body.map((item, index) => (
                 <p key={index}>{item}</p>
               ))}
             </div>
+            {hubInfoModal.isHelp && (
+              <OrganizationArchiveControls kind="club" user={currentUser} compact
+                onRestored={() => setArchiveRefresh(count => count + 1)} />
+            )}
+            {hubInfoModal === HUB_INFO_CONTENT.terms &&
+              <><a href="/terms.html">Open public Terms and Conditions</a><LegalSignature scope="club" /></>}
           </section>
         </div>
       ) : null}
@@ -1904,14 +1875,14 @@ export default function HomePage_HUB({
                 Challenge
               </button>
 
-              {isSuperAdmin(currentUser) ? (
+              {canManageOrganizationArchive(currentUser) ? (
                 <button
                   type="button"
                   className="hub-danger-button"
                   disabled={deletingClubId === String(activeClub?.id || activeClub?.clubId || "")}
                   onClick={() => handleDeleteClub(activeClub)}
                 >
-                  {deletingClubId === String(activeClub?.id || activeClub?.clubId || "") ? "Deleting..." : "Delete Club"}
+                  {deletingClubId === String(activeClub?.id || activeClub?.clubId || "") ? "Archiving…" : "Archive Club"}
                 </button>
               ) : null}
 
@@ -1939,7 +1910,7 @@ export default function HomePage_HUB({
             if (event.target === event.currentTarget) setChallengeClub(null);
           }}
         >
-          <section className="hub-challenge-modal" aria-label={`Challenge ${challengeClub.name}`}>
+          <section className="hub-challenge-modal" role="dialog" aria-modal="true" aria-label={challengeClub.instigate ? "Create FANM Challenge" : `Challenge ${challengeClub.name}`}>
             <button
               type="button"
               className="hub-challenge-modal__close"
@@ -1948,10 +1919,10 @@ export default function HomePage_HUB({
               ×
             </button>
 
-            <span className="hub-challenge-modal__kicker">Club challenge</span>
-            <h2>Challenge {challengeClub.name}</h2>
+            <span className="hub-challenge-modal__kicker">{challengeClub.instigate ? "FANM exhibition" : "Club challenge"}</span>
+            <h2>{challengeClub.instigate ? "Create FANM Challenge" : `Challenge ${challengeClub.name}`}</h2>
             <p className="hub-challenge-modal__intro">
-              Send a formal challenge request. Match signup and payments will only be created after both clubs agree.
+              {challengeClub.instigate ? "Invite two Clubs. Both captains must accept." : "Propose a Club match. The other captain can accept or decline."}
             </p>
 
             <div className="hub-challenge-format-grid">
@@ -1973,6 +1944,20 @@ export default function HomePage_HUB({
             </div>
 
             <div className="hub-challenge-form-grid">
+              {challengeClub.instigate && (instigateLoading || instigateLoadError || instigateClubs.length < 2) &&
+                <div className="hub-challenge-form-grid__wide" role="status">
+                  {instigateLoading ? "Loading Clubs from this database…" : instigateLoadError || "At least two active community Clubs are needed."}
+                  {instigateLoadError && <button type="button" onClick={loadInstigateClubs}>Retry</button>}
+                </div>}
+              {challengeClub.instigate && [["Home Club", instigateHome, setInstigateHome, instigateAway],
+                ["Away Club", instigateAway, setInstigateAway, instigateHome]].map(([label, value, setValue, otherId]) => (
+                <label key={label}><span>{label}</span>
+                  <PremiumSelect aria-label={label} optionImages={Object.fromEntries(instigateClubs.map(club => [club.id, club.logoUrl]))} value={value} disabled={instigateLoading || instigateClubs.length < 2} onChange={(event) => {setValue(event.target.value); setDistanceAcknowledged(false); setServerDistanceWarning("");}}>
+                    <option value="">Select Club</option>
+                    {instigateClubs.map((club) => <option key={club.id} value={club.id} disabled={club.id === otherId}>{club.name}</option>)}
+                  </PremiumSelect>
+                </label>
+              ))}
               <label>
                 <span>Suggested date</span>
                 <input
@@ -1992,9 +1977,33 @@ export default function HomePage_HUB({
               </label>
 
               <label className="hub-challenge-form-grid__wide">
-                <span>Message</span>
+                <span>Venue</span>
+                <input value={challengeVenue} maxLength={140}
+                  onChange={(event) => setChallengeVenue(event.target.value)} placeholder="Where will you play?" />
+              </label>
+              <label className="hub-challenge-form-grid__wide">
+                <span>{challengeClub.instigate ? "FANM total per Club (R)" : "Club contribution per side (R)"}</span>
+                <input value={challengeTotal} inputMode="decimal" maxLength={10}
+                  onChange={(event) => setChallengeTotal(event.target.value)} placeholder={challengeClub.instigate ? "Enter the agreed quote per Club" : "0 for a free match"} />
+                <small>{challengeClub.instigate ? "Each captain collects from their players and settles with FANM." : "Optional cost share. Leave at 0 if there’s no charge."}</small>
+                {challengeClub.instigate && challengeFormat === "11v11" && <small className="hub-fanm-package">
+                  15 players per Club · field booking, referee, camera operator, numbered bibs and 24 × 500 mL waters per Club.
+                </small>}
+                {challengeClub.instigate && challengeFormat !== "11v11" && <small className="hub-fanm-package">
+                  Quote the Club’s share of field hire and the agreed FANM service charge before sending. Explain what the quote includes in the message.
+                </small>}
+              </label>
+              {!challengeClub.instigate && <label><span>Your home kit colour</span><input type="color" value={homeColour} onChange={(event) => setHomeColour(event.target.value)} />
+                <small>The other captain declares their own kit.</small></label>}
+              {distanceWarning && <label className="hub-challenge-distance" role="group" aria-label="Club distance warning">
+                <strong>{distanceWarning}</strong>
+                <span><input type="checkbox" checked={distanceAcknowledged} onChange={event => setDistanceAcknowledged(event.target.checked)} /> I’ve checked both Clubs</span>
+              </label>}
+              <label className="hub-challenge-form-grid__wide">
+                <span>Message (optional)</span>
                 <textarea
                   rows="4"
+                  maxLength={600}
                   value={challengeMessage}
                   onChange={(event) => setChallengeMessage(event.target.value)}
                   placeholder="Example: We are available next Friday evening. Let us know if this works."
@@ -2012,19 +2021,22 @@ export default function HomePage_HUB({
               <button
                 type="button"
                 onClick={submitChallengeRequest}
-                disabled={isSubmittingChallenge}
+                disabled={isSubmittingChallenge || Boolean(challengeStatus) || !challengeVenue.trim() || !challengeTotal.trim() ||
+                  (Boolean(distanceWarning) && !distanceAcknowledged) ||
+                  (challengeClub.instigate && (instigateLoading || !instigateHome || !instigateAway || instigateHome === instigateAway))}
               >
-                {isSubmittingChallenge ? "Sending..." : "Send challenge"}
+                {isSubmittingChallenge ? "Sending…" : challengeClub.instigate ? "Invite both Clubs" : "Send challenge"}
               </button>
             </div>
           </section>
         </div>
       ) : null}
 
+      {companyWorkspaceOpen&&<CompanyClubWorkspace onClubCreated={async id=>{const snap=await getDoc(doc(db,"clubs",id));if(snap.exists()){const company=normalizeClub(snap);setClubs(current=>[...current.filter(c=>c.id!==id),company]);}}} onClose={()=>setCompanyWorkspaceOpen(false)}/>}
       <HomePage_HUB_SignupModal
         isOpen={signupOpen}
         onClose={() => setSignupOpen(false)}
-        onJoinExistingClub={() => handleJoinExistingClub(null)}
+        onRequestCompanyClub={() => {setClubCategoryView("company");setCompanyWorkspaceOpen(true);}}
         onClubCreated={handleClubCreated}
       />
 
@@ -2034,10 +2046,10 @@ export default function HomePage_HUB({
         onClose={() => setProfileEditorClub(null)}
         onSaved={handleClubUpdated}
       />
-    
+
       {showTour ? (
         <div className="hub-tour-modal-backdrop" onClick={() => setShowTour(false)}>
-          <section className="hub-tour-modal" onClick={(event) => event.stopPropagation()}>
+          <section className="hub-tour-modal" role="dialog" aria-modal="true" aria-label="Take the tour" onClick={(event) => event.stopPropagation()}>
             <button
               type="button"
               className="hub-tour-modal-close"
@@ -2049,6 +2061,12 @@ export default function HomePage_HUB({
 
             <p className="hub-tour-modal-kicker">Choose your guide</p>
             <h2>Start with the right tour</h2>
+            {isPlatformAdmin && <section className="hub-superuser-tools hub-tour-fanm" aria-label="FANM superuser tools">
+              <p className="hub-tour-modal-kicker">FANM · Superuser</p>
+              <button type="button" className="hub-platform-view-button" aria-expanded={environmentToolsOpen}
+                onClick={() => setEnvironmentToolsOpen((value) => !value)}>Database environment</button>
+              {environmentToolsOpen && <FirebaseEnvironmentControl user={currentUser} />}
+            </section>}
 
             <div className="hub-tour-video-grid">
               <button
@@ -2074,5 +2092,80 @@ export default function HomePage_HUB({
       ) : null}
 
     </main>
+  );
+}
+
+
+function ClubHubSupport({ openHubInfoModal }) {
+  return (
+<div className="hub-premium-footer-panels" aria-label="5 Asides Near Me support, FAQs and quick links">
+          <section className="hub-premium-footer-card">
+            <h3>Need help? <span>🎧</span></h3>
+
+            <a className="hub-premium-footer-row" href="mailto:support@5asidesnearme.com">
+              <span className="hub-premium-footer-icon">✉️</span>
+              <span>
+                <strong>Email us</strong>
+                <small>support@5asidesnearme.com</small>
+              </span>
+              <em>›</em>
+            </a>
+
+            <a className="hub-premium-footer-row" href="https://wa.me/27762849740" target="_blank" rel="noreferrer">
+              <span className="hub-premium-footer-icon">💬</span>
+              <span>
+                <strong>Chat on WhatsApp</strong>
+                <small>We’re here to help</small>
+              </span>
+              <em>›</em>
+            </a>
+
+            <div className="hub-premium-footer-row hub-premium-footer-row--static">
+              <span className="hub-premium-footer-icon">🕒</span>
+              <span>
+                <strong>Support hours</strong>
+                <small>Mon–Fri: 08:00–18:00 SAST</small>
+              </span>
+            </div>
+          </section>
+
+          <section className="hub-premium-footer-card">
+            <h3>FAQs <span>❔</span></h3>
+            <button type="button" className="hub-premium-footer-row" onClick={() => openHubInfoModal("joinClub")}>
+              <span><strong>How do I join a club?</strong></span>
+              <em>›</em>
+            </button>
+            <button type="button" className="hub-premium-footer-row" onClick={() => openHubInfoModal("payments")}>
+              <span><strong>How do payments work?</strong></span>
+              <em>›</em>
+            </button>
+            <button type="button" className="hub-premium-footer-row" onClick={() => openHubInfoModal("challengeClub")}>
+              <span><strong>How do I challenge another club?</strong></span>
+              <em>›</em>
+            </button>
+            <button type="button" className="hub-premium-footer-view-all" onClick={() => openHubInfoModal("joinClub")}>
+              View FAQs <span>›</span>
+            </button>
+          </section>
+
+          <section className="hub-premium-footer-card">
+            <h3>Quick links <span>🔗</span></h3>
+            <button
+              type="button"
+              className="hub-premium-footer-row"
+              onClick={() => openHubInfoModal("about")}
+            >
+              <span className="hub-premium-footer-icon">👥</span>
+              <span><strong>About 5 Asides Near Me</strong></span>
+              <em>›</em>
+            </button>
+            <button type="button" className="hub-premium-footer-row" onClick={() => openHubInfoModal("terms")}>
+              <span className="hub-premium-footer-icon">📄</span>
+              <span><strong>Terms & Privacy</strong></span>
+              <em>›</em>
+            </button>
+
+          </section>
+        </div>
   );
 }

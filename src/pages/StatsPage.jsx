@@ -1,3 +1,5 @@
+import ClubPageRibbon from '../components/ClubPageRibbon.jsx';
+import PremiumSelect from "../components/PremiumSelect.jsx";
 // src/pages/StatsPage.jsx
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
@@ -546,6 +548,7 @@ function filterStatsRecordsForView(items = [], showFriendlyStats = false) {
 
 // ---------------- PAGE ----------------
 export function StatsPage({
+  exhibitionResults = [],
   teams = [],
   friendlyTeams = [],
   friendlyTeamsByFormat = null,
@@ -3020,47 +3023,20 @@ export function StatsPage({
 
   return (
     <div className="page stats-page">
-      <div
-        className={`landing-header-sticky ${
-          headerScrolled ? "is-scrolled" : ""
-        }`}
-      >
-        <header className="header">
-          <div
-            style={{
-              display: "flex",
-              alignItems: "center",
-              justifyContent: "space-between",
-              gap: "0.75rem",
-              width: "100%",
-            }}
-          >
-            <div className="header-title" style={{ minWidth: 0 }}>
-              <h1 style={{ margin: 0 }}>Stats &amp; Leaderboards</h1>
-            </div>
+      <ClubPageRibbon title={<>Stats &amp; Leaderboards</>} onHome={onBack}/>
+      {exhibitionResults.length > 0 && <section className="card" aria-label="Exhibition results">
+        <h2>Exhibition results</h2>
+        <div className="table-wrapper tk-scroll-table-wrapper">
+          <table className="stats-table">
+            <thead><tr><th>Date</th><th>Home</th><th>Score</th><th>Away</th></tr></thead>
+            <tbody>{exhibitionResults.map((result) => <tr key={result.id}>
+              <td>{new Intl.DateTimeFormat("en-ZA",{weekday:"short",day:"numeric",month:"short",timeZone:"UTC"}).format(new Date(`${result.date}T12:00:00Z`))}</td>
+              <td>{result.homeName}</td><td><strong>{result.homeScore} : {result.awayScore}</strong></td><td>{result.awayName}</td>
+            </tr>)}</tbody>
+          </table>
+        </div>
+      </section>}
 
-            <button
-              className="secondary-btn"
-              onClick={onBack}
-              aria-label="Home"
-              title="Home"
-              style={{
-                minWidth: "46px",
-                width: "46px",
-                height: "46px",
-                padding: 0,
-                display: "inline-flex",
-                alignItems: "center",
-                justifyContent: "center",
-                fontSize: "1.05rem",
-                flexShrink: 0,
-              }}
-            >
-              🏠
-            </button>
-          </div>
-        </header>
-      </div>
 
       <div style={topActionRowStyle}>
         <div style={rightButtonsStyle}>
@@ -3149,7 +3125,7 @@ export function StatsPage({
                   </div>
                 ) : (
                   <>
-                    <select
+                    <PremiumSelect
                       className="text-input"
                       value={seasonScope}
                       onChange={(e) => setSeasonScope(e.target.value)}
@@ -3159,7 +3135,7 @@ export function StatsPage({
                           {formatSeasonDisplayName(s)}
                         </option>
                       ))}
-                    </select>
+                    </PremiumSelect>
                     <div className="muted stats-season-range">
                       {previousSeasonRange
                         ? `Season range: ${previousSeasonRange}`
@@ -3320,6 +3296,7 @@ export function StatsPage({
                 className={
                   activeTab === "teams" ? "secondary-btn active" : "secondary-btn"
                 }
+                data-practice-guide="club-standings"
                 onClick={() => setActiveTab("teams")}
               >
                 Team Standings
@@ -3968,7 +3945,7 @@ export function StatsPage({
                                         <div className="tk-admin-grid">
                                           <div>
                                             <label className="tk-small-label">Scorer</label>
-                                            <select
+                                            <PremiumSelect
                                               className="tk-small-select"
                                               value={eventDraft.scorer}
                                               onChange={(evt) =>
@@ -3984,12 +3961,12 @@ export function StatsPage({
                                                   {name}
                                                 </option>
                                               ))}
-                                            </select>
+                                            </PremiumSelect>
                                           </div>
 
                                           <div>
                                             <label className="tk-small-label">Assist</label>
-                                            <select
+                                            <PremiumSelect
                                               className="tk-small-select"
                                               value={eventDraft.assist || ""}
                                               onChange={(evt) =>
@@ -4005,12 +3982,12 @@ export function StatsPage({
                                                   {name}
                                                 </option>
                                               ))}
-                                            </select>
+                                            </PremiumSelect>
                                           </div>
 
                                           <div>
                                             <label className="tk-small-label">Team</label>
-                                            <select
+                                            <PremiumSelect
                                               className="tk-small-select"
                                               value={eventDraft.teamId}
                                               onChange={(evt) =>
@@ -4022,7 +3999,7 @@ export function StatsPage({
                                             >
                                               <option value={r.teamAId}>{teamAName}</option>
                                               <option value={r.teamBId}>{teamBName}</option>
-                                            </select>
+                                            </PremiumSelect>
                                           </div>
                                         </div>
 
@@ -4266,7 +4243,7 @@ export function StatsPage({
                                               <label className="tk-small-label">
                                                 Scorer
                                               </label>
-                                              <select
+                                              <PremiumSelect
                                                 className="tk-small-select"
                                                 value={eventDraft.scorer}
                                                 onChange={(evt) =>
@@ -4285,13 +4262,13 @@ export function StatsPage({
                                                     {name}
                                                   </option>
                                                 ))}
-                                              </select>
+                                              </PremiumSelect>
                                             </div>
                                             <div>
                                               <label className="tk-small-label">
                                                 Assist
                                               </label>
-                                              <select
+                                              <PremiumSelect
                                                 className="tk-small-select"
                                                 value={eventDraft.assist || ""}
                                                 onChange={(evt) =>
@@ -4310,13 +4287,13 @@ export function StatsPage({
                                                     {name}
                                                   </option>
                                                 ))}
-                                              </select>
+                                              </PremiumSelect>
                                             </div>
                                             <div>
                                               <label className="tk-small-label">
                                                 Type
                                               </label>
-                                              <select
+                                              <PremiumSelect
                                                 className="tk-small-select"
                                                 value={eventDraft.type}
                                                 onChange={(evt) =>
@@ -4327,13 +4304,13 @@ export function StatsPage({
                                                 }
                                               >
                                                 <option value="goal">goal</option>
-                                              </select>
+                                              </PremiumSelect>
                                             </div>
                                             <div>
                                               <label className="tk-small-label">
                                                 Team
                                               </label>
-                                              <select
+                                              <PremiumSelect
                                                 className="tk-small-select"
                                                 value={eventDraft.teamId}
                                                 onChange={(evt) =>
@@ -4345,7 +4322,7 @@ export function StatsPage({
                                               >
                                                 <option value={r.teamAId}>{teamAName}</option>
                                                 <option value={r.teamBId}>{teamBName}</option>
-                                              </select>
+                                              </PremiumSelect>
                                             </div>
                                           </div>
 
@@ -4448,7 +4425,7 @@ export function StatsPage({
                                               <label className="tk-small-label">
                                                 Scorer
                                               </label>
-                                              <select
+                                              <PremiumSelect
                                                 className="tk-small-select"
                                                 value={eventDraft.scorer}
                                                 onChange={(evt) =>
@@ -4467,13 +4444,13 @@ export function StatsPage({
                                                     {name}
                                                   </option>
                                                 ))}
-                                              </select>
+                                              </PremiumSelect>
                                             </div>
                                             <div>
                                               <label className="tk-small-label">
                                                 Assist
                                               </label>
-                                              <select
+                                              <PremiumSelect
                                                 className="tk-small-select"
                                                 value={eventDraft.assist || ""}
                                                 onChange={(evt) =>
@@ -4492,13 +4469,13 @@ export function StatsPage({
                                                     {name}
                                                   </option>
                                                 ))}
-                                              </select>
+                                              </PremiumSelect>
                                             </div>
                                             <div>
                                               <label className="tk-small-label">
                                                 Type
                                               </label>
-                                              <select
+                                              <PremiumSelect
                                                 className="tk-small-select"
                                                 value={eventDraft.type}
                                                 onChange={(evt) =>
@@ -4509,13 +4486,13 @@ export function StatsPage({
                                                 }
                                               >
                                                 <option value="goal">goal</option>
-                                              </select>
+                                              </PremiumSelect>
                                             </div>
                                             <div>
                                               <label className="tk-small-label">
                                                 Team
                                               </label>
-                                              <select
+                                              <PremiumSelect
                                                 className="tk-small-select"
                                                 value={eventDraft.teamId}
                                                 onChange={(evt) =>
@@ -4527,7 +4504,7 @@ export function StatsPage({
                                               >
                                                 <option value={r.teamAId}>{teamAName}</option>
                                                 <option value={r.teamBId}>{teamBName}</option>
-                                              </select>
+                                              </PremiumSelect>
                                             </div>
                                           </div>
 
@@ -5138,7 +5115,7 @@ export function StatsPage({
             <div className="tk-edit-goal-modal-grid">
               <div>
                 <label className="tk-small-label">Team</label>
-                <select
+                <PremiumSelect
                   className="tk-small-select tk-modal-select"
                   value={eventDraft.teamId}
                   onChange={(evt) =>
@@ -5153,12 +5130,12 @@ export function StatsPage({
                       {team.label}
                     </option>
                   ))}
-                </select>
+                </PremiumSelect>
               </div>
 
               <div>
                 <label className="tk-small-label">Scorer</label>
-                <select
+                <PremiumSelect
                   className="tk-small-select tk-modal-select"
                   value={eventDraft.scorer}
                   onChange={(evt) =>
@@ -5174,12 +5151,12 @@ export function StatsPage({
                       {name}
                     </option>
                   ))}
-                </select>
+                </PremiumSelect>
               </div>
 
               <div>
                 <label className="tk-small-label">Assist</label>
-                <select
+                <PremiumSelect
                   className="tk-small-select tk-modal-select"
                   value={eventDraft.assist || ""}
                   onChange={(evt) =>
@@ -5195,7 +5172,7 @@ export function StatsPage({
                       {name}
                     </option>
                   ))}
-                </select>
+                </PremiumSelect>
               </div>
             </div>
 
@@ -5251,7 +5228,7 @@ export function StatsPage({
             <div className="tk-edit-goal-modal-grid">
               <div>
                 <label className="tk-small-label">Team</label>
-                <select
+                <PremiumSelect
                   className="tk-small-select tk-modal-select"
                   value={newEventDraft.teamId}
                   onChange={(evt) =>
@@ -5266,12 +5243,12 @@ export function StatsPage({
                       {team.label}
                     </option>
                   ))}
-                </select>
+                </PremiumSelect>
               </div>
 
               <div>
                 <label className="tk-small-label">Scorer</label>
-                <select
+                <PremiumSelect
                   className="tk-small-select tk-modal-select"
                   value={newEventDraft.scorer}
                   onChange={(evt) =>
@@ -5287,12 +5264,12 @@ export function StatsPage({
                       {name}
                     </option>
                   ))}
-                </select>
+                </PremiumSelect>
               </div>
 
               <div>
                 <label className="tk-small-label">Assist</label>
-                <select
+                <PremiumSelect
                   className="tk-small-select tk-modal-select"
                   value={newEventDraft.assist || ""}
                   onChange={(evt) =>
@@ -5308,7 +5285,7 @@ export function StatsPage({
                       {name}
                     </option>
                   ))}
-                </select>
+                </PremiumSelect>
               </div>
             </div>
 

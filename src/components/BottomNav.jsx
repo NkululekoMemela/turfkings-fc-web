@@ -1,41 +1,68 @@
+import ClubNavPeek from "./ClubNavPeek.jsx";
+import ClubBaselinePeek, {useClubBaselineDue} from "./ClubBaselinePeek.jsx";
+import ClubTicketPeek from "./ClubTicketPeek.jsx";
 // src/components/BottomNav.jsx
 // Flat integrated footer version with NO rounded outer edges.
 // Keeps every navigation item visible, highlights the current page in green,
 // and centres the ribbon neatly on wide desktop screens.
-// Uses public/strategy.png for the Lineups icon.
 
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 
 const items = [
+  { key: "player-profile", emoji: "👤", label: "Profile" },
   { key: "landing", emoji: "🏡", label: "Home" },
-  { key: "stats", emoji: "📊", label: "Stats" },
   //{ key: "live", emoji: "⚽", label: "Live" },
   { key: "squads", emoji: "👥", label: "Squads" },
   { key: "formations", image: "/formations-icon.png", label: "Lineups" },
+  { key: "view-highlights", image: "/videotape.png", label: "Videos" },
   { key: "player-mentalities", emoji: "🧠", label: "Mentality" },
   { key: "peer-review", emoji: "⭐", label: "Rate" },
   { key: "player-cards", emoji: "🪪", label: "Cards" },
-  { key: "news", emoji: "📰", label: "News" },
-  { key: "view-highlights", image: "/videotape.png", label: "Videos" },
   { key: "match-signup", emoji: "💳", label: "Pay" },
+  { key: "shop", emoji: "🛍️", label: "Shop" },
 ];
 
 export default function BottomNav({
   currentPage,
+  exhibitionSignupHint = "",
+  exhibitionSquadsHint = "",
+  ticketClubId="", ticketMemberId="", ticketEnabled=false,
+  baselineReminder,
   onNavigate,
   activeClub = null,
   activeClubName = "Club",
+  playerPhotoUrl = "",
+  canAccessProfile = false,
   canAccessPayments = true,
+  companyBookings = false,
   canAccessPeerReview = true,
   hidden = false,
+  persistent = false,
   locked = false,
   lockedMessage = "Return to the live match first.",
 }) {
   const [isHidden, setIsHidden] = useState(false);
+  const [failedPortrait, setFailedPortrait] = useState("");
+  const showPortrait = Boolean(playerPhotoUrl && failedPortrait !== playerPhotoUrl);
+  const navScroller = useRef(null);
+  const payButtonRef=useRef(null);
+  const squadsButtonRef=useRef(null);
+  const rateButtonRef = useRef(null);
+  const due = useClubBaselineDue({clubId: ticketClubId, ...baselineReminder});
+  useEffect(() => {
+    const scroller = navScroller.current;
+    const current = scroller?.querySelector('[aria-current="page"]');
+    if (!scroller || !current) return;
+    scroller.scrollTo({
+      left: current.offsetLeft - scroller.clientWidth / 2 + current.offsetWidth / 2,
+      behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth",
+    });
+  }, [currentPage, canAccessProfile, canAccessPayments, canAccessPeerReview]);
   const navClubName = String(activeClub?.name || activeClubName || "Club").trim() || "Club";
 
   useEffect(() => {
     if (typeof window === "undefined") return undefined;
+    if(persistent){setIsHidden(false);return undefined;}
 
     let hideTimer = null;
 
@@ -67,9 +94,10 @@ export default function BottomNav({
         });
       });
     };
-  }, [currentPage]);
+  }, [currentPage,persistent]);
 
   const visible = items.filter((item) => {
+    if(item.key === "player-profile" && !canAccessProfile)return false;
     if (
       item.key === "match-signup" &&
       !canAccessPayments
@@ -91,12 +119,14 @@ export default function BottomNav({
     <>
       <nav className={`tk-bottom-nav-flat ${isHidden || hidden ? "is-hidden" : ""}`} aria-label={`${navClubName} navigation`}>
         <div className="tk-bottom-nav-inner">
-          <div className="tk-bottom-nav-scroll">
+          <div ref={navScroller} className="tk-bottom-nav-scroll">
             {visible.map((item) => {
               const isCurrent = item.key === currentPage;
 
               return (
                 <button
+                  ref={item.key==="match-signup"?payButtonRef:item.key==="peer-review"?rateButtonRef:item.key==="squads"?squadsButtonRef:undefined}
+                  aria-label={item.key === "peer-review" && due ? `Rate ${due} ${due === 1 ? "player" : "players"} after debut` : undefined}
                   key={item.key}
                   type="button"
                   onClick={() => {
@@ -111,7 +141,16 @@ export default function BottomNav({
                   aria-current={isCurrent ? "page" : undefined}
                 >
                   <span className="nav-icon-wrap">
-                    {item.image ? (
+                    {item.key === "player-profile" && showPortrait ? (
+                      <img
+                        key={playerPhotoUrl}
+                        src={playerPhotoUrl}
+                        alt=""
+                        className="nav-player-portrait"
+                        draggable="false"
+                        onError={() => setFailedPortrait(playerPhotoUrl)}
+                      />
+                    ) : item.image ? (
                       <img
                         src={item.image}
                         alt=""
@@ -119,11 +158,11 @@ export default function BottomNav({
                         draggable="false"
                       />
                     ) : (
-                      <span className="nav-emoji">{item.emoji}</span>
+                      <span className="nav-emoji">{companyBookings && item.key==="match-signup" ? "📅" : item.emoji}</span>
                     )}
                   </span>
 
-                  <span className="nav-label">{item.label}</span>
+                  <span className="nav-label">{companyBookings && item.key==="match-signup" ? "Book" : item.label}</span>
 
                   {isCurrent && <span className="current-indicator" />}
                 </button>
@@ -132,6 +171,14 @@ export default function BottomNav({
           </div>
         </div>
       </nav>
+      <ClubNavPeek buttonRef={payButtonRef} kind="exhibition" enabled={Boolean(exhibitionSignupHint && canAccessPayments && !isHidden && !hidden && !locked && currentPage !== "match-signup")}>
+        {exhibitionSignupHint}
+      </ClubNavPeek>
+      <ClubNavPeek buttonRef={squadsButtonRef} kind="exhibition" enabled={Boolean(exhibitionSquadsHint && !isHidden && !hidden && !locked && currentPage !== "squads")}>
+        {exhibitionSquadsHint}
+      </ClubNavPeek>
+      <ClubBaselinePeek buttonRef={rateButtonRef} count={due} enabled={!isHidden && !hidden && !locked && canAccessPeerReview && currentPage !== "peer-review"} />
+      <ClubTicketPeek buttonRef={payButtonRef} clubId={ticketClubId} memberId={ticketMemberId} enabled={ticketEnabled&&canAccessPayments&&!locked} navHidden={isHidden||hidden}/>
 
       <style>{`
         .app-root {
@@ -197,7 +244,7 @@ export default function BottomNav({
 
         .tk-bottom-nav-scroll {
           display: flex;
-          justify-content: center;
+          justify-content: safe center;
           gap: 8px;
           overflow-x: auto;
           scrollbar-width: none;
@@ -289,6 +336,23 @@ export default function BottomNav({
           user-select: none;
           pointer-events: none;
           filter: drop-shadow(0 1px 2px rgba(0,0,0,.30));
+        }
+
+        .tk-bottom-nav-flat .nav-icon-wrap .nav-player-portrait {
+          display: block;
+          width: 30px;
+          height: 30px;
+          max-width: none;
+          flex-shrink: 0;
+          box-sizing: border-box;
+          object-fit: cover;
+          object-position: center;
+          border-radius: 7px;
+          border: 1px solid rgba(203,213,225,.45);
+          box-shadow: 0 2px 6px rgba(0,0,0,.25);
+        }
+        .tk-bottom-nav-flat .is-current .nav-player-portrait {
+          border-color: #86efac;
         }
 
         .nav-label {

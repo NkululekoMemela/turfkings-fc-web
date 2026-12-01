@@ -1,0 +1,65 @@
+
+/* Compact Field teamsheet logos */
+.field-matchday-squads-page {
+  padding-bottom: calc(90px + env(safe-area-inset-bottom));
+}
+.field-matchday-squads-page .teamsheet-card-team-logo {
+  width: 32px !important;
+  height: 32px !important;
+  max-width: 32px !important;
+  max-height: 32px !important;
+  min-width: 0 !important;
+  flex: 0 0 32px;
+  object-fit: contain;
+}
+.field-matchday-squads-page .teamsheet-card-club > img {
+  width: 42px !important;
+  height: 42px !important;
+  max-width: 42px !important;
+  max-height: 42px !important;
+  object-fit: contain;
+  flex: 0 0 42px;
+}
+.field-matchday-squads-page .teamsheet-card-team-title {
+  min-width: 0;
+  align-items: center;
+}
+.field-matchday-squads-page .teamsheet-card-team-name-with-identity {
+  min-width: 0;
+}
+.field-matchday-squads-page .teamsheet-card-team-name-stack {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+
+/* Field teamsheet fills the same content width as the other Field pages. */
+.app-root--field .field-ribbon-frame .field-matchday-squads-page {
+  width: 100% !important;
+  max-width: none !important;
+  min-width: 0 !important;
+  margin-left: 0 !important;
+  margin-right: 0 !important;
+  padding-left: 0 !important;
+  padding-right: 0 !important;
+  box-sizing: border-box;
+}
+.app-root--field .field-ribbon-frame .field-matchday-squads-page .teamsheet-card {
+  width: 100% !important;
+  max-width: none !important;
+  min-width: 0 !important;
+  margin-left: 0 !important;
+  margin-right: 0 !important;
+  box-sizing: border-box;
+}
+
+.field-matchday-squads-page .teamsheet-export-actions{display:flex;flex-direction:row;align-items:center;justify-content:space-between;gap:10px;}
+.field-matchday-squads-page .teamsheet-export-actions h3{margin:0;font-size:16px;}
+.field-matchday-squads-page .teamsheet-export-actions button{padding:8px 10px;font-size:12px;white-space:nowrap;}
+.field-teamsheet-export-options{position:fixed;inset:0;z-index:32000;background:#020817bd;display:grid;place-items:center;padding:18px;}
+.field-teamsheet-export-options>section{width:min(360px,100%);display:grid;gap:10px;background:linear-gradient(145deg,#143b3b,#0c182b);border:1px solid #8abebd66;border-radius:20px;padding:18px;box-sizing:border-box;}
+.field-teamsheet-export-options header{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:6px;}
+.field-teamsheet-export-options header button{border:0;background:transparent;color:white;font-size:24px;}
+@media(min-width:681px){.field-matchday-squads-page .teamsheet-card-grid{grid-template-columns:repeat(2,minmax(0,1fr))!important;}}
+
+.field-teamsheet-toast{position:fixed;bottom:calc(88px + env(safe-area-inset-bottom));left:50%;transform:translateX(-50%);z-index:19000;background:#133d35;color:#e8fff3;border:1px solid #87d9ad66;border-radius:18px;padding:10px 15px;font-size:12px;white-space:nowrap;box-shadow:0 5px 20px #0005;}

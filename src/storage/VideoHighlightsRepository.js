@@ -1,3 +1,4 @@
+import {captureHighlightPoster} from "../core/highlightPoster.js";
 // src/storage/VideoHighlightsRepository.js
 
 import {
@@ -231,11 +232,20 @@ export async function uploadHighlightVideoFile({
   const storageRef = ref(storage, path);
 
   return new Promise((resolve, reject) => {
-    const uploadTask = uploadBytesResumable(storageRef, file);
+    const extension=String(file.name||'').split('.').pop().toLowerCase();
+    const contentType=String(file.type||'').startsWith('video/')?file.type:({mp4:'video/mp4',m4v:'video/mp4',webm:'video/webm',mov:'video/quicktime'})[extension];
+    if(!contentType){reject(new Error('Choose an MP4, WebM or MOV video.'));return;}
+    const uploadTask = uploadBytesResumable(storageRef, file, {contentType});
+    let previousBytes=-1;
+    let idleTimer=setTimeout(stalled,60000);
+    function stalled(){uploadTask.cancel();reject(new Error('Upload stopped receiving data. Check your connection and retry. No clip has been published.'));}
+    const touch=()=>{clearTimeout(idleTimer);idleTimer=setTimeout(stalled,60000);};
+
 
     uploadTask.on(
       "state_changed",
       (snapshot) => {
+        if(snapshot.bytesTransferred>previousBytes){previousBytes=snapshot.bytesTransferred;touch();}
         const progress =
           snapshot.totalBytes > 0
             ? Math.round((snapshot.bytesTransferred / snapshot.totalBytes) * 100)
@@ -251,9 +261,11 @@ export async function uploadHighlightVideoFile({
         });
       },
       (error) => {
+        clearTimeout(idleTimer);
         reject(error);
       },
       async () => {
+        clearTimeout(idleTimer);
         try {
           const url = await getDownloadURL(uploadTask.snapshot.ref);
 
@@ -338,6 +350,8 @@ export async function uploadAndSaveRawHighlight({
     message: "Preparing video upload...",
   });
 
+  const posterTask = base.thumbnailUrl || base.posterUrl || base.previewImageUrl
+    ? Promise.resolve("") : captureHighlightPoster(file).catch(() => "");
   const uploaded = await uploadHighlightVideoFile({
     file,
     matchId,
@@ -353,12 +367,14 @@ export async function uploadAndSaveRawHighlight({
     message: "Saving video highlight details...",
   });
 
+  const poster = await posterTask;
   const saved = await saveRawHighlightDoc({
     matchId,
     clubId,
     highlight: {
       ...base,
       ...uploaded,
+      ...(poster ? {thumbnailUrl: poster} : {}),
       clubId,
       activeClubId: base.activeClubId || clubId,
     },
@@ -644,166 +660,33 @@ export async function loadArchivedHighlightsFromFirebase(
 }
 
 
-export async function loadClubArchivedHighlightsFromFirebase(clubId) {
-  const safeClubId =
-    String(clubId || DEFAULT_CLUB_ID).trim().toLowerCase() ||
-    DEFAULT_CLUB_ID;
-
-  const collected = [];
-
-  const belongsToClub = (item = {}, matchId = "") => {
-    const explicitClubId =
-      item.clubId ||
-      item.clubID ||
-      item.clubSlug ||
-      item.activeClubId ||
-      item.matchContext?.clubId ||
-      item.matchContext?.activeClubId ||
-      item.matchContext?.clubSlug ||
-      item.metadata?.clubId ||
-      item.metadata?.activeClubId ||
-      "";
-
-    if (explicitClubId) {
-      return (
-        String(explicitClubId).trim().toLowerCase() === safeClubId
-      );
-    }
-
-    const safeMatchId = String(matchId || item.matchId || "")
-      .trim()
-      .toLowerCase();
-
-    if (
-      safeClubId !== DEFAULT_CLUB_ID &&
-      safeMatchId.startsWith(`${safeClubId}__`)
-    ) {
-      return true;
-    }
-
-    const clubName =
-      item.clubName ||
-      item.activeClubName ||
-      item.matchContext?.clubName ||
-      item.matchContext?.activeClubName ||
-      item.metadata?.clubName ||
-      "";
-
-    if (
-      safeClubId === DEFAULT_CLUB_ID &&
-      String(clubName).trim().toLowerCase().includes("turf")
-    ) {
-      return true;
-    }
-
-    // Legacy untagged archive records belong to Turf Kings only.
-    return (
-      safeClubId === DEFAULT_CLUB_ID &&
-      !explicitClubId &&
-      !safeMatchId.includes("__")
-    );
-  };
-
+export async function loadClubArchivedHighlightsFromFirebase(clubId, {strict = false} = {}) {
+  const safeClubId = String(clubId || DEFAULT_CLUB_ID).trim().toLowerCase() || DEFAULT_CLUB_ID;
   try {
-    const snap = await getDocs(
-      query(collectionGroup(db, "archived"), limit(250))
-    );
-
-    console.log("[TK ARCHIVED HIGHLIGHTS DEBUG] collectionGroup result", {
-      clubId: safeClubId,
-      size: snap.size,
-    });
-
-    for (const clipDoc of snap.docs) {
-      const data = clipDoc.data() || {};
-      const parentMatchRef = clipDoc.ref.parent?.parent;
-      const matchId =
-        String(data.matchId || parentMatchRef?.id || "").trim();
-
-      if (!belongsToClub(data, matchId)) continue;
-
-      let resolvedUrl =
-        data.downloadUrl ||
-        data.videoUrl ||
-        data.mediaUrl ||
-        data.fileUrl ||
-        data.publicUrl ||
-        data.previewUrl ||
-        data.url ||
-        data.uri ||
-        "";
-
-      if (!resolvedUrl && data.storagePath) {
-        try {
-          resolvedUrl = await getDownloadURL(
-            ref(storage, data.storagePath)
-          );
-        } catch (error) {
-          console.warn(
-            "[TK ARCHIVED HIGHLIGHTS] Could not resolve archived clip URL:",
-            data.storagePath,
-            error
-          );
+    const roots = [collection(db, "clubs", safeClubId, CLUB_COLLECTIONS.videoHighlights)];
+    // Preserve the original Turf Kings legacy namespace without querying other clubs.
+    if (safeClubId === DEFAULT_CLUB_ID) roots.push(collection(db, CLUB_COLLECTIONS.videoHighlights));
+    const parentSnapshots = await Promise.all(roots.map(root => getDocs(root)));
+    const buckets = await Promise.all(parentSnapshots.flatMap(snapshot => snapshot.docs).map(async parent => {
+      const archive = await getDocs(collection(parent.ref, "archived"));
+      return Promise.all(archive.docs.map(async item => {
+        const data = item.data() || {};
+        const explicitClubId = data.clubId || data.activeClubId || data.matchContext?.clubId;
+        if (explicitClubId && String(explicitClubId).toLowerCase() !== safeClubId) return null;
+        let url = data.downloadUrl || data.videoUrl || data.mediaUrl || data.fileUrl || data.publicUrl || data.previewUrl || data.url || data.uri || "";
+        if (!url && data.storagePath) {
+          try { url = await getDownloadURL(ref(storage, data.storagePath)); } catch (_) { /* Metadata remains usable for historical reporting. */ }
         }
-      }
-
-      const frozenWeeklyVoteCount = Number(
-        data.frozenWeeklyVoteCount ??
-        data.weeklyVoteCount ??
-        data.voteCount ??
-        data.votesCount ??
-        data.totalVotes ??
-        data.likesCount ??
-        data.likeCount ??
-        0
-      ) || 0;
-
-      collected.push({
-        id: clipDoc.id,
-        clipId: data.clipId || clipDoc.id,
-        ...data,
-        matchId,
-        videoUrl: data.videoUrl || resolvedUrl,
-        downloadUrl: data.downloadUrl || resolvedUrl,
-        mediaUrl: data.mediaUrl || resolvedUrl,
-
-        // Archived weekly results are historical and immutable in the UI.
-        archivedClubFeed: true,
-        weeklyVotingClosed: true,
-        votingLocked: true,
-        frozenWeeklyVoteCount,
-      });
-    }
-
-    const seen = new Set();
-
-    console.log("[TK ARCHIVED HIGHLIGHTS DEBUG] club-filtered", {
-      clubId: safeClubId,
-      count: collected.length,
-      clips: collected.map((clip) => ({
-        id: clip.clipId || clip.id,
-        matchId: clip.matchId,
-        clubId: clip.clubId || clip.activeClubId || "",
-      })),
-    });
-
-    return collected.filter((clip) => {
-      const key = String(
-        clip?.clipId || clip?.id || ""
-      ).trim();
-
-      if (!key) return true;
-      if (seen.has(key)) return false;
-
-      seen.add(key);
-      return true;
-    });
-  } catch (error) {
-    console.warn(
-      "[TK ARCHIVED HIGHLIGHTS] Failed to load club archive:",
-      safeClubId,
-      error
-    );
+        return {...data, id:item.id, clipId:data.clipId || item.id, matchId:data.matchId || parent.id,
+          clubId:safeClubId, videoUrl:data.videoUrl || url, downloadUrl:data.downloadUrl || url, mediaUrl:data.mediaUrl || url,
+          archivedClubFeed:true, weeklyVotingClosed:true, votingLocked:true,
+          frozenWeeklyVoteCount:Number(data.frozenWeeklyVoteCount ?? data.weeklyVoteCount ?? data.voteCount ?? data.votesCount ?? data.totalVotes ?? data.likesCount ?? data.likeCount ?? 0) || 0};
+      }));
+    }));
+    return [...new Map(buckets.flat().filter(Boolean).map(clip => [`${clip.matchId}/${clip.clipId}`,clip])).values()];
+  } catch(error) {
+    console.warn("[FANM archived highlights] Could not load the club archive",error);
+    if (strict) throw error;
     return [];
   }
 }
@@ -1707,71 +1590,10 @@ export async function deleteRawHighlightFromFirebase({
   storagePath,
   clubId = "",
 }) {
-  if (!matchId) throw new Error("Missing matchId.");
-  if (!clipId) throw new Error("Missing clipId.");
-
-  /*
-   * Older UI calls did not pass clubId. Derive it from the
-   * canonical Storage path so deletion still targets the correct
-   * club instead of silently defaulting to Turf Kings.
-   */
-  const storageClubId = String(storagePath || "")
-    .match(/^clubs\/([^/]+)\/video_highlights\//)?.[1] || "";
-
-  const safeClubId =
-    String(
-      clubId ||
-      storageClubId ||
-      DEFAULT_CLUB_ID
-    ).trim().toLowerCase() ||
-    DEFAULT_CLUB_ID;
-
-  /*
-   * Delete Storage first. If this fails for a real reason, retain
-   * Firestore metadata so the operation remains recoverable.
-   */
-  if (storagePath) {
-    const fileRef = ref(storage, storagePath);
-
-    try {
-      await deleteObject(fileRef);
-    } catch (error) {
-      if (error?.code !== "storage/object-not-found") {
-        console.error(
-          "[TK HIGHLIGHTS] Storage deletion failed; " +
-          "Firestore metadata retained.",
-          {
-            clubId: safeClubId,
-            matchId,
-            clipId,
-            storagePath,
-            code: error?.code,
-            message: error?.message,
-          }
-        );
-
-        throw error;
-      }
-    }
-  }
-
-  await deleteDoc(
-    rawDoc(matchId, clipId, safeClubId)
-  );
-
-  console.log("[TK HIGHLIGHTS] Clip deleted", {
-    clubId: safeClubId,
-    matchId,
-    clipId,
-    storagePath: storagePath || null,
-  });
-
-  return {
-    clubId: safeClubId,
-    matchId,
-    clipId,
-    deleted: true,
-  };
+  const user=auth.currentUser;if(!user?.uid||!user.emailVerified)throw Error('Sign in with your verified account.');
+  const {getActiveFirebaseFunctionsBaseUrl}=await import('../firebaseConfig.js');
+  const response=await fetch(`${getActiveFirebaseFunctionsBaseUrl()}/permanentlyDeleteHighlight`,{method:'POST',headers:{'Content-Type':'application/json',Authorization:`Bearer ${await user.getIdToken()}`},body:JSON.stringify({kind:'club',ownerId:clubId || String(storagePath||'').match(/^clubs\/([^/]+)\//)?.[1] || DEFAULT_CLUB_ID,matchId,clipId}),signal:AbortSignal.timeout(45000)});
+  const result=await response.json();if(!response.ok||result.error)throw Error(result.error||'Could not permanently delete this clip.');return result;
 }
 
 // ============================
@@ -1857,7 +1679,7 @@ export async function loadCurrentAwardLeadersFromFirebase(
   ];
 
   const likesResult =
-    await loadHighlightLikesForMatchesFromFirebase(matchIds);
+    await loadHighlightLikesForMatchesFromFirebase(matchIds, safeClubId);
 
   const likeCounts =
     likesResult?.countsByClip &&

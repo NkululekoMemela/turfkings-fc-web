@@ -1,5 +1,48 @@
+import CompanyWeeklySignup from "./components/CompanyWeeklySignup.jsx";
+import ExhibitionPlayerNotice, {markExhibitionPushOpened} from "./components/ExhibitionPlayerNotice.jsx";
+import {useClubExhibition} from "./storage/useClubExhibition.js";
+import ClubChallengeInbox from "./components/ClubChallengeInbox.jsx";
+import ExhibitionMatchRuntime from "./components/ExhibitionMatchRuntime.jsx";
+import {clubChallengesEnabled, clubChallengeRequest} from "./storage/clubChallengeGateway.js";
+import { clubHighlightResults } from "./core/highlightFixtures.mjs";
+import PracticeHighlights from "./components/PracticeHighlights.jsx";
+import ClubPracticeLeague from "./components/ClubPracticeLeague.jsx";
+import PracticeGuide from "./components/PracticeGuide.jsx";
+import {clubGuideSteps} from "./components/practiceGuideSteps.js";
+import {ClubRibbonProvider} from "./components/ClubPageRibbon.jsx";
+import FieldRecoveryGate from "./components/FieldRecoveryGate.jsx";
+import {clubBrowseMode, exhibitionInClubBrowse} from "./core/clubBrowseMode.mjs";
+import PremiumSelect from "./components/PremiumSelect.jsx";
+import {emptyClubState} from "./core/clubStateBoundary.mjs";
+import FieldRouteBoundary from "./components/FieldRouteBoundary.jsx";
+import FieldPracticeTimer from "./components/FieldPracticeTimer.jsx";
+import SessionSelector from "./components/SessionSelector.jsx";
+import TeamChatWarmup from "./components/TeamChatWarmup.jsx";
+import {saveClubMatchNumber} from "./storage/clubMatchNumberGateway.js";
+import {notificationDestination} from "./core/notificationDestination.mjs";
+import PoolNotificationBridge from "./components/PoolNotificationBridge.jsx";
+import {PremiumNotificationToast} from "./components/PremiumNotification.jsx";
+import KitShopPage from "./pages/KitShopPage.jsx";
+import BookingPageBoundary from "./components/BookingPageBoundary.jsx";
+import {preloadOwnPlayerProfile, cachedOwnPlayerProfile} from "./storage/playerProfileRepository.js";
+import {canUsePlayerFeatures} from "./core/playerFeatureAccess.mjs";
+import NumberOfferNotification from "./components/NumberOfferNotification.jsx";
+import {finalizePlayerProfileVideoAwards} from "./storage/playerProfileAwardsRepository.js";
+import FieldPageFrame from "./components/FieldPageFrame.jsx";
+import ClubLeagueSeasonPage from "./pages/ClubLeagueSeasonPage.jsx";
+import ClubLeagueSeasonEntry from "./components/ClubLeagueSeasonEntry.jsx";
+import { db as notificationFieldDb } from "./firebaseConfig.js";
+import {
+  doc as notificationFieldDoc, getDoc as loadNotificationFieldDoc,
+} from "firebase/firestore";
 // src/App.jsx
-import React, { useEffect, useMemo, useRef, useState } from "react";
+import React, {
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import { EntryPage } from "./pages/EntryPage.jsx";
 import { ClubChatPage } from "./pages/ClubChat/ClubChatPage.jsx";
 import { ClubChatWidget } from "./components/ClubChat/ClubChatWidget.jsx";
@@ -18,14 +61,21 @@ import MatchSignupPage from "./pages/MatchSignupPage.jsx";
 import PaymentPage from "./pages/PaymentPage.jsx";
 import VideoHighlightsPage from "./pages/VideoHighlightsPage.jsx";
 import HomePage_HUB from "./pages/HomePage_HUB.jsx";
+import WelcomePage from "./pages/WelcomePage.jsx";
+import LeagueVenuesHub from "./pages/LeagueVenuesHub.jsx";
+import VenueEntryPage from "./pages/VenueEntryPage.jsx";
 import VideoHighlightsRepository from "./storage/VideoHighlightsRepository.js";
+import PlayerProfilePage from "./pages/PlayerProfilePage.jsx";
 import BottomNav from "./components/BottomNav.jsx";
+import FieldBottomNav from "./components/FieldBottomNav.jsx";
+import LegalAcceptanceGate from "./components/LegalAcceptanceGate.jsx";
 import { buildClubIdentity, DEFAULT_CLUB_ID } from "./core/clubIdentity.js";
 import {
   MATCH_MODE as MATCH_TYPE,
   GAME_FORMAT,
   normalizeMatchMode,
   normalizeGameFormat,
+  resolveGameFormat, regularClubGameFormat, clubGameFormatsAfterModeSwitch,
 } from "./core/matchConfig.js";
 
 
@@ -49,6 +99,7 @@ import {
   FORMATIONS_5,
   FORMATIONS_6,
   FORMATIONS_7,
+  FORMATIONS_11,
   buildCleanSheetEventsForMatch,
   buildFriendlyDefensiveBlockEvents,
 } from "./core/lineups.js";
@@ -66,6 +117,8 @@ import {
   buildAuthorizedCameraDeepLink,
 } from "./storage/cameraHandoffGateway.js";
 import { useAuth } from "./auth/AuthContext.jsx";
+import { Capacitor } from "@capacitor/core";
+import { initialiseNativePushNotifications } from "./core/notifications/nativePushNotifications.js";
 import { FANM_PRO_CLUBS } from "./data/fanm/fanmTeamLibrary.js";
 
 import {
@@ -76,7 +129,7 @@ import {
   markScheduledFixtureCompleted,
 } from "./core/scheduledFixtures.js";
 
-import { db } from "./firebaseConfig.js";
+import { db, auth, activeFirebaseProjectId } from "./firebaseConfig.js";
 import { clubCollectionPath, clubDocPath } from "./core/clubPaths.js";
 import { getPlayerPhotosCollection } from "./core/clubFirestorePaths.js";
 import {
@@ -86,6 +139,9 @@ import {
 import { doc, writeBatch, serverTimestamp, setDoc, collection, getDocs, getDoc, deleteDoc } from "firebase/firestore";
 
 // Page constants
+const PAGE_WELCOME = "welcome";
+const PAGE_LEAGUE_VENUES = "league-venues";
+const PAGE_VENUE_ENTRY = "venue-entry";
 const PAGE_HOME = "home";
 const PAGE_ENTRY = "entry";
 const PAGE_SESSION_SELECTOR = "session-selector";
@@ -98,10 +154,13 @@ const PAGE_FORMATIONS = "formations";
 const PAGE_PLAYER_MENTALITIES = "player-mentalities";
 const PAGE_SPECTATOR = "spectator";
 const PAGE_NEWS = "news";
+const PAGE_PLAYER_PROFILE = "player-profile";
+const PAGE_SHOP = "shop";
 const PAGE_PLAYER_CARDS = "player-cards";
 const PAGE_PEER_REVIEW = "peer-review";
 const PAGE_MIGRATION = "migration";
 const PAGE_MATCH_SIGNUP = "match-signup";
+const PAGE_CLUB_LEAGUE_SEASON = "club-league-season";
 const PAGE_PAYMENT = "payment";
 const PAGE_VIEW_HIGHLIGHTS = "view-highlights";
 
@@ -139,7 +198,6 @@ function writeSessionModeIntent(mode) {
   }
 }
 
-const MASTER_CODE = "3333";
 const DEFAULT_LEAGUE_MATCH_SECONDS = 5 * 60;
 const DEFAULT_FRIENDLY_MATCH_SECONDS = 60 * 60;
 const DEFAULT_MATCH_SECONDS = DEFAULT_FRIENDLY_MATCH_SECONDS;
@@ -574,7 +632,7 @@ function deriveActiveRole(identity, teams = []) {
 
   const isDynamicCaptain = isCaptainFromTeams(identity, teams);
 
-  if (storedRole === "spectator" && !isDynamicCaptain) return "spectator";
+  if (storedRole === "spectator") return "spectator";
   if (storedRole === "admin") return "admin";
   if (isDynamicCaptain || storedRole === "captain") return "captain";
 
@@ -776,10 +834,7 @@ function ensureSeasonSchedulingShape(season) {
     season?.matchType || legacyGameFormat,
     MATCH_TYPE.FRIENDLY
   );
-  const resolvedGameFormat = normalizeGameFormat(
-    legacyGameFormat,
-    GAME_FORMAT.FIVE_V_FIVE
-  );
+  const resolvedGameFormat = resolveGameFormat(season.gameFormat, legacyGameFormat);
 
   return {
     ...season,
@@ -810,7 +865,7 @@ window.__TEST_NORMALIZE__ = ensureSeasonSchedulingShape;
 
 
 function ensureV2StateShape(s) {
-  const fallback = createDefaultStateV2();
+  const fallback = emptyClubState("unselected");
   if (!s || typeof s !== "object") return fallback;
 
   const activeSeasonId =
@@ -1510,6 +1565,8 @@ async function saveParticipationForMatchDay({
         )
       : doc(
           db,
+          "clubs",
+          dataScope?.clubId || DEFAULT_CLUB_ID,
           "seasons",
           safeSeasonId,
           "attendance",
@@ -1611,10 +1668,14 @@ function normalizeReturnedHighlight(raw, fallbackMatchNo = null, fallbackGameFor
     skillPlayer: normalizedTag === "skill" ? toTitleCaseLoose(scorerLike || "Unknown") : "",
     teamId: raw.teamId || null,
     teamName: teamName ? toTitleCaseLoose(teamName) : "",
-    matchId: raw.matchId || null,
+    matchId: raw.matchId || raw.matchContext?.matchId || null,
+    organisingClubId: raw.organisingClubId || raw.clubId || raw.matchContext?.organisingClubId || null,
+    captureRequestId: raw.captureRequestId || raw.requestId || raw.event?.captureRequestId || null,
+    capturedAtISO: raw.capturedAtISO || raw.capturedAt || null,
+    capturedAtMs: raw.capturedAtMs || raw.capturedAtMillis || raw.requestedAtMillis || null,
     matchNo:
-      Number.isFinite(Number(raw.matchNo)) && Number(raw.matchNo) > 0
-        ? Number(raw.matchNo)
+      Number(raw.matchNo || raw.matchContext?.matchNo) > 0
+        ? Number(raw.matchNo || raw.matchContext?.matchNo)
         : fallbackMatchNo,
     seasonId: raw.seasonId || null,
     gameFormat: raw.gameFormat || fallbackGameFormat,
@@ -1666,8 +1727,9 @@ function buildVideoHighlightsMatchId({
   currentMatchNo,
   matchType,
   currentMatch,
+  kickoffAt,
 } = {}) {
-  const today = new Date().toISOString().slice(0, 10);
+  const today = new Date(kickoffAt || Date.now()).toISOString().slice(0, 10);
   const resolvedType = normalizeMatchMode(matchType || gameFormat, MATCH_TYPE.FRIENDLY);
   const resolvedFormat = normalizeGameFormat(gameFormat || GAME_FORMAT.FIVE_V_FIVE)
     .toLowerCase()
@@ -1686,7 +1748,8 @@ function buildVideoHighlightsMatchId({
     return `league__${seasonPart}__match_${matchPart}__${teamA}_vs_${teamB}`;
   }
 
-  return `friendly__${resolvedFormat}__${today}`;
+  const kickoffKey = kickoffAt ? `__${new Date(kickoffAt).getTime()}__${Number(currentMatchNo || 1)}` : "";
+  return `friendly__${resolvedFormat}__${today}${kickoffKey}`;
 }
 
 
@@ -2181,6 +2244,8 @@ function getFormationMapForGameFormat(rawGameFormat) {
     return FORMATIONS_6;
   }
 
+  if (resolved === GAME_FORMAT.ELEVEN_V_ELEVEN) return FORMATIONS_11;
+
   if (resolved === GAME_FORMAT.SEVEN_V_SEVEN) {
     return FORMATIONS_7;
   }
@@ -2497,6 +2562,17 @@ function parseClubWeeklyWindow(text) {
   };
 }
 
+function nextClubKickoff(weeklyPlayTime, now = Date.now()) {
+  const schedule = parseClubWeeklyWindow(weeklyPlayTime);
+  if (!schedule) return Infinity;
+  const sast = 2 * 60 * 60 * 1000;
+  const today = Math.floor((now + sast) / 86400000) * 86400000;
+  const days = (schedule.day - new Date(today).getUTCDay() + 7) % 7;
+  const kickoff = today + days * 86400000 + schedule.startMinutes * 60000 - sast;
+  const windowEnd = today + days * 86400000 + (schedule.endMinutes + 30) * 60000 - sast;
+  return windowEnd < now ? kickoff + 7 * 86400000 : kickoff;
+}
+
 function isInsideClubWeeklyWindow(weeklyPlayTime, now = new Date()) {
   const windowInfo = parseClubWeeklyWindow(weeklyPlayTime);
   if (!windowInfo) return false;
@@ -2537,9 +2613,18 @@ const FANM_ENVIRONMENT_BADGE = FANM_DEVELOPMENT_DEPLOYMENT
       }
     : null;
 
-export default function App() {
+export default function App() { return <FieldRecoveryGate><MainApp /></FieldRecoveryGate>; }
+
+function MainApp() {
+  const [nearbyClubRequest, setNearbyClubRequest] = useState(false);
+
+
+  const [entryPageIntent, setEntryPageIntent] = useState(null);
+  const [page, setPage] = useState(() =>
+    Capacitor.isNativePlatform() || new URLSearchParams(window.location.search).has("yearEndRsvp") ? PAGE_ENTRY : PAGE_WELCOME
+  );
   useEffect(() => {
-    if (!FANM_ENVIRONMENT_BADGE || typeof document === "undefined") {
+    if (!FANM_ENVIRONMENT_BADGE || typeof document === "undefined" || page === PAGE_WELCOME) {
       return undefined;
     }
 
@@ -2560,11 +2645,27 @@ export default function App() {
     return () => {
       badge.remove();
     };
-  }, []);
+  }, [page]);
 
-  const [entryPageIntent, setEntryPageIntent] = useState(null);
-  const [page, setPage] = useState(PAGE_HOME);
+  const nativeStartupRoutedRef = useRef(false);
+  const [nativeStartupReady, setNativeStartupReady] = useState(
+    () => !Capacitor.isNativePlatform()
+  );
+  const [landingVisualReady, setLandingVisualReady] =
+    useState(false);
+  const [nativeChatOpenRequest, setNativeChatOpenRequest] =
+    useState(null);
+  const [nativePollOpenRequest, setNativePollOpenRequest] =
+    useState(null);
+  const [nativeTicketOpenRequest,setNativeTicketOpenRequest]=useState(null);
+
   const [selectedHomeClub, setSelectedHomeClub] = useState(null);
+  const [selectedLeagueVenue, setSelectedLeagueVenue] = useState(null);
+  const [portalOriginClubId, setPortalOriginClubId] = useState("");
+  const [challengeInvitationOpen, setChallengeInvitationOpen] = useState(null);
+  const [fieldNav, setFieldNav] = useState({ ready: false, page: "landing" });
+  const fieldRefereeLockedRef=useRef(false);fieldRefereeLockedRef.current=fieldNav.refereeLocked===true;
+  const [fieldNavTarget, setFieldNavTarget] = useState(null);
   const [squadsAdminPreviewOpen, setSquadsAdminPreviewOpen] = useState(false);
 
   const {
@@ -2572,7 +2673,10 @@ export default function App() {
     loading: authLoading,
     signInWithGoogle,
   } = useAuth();
+  useEffect(()=>{if(nativeStartupReady&&authUser?.uid&&page===PAGE_LANDING)try{localStorage.removeItem(`fanm-last-field:${activeFirebaseProjectId}:${authUser.uid}`);}catch{}},[nativeStartupReady,page,authUser?.uid]);
 
+
+  const [clubBrowseChoice,setClubBrowseChoice]=useState(null);
   const [sessionMode, setSessionMode] = useState("official");
   const [practiceRuntime, setPracticeRuntime] = useState(null);
   const [practiceBootstrapping, setPracticeBootstrapping] = useState(false);
@@ -2590,7 +2694,6 @@ export default function App() {
   // Temporary visual cue on Choose Session:
   // after 4 seconds, alternate emphasis between Official and Practice
   // every 2 seconds for 10 seconds, then return both to normal size.
-  const [sessionChoiceEmphasis, setSessionChoiceEmphasis] = useState(null);
 
   // Practice ribbon presentation only.
   // "open" = full persistent warning.
@@ -2616,50 +2719,7 @@ export default function App() {
     typeof window !== "undefined" &&
     new URLSearchParams(window.location.search).get("practiceDebug") === "1";
 
-  useEffect(() => {
-    if (!showSessionSelector) {
-      setSessionChoiceEmphasis(null);
-      return undefined;
-    }
 
-    // Initial 4-second pause, then:
-    // 04s Official highlighted
-    // 06s Practice highlighted
-    // 08s Official highlighted
-    // 10s Practice highlighted
-    // 12s Official highlighted
-    // 14s animation ends and both return to 100%.
-    const timers = [
-      window.setTimeout(
-        () => setSessionChoiceEmphasis("official"),
-        4000
-      ),
-      window.setTimeout(
-        () => setSessionChoiceEmphasis("practice"),
-        6000
-      ),
-      window.setTimeout(
-        () => setSessionChoiceEmphasis("official"),
-        8000
-      ),
-      window.setTimeout(
-        () => setSessionChoiceEmphasis("practice"),
-        10000
-      ),
-      window.setTimeout(
-        () => setSessionChoiceEmphasis("official"),
-        12000
-      ),
-      window.setTimeout(
-        () => setSessionChoiceEmphasis(null),
-        14000
-      ),
-    ];
-
-    return () => {
-      timers.forEach((timerId) => window.clearTimeout(timerId));
-    };
-  }, [showSessionSelector]);
 
   useEffect(() => {
     if (!isPracticeMode || !practiceRuntime?.expiresAt) {
@@ -2741,6 +2801,380 @@ export default function App() {
   ]);
 
   const activeClubId = activeClubIdentity.id;
+
+  /*
+   * Native startup:
+   * - signed-out users start at their club Entry page;
+   * - returning players, captains and spectators skip discovery/Entry;
+   * - real administrators remain on Entry so they can choose Official
+   *   or Practice intentionally.
+   *
+   * This runs once per native launch. Notification taps can still
+   * override it afterwards and open their requested destination.
+   */
+  useEffect(() => {
+    if (
+      !Capacitor.isNativePlatform() ||
+      authLoading ||
+      nativeStartupRoutedRef.current
+    ) {
+      return;
+    }
+
+    nativeStartupRoutedRef.current = true;
+
+    if (!authUser?.uid) {
+      setNativeStartupReady(true);
+      setEntryPageIntent(null);
+      setPage(PAGE_ENTRY);
+      return;
+    }
+
+    let lastField='';try{lastField=localStorage.getItem(`fanm-last-field:${activeFirebaseProjectId}:${authUser.uid}`)||'';}catch{}
+    if(/^[A-Za-z0-9_-]{1,150}$/.test(lastField)&&authUser.emailVerified){
+      import('firebase/firestore').then(async({getDoc,getDocFromCache,doc})=>{const ref=doc(db,'leagueVenues',lastField);let snapshot;try{snapshot=await getDocFromCache(ref);}catch{}if(!snapshot?.exists())snapshot=await Promise.race([getDoc(ref),new Promise((_,reject)=>setTimeout(()=>reject(Error('Field connection timed out.')),5000))]);if(auth.currentUser?.uid!==authUser.uid)return;if(snapshot.exists()&&!snapshot.data().deleted){setPortalOriginClubId('');setSelectedLeagueVenue({...snapshot.data(),id:snapshot.id});setPage(PAGE_VENUE_ENTRY);}else setPage(PAGE_ENTRY);}).catch(()=>setPage(PAGE_ENTRY)).finally(()=>setNativeStartupReady(true));
+      return;
+    }
+
+    const storedEmail = String(identity?.email || "")
+      .trim()
+      .toLowerCase();
+    const authenticatedEmail = String(authUser?.email || "")
+      .trim()
+      .toLowerCase();
+
+    const identityMatchesAuthenticatedUser =
+      !storedEmail ||
+      !authenticatedEmail ||
+      storedEmail === authenticatedEmail;
+
+    if (!identity || !identityMatchesAuthenticatedUser) {
+      setNativeStartupReady(true);
+      setEntryPageIntent(null);
+      setPage(PAGE_ENTRY);
+      return;
+    }
+
+    const storedRealRole = getRealStoredRole(identity);
+
+    setSessionMode("official");
+    writeSessionModeIntent("official");
+    setShowSessionSelector(false);
+    setEntryPageIntent(null);
+
+    if (storedRealRole === "admin") {
+      setPage(PAGE_ENTRY);
+      setNativeStartupReady(true);
+      return;
+    }
+
+    setPage(PAGE_LANDING);
+    setNativeStartupReady(true);
+  }, [
+    authLoading,
+    authUser?.uid,
+    authUser?.email,
+    identity,
+  ]);
+
+  useEffect(() => {
+    if (authLoading || !authUser?.uid) {
+      return undefined;
+    }
+
+    let disposed = false;
+    let removePushListeners = () => {};
+
+    initialiseNativePushNotifications({
+      authUser,
+      identity,
+      activeClubId,
+      onNotificationOpened: async notification => {
+        const data = notification?.data || {};
+        if(data.type === "facebook_highlight_ready" && /^[a-f0-9]{64}$/.test(data.draftId||"")){
+          if(data.recipientUid && data.recipientUid !== auth.currentUser?.uid)return;
+          const url=new URL(window.location.href);url.searchParams.set("facebookReview",data.draftId);
+          window.history.replaceState({},"",url);
+          nativeStartupRoutedRef.current=true;setNativeStartupReady(true);
+          setPage(PAGE_WELCOME);
+          window.dispatchEvent(new Event("facebook-review-open"));
+          return;
+        }
+        const directDestination=notificationDestination(data);
+        if(directDestination){
+          if(data.recipientUid && data.recipientUid !== auth.currentUser?.uid)return;
+          if(directDestination.kind === "exhibition") markExhibitionPushOpened(auth.currentUser?.uid, data);
+          // A notification is an explicit Official destination, including on cold launch.
+          nativeStartupRoutedRef.current=true;
+          setNativeStartupReady(true);
+          setNativeChatOpenRequest(null);
+          setSessionMode("official");writeSessionModeIntent("official");setShowSessionSelector(false);
+          if(directDestination.clubId!==activeClubId)setSelectedHomeClub(buildClubIdentity({id:directDestination.clubId}));
+          if(directDestination.kind==="challenge-invitation"){
+            setExhibitionDesk(null);
+            setChallengeInvitationOpen({...directDestination,openedAt:Date.now()});
+            setPage(PAGE_LANDING);
+          }else if(directDestination.kind==="news"){
+            setNativeTicketOpenRequest(null);
+            setNativePollOpenRequest({...directDestination,openedAt:Date.now()});setPage(PAGE_NEWS);
+          }else{
+            setNativePollOpenRequest(null);
+            setNativeTicketOpenRequest(directDestination.kind === "ticket" ? {...directDestination,openedAt:Date.now()} : null);setPage(PAGE_MATCH_SIGNUP);
+          }
+          return;
+        }
+        if (data.type === "pool_alert") {
+          window.dispatchEvent(new CustomEvent("pool-native-open", {detail: data}));
+          return;
+        }
+
+        if ([
+          "field_season_squad_invitation",
+          "field_squad_ready_reminder",
+          "field_squad_fixtures_released",
+        ].includes(data.type)) {
+          const scope = {
+            clubId: String(data.clubId || "").trim(),
+            venueId: String(data.venueId || "").trim(),
+            seasonId: String(data.seasonId || "").trim(),
+          };
+          const memberId = String(data.memberId || "").trim();
+          if (!Object.values(scope).every(
+            value => /^[A-Za-z0-9_-]{1,150}$/.test(value)
+          ) || (data.type === "field_season_squad_invitation" &&
+            !/^[A-Za-z0-9_-]{1,150}$/.test(memberId))) return;
+
+          try {
+            const {getSeasonSquadView} = await import(
+              "./storage/fieldSeasonSquadRepository.js"
+            );
+            const view = await getSeasonSquadView(scope);
+            if ((data.type === "field_squad_ready_reminder" && !view.canManage) ||
+                (!view.canManage && (
+                  view.invitation?.memberId !== memberId ||
+                  (data.type !== "field_season_squad_invitation" &&
+                    view.invitation?.invitationStatus !== "accepted")
+                ))) {
+              window.alert("This league invitation is not available for your account.");
+              return;
+            }
+
+            setNativeChatOpenRequest(null);
+            setNativePollOpenRequest(null);
+            setSessionMode("official");
+            writeSessionModeIntent("official");
+            setShowSessionSelector(false);
+            if (scope.clubId !== activeClubId) {
+              setSelectedHomeClub(buildClubIdentity({id: scope.clubId}));
+            }
+            if (data.type !== "field_season_squad_invitation") {
+              try {
+                sessionStorage.setItem(`league-squad-focus:${scope.clubId}`, JSON.stringify({
+                  seasonId: scope.seasonId,
+                  matchDayId: String(data.matchDayId || ""),
+                }));
+              } catch {}
+            }
+            setPage(PAGE_CLUB_LEAGUE_SEASON);
+          } catch (error) {
+            console.error("[League invitation navigation]", error);
+            window.alert(
+              "Could not open this invitation. It may belong to a previous season. " +
+              "Please check your Club’s league page."
+            );
+          }
+          return;
+        }
+        if(data.type==="field_live_score"&&fieldRefereeLockedRef.current){setFieldNavTarget({page:"live",id:Date.now()});return;}
+        if (data.type === "field_live_score" || data.type === "field_audit" || data.type === "field_team_accepted" || data.type === "field_chat" || data.type === "field_club_chat" || data.type === "field_match_day_review" || data.type === "field_match_day_squads" ||
+            data.type === "field_manager_approval" || data.type === "field_story" || data.type === "field_poll" || data.type === "field_winners_story_request") {
+          const venueId = String(data.venueId || "").trim();
+          if (!/^[A-Za-z0-9_-]{1,150}$/.test(venueId)) return;
+          try {
+            const snapshot = await loadNotificationFieldDoc(
+              notificationFieldDoc(notificationFieldDb, "leagueVenues", venueId)
+            );
+            if (!snapshot.exists()) {
+              window.alert("This Field is no longer available.");
+              return;
+            }
+            if (data.type==="field_match_day_review" && data.seasonId && data.matchDayId) {
+              try {
+                sessionStorage.setItem(
+                  `field-review-open:${venueId}:${data.seasonId}:${data.matchDayId}`,
+                  "1"
+                );
+              } catch {}
+            }
+            setNativeChatOpenRequest(null);
+            setNativePollOpenRequest(null);
+            setSessionMode("official");
+            writeSessionModeIntent("official");
+            nativeStartupRoutedRef.current=true;
+            setNativeStartupReady(true);
+            setShowSessionSelector(false);
+            setPortalOriginClubId("");
+            setFieldNavTarget({
+              page: data.type==="field_live_score" ? "liveSpectator" : data.type==="field_audit" ? "actionLog" : data.type==="field_match_day_squads" ? "squads" : ["field_chat","field_club_chat"].includes(data.type) ? "chat" : ["field_story","field_poll","field_winners_story_request"].includes(data.type) ? "news" : data.approvalKind === "banking_activation" ? "signup" : "landing",
+              privateChat:data.type==="field_club_chat"?{clubId:String(data.clubId||""),openedAt:Date.now()}:null,
+              entryRequest:["field_live_score","field_chat","field_club_chat"].includes(data.type)?{
+                kind:data.type==="field_live_score"?"live_score":"chat",fixtureId:String(data.fixtureId||""),seasonId:String(data.seasonId||""),
+                venueId,privateClubId:data.type==="field_club_chat"?String(data.clubId||""):"",
+                preferredClubId:activeClubId,preferredMemberId:identity?.memberId||"",openedAt:Date.now(),
+              }:null,
+              openBanking: data.approvalKind === "banking_activation",
+              publication: {clubId:venueId,pollId:String(data.pollId||""),storyId:String(data.storyId||""),winners:data.type==="field_winners_story_request",seasonId:String(data.seasonId||""),openedAt:Date.now()},
+              id: Date.now(),
+            });
+            setSelectedLeagueVenue({...snapshot.data(), id: snapshot.id});
+            setPage(PAGE_VENUE_ENTRY);
+          } catch (error) {
+            console.error("[Field review navigation]", error);
+            window.alert("Could not open this Field. Please try again.");
+          }
+          return;
+        }
+
+        const opensClubChat =
+          data.type === "club_chat" || data.type === "club_team_chat" ||
+          data.route === "club-chat";
+
+        const opensClubPoll =
+          data.type === "club_poll" ||
+          data.route === "club-poll" || data.type === "club_story" || data.route === "club-story";
+
+        const opensAdminEntry =
+          data.type === "club_member_pending" ||
+          data.type === "incoming_club_challenge" ||
+          data.route === "admin-entry";
+
+        const opensLanding =
+          opensClubChat ||
+          opensClubPoll ||
+          opensAdminEntry ||
+          data.route === "landing" ||
+          data.type === "payment_confirmation" ||
+          data.type === "payment_received_admin" ||
+          data.type === "match_day_reminder" ||
+          data.type === "match_day_cancelled";
+
+        if (!opensLanding) return;
+
+        const notificationClubId = String(
+          data.clubId || ""
+        ).trim();
+
+        if (!notificationClubId) return;
+
+        if (notificationClubId !== activeClubId) {
+          setSelectedHomeClub(
+            buildClubIdentity({
+              id: notificationClubId,
+            })
+          );
+        }
+
+        if (opensAdminEntry) {
+          if (data.type === "field_season_invitation" &&
+              data.venueId && data.seasonId) {
+            try {
+              window.localStorage.removeItem(
+                `field-season-invitation-seen:${notificationClubId}:${data.venueId}:${data.seasonId}`
+              );
+            } catch {}
+            window.dispatchEvent(new CustomEvent("field-season-invitation-open", {
+              detail: {
+                clubId: notificationClubId,
+                venueId: String(data.venueId),
+                seasonId: String(data.seasonId),
+              },
+            }));
+          }
+          setNativeChatOpenRequest(null);
+          setNativePollOpenRequest(null);
+          setEntryPageIntent({
+            type: String(data.type || ""),
+            clubId: notificationClubId,
+            memberId: String(data.memberId || ""),
+            challengeId: String(data.challengeId || ""),
+            venueId: String(data.venueId || ""),
+            seasonId: String(data.seasonId || ""),
+            openedAt: Date.now(),
+          });
+          setSessionMode("official");
+          writeSessionModeIntent("official");
+          setShowSessionSelector(false);
+          setPage(PAGE_ENTRY);
+          return;
+        }
+
+        if (opensClubPoll) {
+          const pollId = String(data.pollId || "").trim();
+
+          if (!pollId && !data.storyId) return;
+
+          setNativeChatOpenRequest(null);
+          setNativePollOpenRequest({
+            clubId: notificationClubId,
+            pollId,
+            storyId: String(data.storyId || ""),
+            openedAt: Date.now(),
+          });
+          setPage(PAGE_NEWS);
+          return;
+        }
+
+        setNativePollOpenRequest(null);
+        setPage(data.type === "bib_pack_ready" ? PAGE_SHOP : PAGE_LANDING);
+
+        if (opensClubChat) {
+          setNativeChatOpenRequest({
+            clubId: notificationClubId,
+            messageId: String(data.messageId || ""),
+            type: String(data.type||""),
+            teamId: String(data.teamId||""),
+            openedAt: Date.now(),
+          });
+        } else {
+          setNativeChatOpenRequest(null);
+        }
+      },
+    })
+      .then(cleanup => {
+        if (disposed) {
+          cleanup();
+          return;
+        }
+
+        removePushListeners = cleanup;
+      })
+      .catch(error => {
+        console.error(
+          "[NativePush] Initialisation failed:",
+          error
+        );
+      });
+
+    return () => {
+      disposed = true;
+      removePushListeners();
+    };
+  }, [
+    authLoading,
+    authUser?.uid,
+    authUser?.email,
+    authUser?.memberId,
+    authUser?.playerId,
+    authUser?.role,
+    identity?.memberId,
+    identity?.playerId,
+    identity?.email,
+    identity?.fullName,
+    identity?.shortName,
+    identity?.role,
+    identity?.actingRole,
+    activeClubId,
+  ]);
 
   useEffect(() => {
     practiceExpiryWarningAcknowledgedRef.current = false;
@@ -2922,6 +3356,7 @@ export default function App() {
       : null;
 
   const activeClub = activeClubIdentity;
+  const isCompanyClub=activeClubIdentity?.raw?.clubType==="company";
   const activeClubName = activeClubIdentity.name;
 
   useEffect(() => {
@@ -2945,7 +3380,10 @@ export default function App() {
     }
   }, [activeClubId]);
 
-  const members = useMembers();
+  const [shopPreference,setShopPreference]=useState("");
+  const [shopPollDraft,setShopPollDraft]=useState(null);
+  const members = useMembers(activeClubId);
+
   const [showAdminReclaimNudge, setShowAdminReclaimNudge] = useState(true);
   const [preloadedPlayerPhotosByName, setPreloadedPlayerPhotosByName] = useState({});
 
@@ -2986,6 +3424,11 @@ export default function App() {
     const shouldChooseSession =
       ["admin", "captain"].includes(nextRole);
 
+    if (safePayload?.clubId === DEFAULT_CLUB_ID && new URLSearchParams(window.location.search).has("yearEndRsvp")) {
+      setShowSessionSelector(false);
+      setPage(PAGE_NEWS);
+      return;
+    }
     setShowSessionSelector(shouldChooseSession);
 
     setPage(
@@ -2996,14 +3439,26 @@ export default function App() {
   };
 
   const [state, setState] = useState(() =>
-    USE_V2 ? createDefaultStateV2() : loadState()
+    USE_V2 ? emptyClubState(activeClubId) : loadState()
   );
+
+  /*
+   * Prevent the default Friendly state from appearing before the
+   * authoritative club configuration arrives from Firestore.
+   */
+  const [footballStateReady, setFootballStateReady] =
+    useState(false);
+  const authoritativeFootballStateReceivedRef =
+    useRef(false);
 
   /*
    * Protect optimistic local changes from an older Firestore
    * snapshot while the latest V2 write is still pending.
    */
   const pendingStateWriteUpdatedAtRef = useRef(null);
+  const footballLoadedScopeRef=useRef(null);
+  const [footballStateError,setFootballStateError]=useState("");
+  const footballScopeKey=JSON.stringify([activeClubId,footballDataScope]);
 
   /*
    * A coded Practice squad save must remain authoritative while
@@ -3041,6 +3496,9 @@ export default function App() {
 
   const [statsReturnPage, setStatsReturnPage] = useState(PAGE_LANDING);
   const [paymentContext, setPaymentContext] = useState(null);
+  const [guidePaidSession, setGuidePaidSession] = useState(null);
+  const [guideSquadSession, setGuideSquadSession] = useState(null);
+  const [guideEligibility, setGuideEligibility] = useState(null);
   const [smartOffset, setSmartOffset] = useState(() => {
     if (typeof window === "undefined") return 5;
     try {
@@ -3363,6 +3821,8 @@ export default function App() {
   });
 
   const [showEndSeasonModal, setShowEndSeasonModal] = useState(false);
+  const endingProfileSeason = useRef(false);
+  const [finalizingProfileAwards, setFinalizingProfileAwards] = useState(false);
   const [endSeasonCode, setEndSeasonCode] = useState("");
   const [endSeasonError, setEndSeasonError] = useState("");
   const [showSeasonCompleteModal, setShowSeasonCompleteModal] = useState(false);
@@ -3383,56 +3843,24 @@ export default function App() {
     const safeItems = Array.isArray(items) ? items : [];
     if (!safeItems.length) return;
 
-    const matchId = buildVideoHighlightsMatchId({
-      activeSeasonId,
-      gameFormat,
-      currentMatchNo: activeMatchNo,
-      matchType,
-      currentMatch: effectiveLiveMatch,
-    });
+    await Promise.all(safeItems.map(async item => {
+      const matchId = String(item.matchId || "");
+      if (!activeClubId || !/^(friendly|league)__[\w.-]+$/.test(matchId) ||
+          item.organisingClubId !== activeClubId || !item.clipId || !/^https:\/\//i.test(item.videoUrl || "")) return;
+      await VideoHighlightsRepository.saveRawHighlightDoc({
+        matchId,
+        clubId: activeClubId,
+        highlight: {...item, createdAt: serverTimestamp(), updatedAt: serverTimestamp()},
+      });
+    }));
 
-    await Promise.all(
-      safeItems.map(async (item) => {
-        const normalized = normalizeReturnedHighlight(
-          item,
-          activeMatchNo || 1,
-          gameFormat || GAME_FORMAT.FIVE_V_FIVE
-        );
-
-        if (!normalized?.clipId) return;
-
-        await VideoHighlightsRepository.importExternalHighlight({
-          matchId,
-          provider: normalized.source || "camera_return",
-          externalClip: {
-            ...normalized,
-            matchId,
-            seasonId: matchType === MATCH_TYPE.FRIENDLY ? null : activeSeasonId || null,
-            matchType,
-            gameFormat,
-            matchNo: activeMatchNo,
-            status: "pending",
-            createdBy:
-              identity?.memberId ||
-              identity?.playerId ||
-              identity?.email ||
-              identity?.shortName ||
-              "",
-            createdByName:
-              identity?.shortName ||
-              identity?.fullName ||
-              identity?.displayName ||
-              identity?.email ||
-              "Unknown",
-          },
-        });
-      })
-    );
   };
 
 
   const updateState = (updater) => {
+    if(USE_V2&&footballLoadedScopeRef.current!==footballScopeKey){console.warn("Club setup is still loading. No football write was made.");return;}
     setState((prev) => {
+      if(USE_V2&&(footballLoadedScopeRef.current!==footballScopeKey||prev.clubId!==activeClubId))return prev;
       const next = typeof updater === "function" ? updater(prev) : updater;
       if (USE_V2) {
         const safe = ensureV2StateShape(next);
@@ -3494,13 +3922,38 @@ export default function App() {
     });
   };
 
-  useEffect(() => {
+  useLayoutEffect(() => {
+    let disposed=false;
+    footballLoadedScopeRef.current=null;
+    setFootballStateError("");
+    pendingStateWriteUpdatedAtRef.current=null;
+    if(USE_V2)setState(ensureV2StateShape(emptyClubState(activeClubId)));
+    setPreloadedPlayerPhotosByName({});
+    setPracticeSavedLeagueTeams(null);setPracticeSavedFiveVFiveTeams(null);
     // Disabled localStorage bootstrap for V2.
+    authoritativeFootballStateReceivedRef.current = false;
+    setFootballStateReady(false);
+    setLandingVisualReady(false);
 
     const unsubscribe = USE_V2
       ? subscribeToStateV2(
-          (cloudState) => {
-            if (!cloudState) return;
+          (cloudState,sourceInfo={}) => {
+            if(disposed)return;
+            if(sourceInfo.scopeMismatch || (isCompanyClub&&!isPracticeMode&&sourceInfo.unbound)){
+              footballLoadedScopeRef.current=null;
+              authoritativeFootballStateReceivedRef.current=true;
+              setState(ensureV2StateShape(emptyClubState(activeClubId)));
+              setFootballStateReady(true);
+              setFootballStateError("This Club has older football data without a verified Club ownership marker. It is hidden and editing is blocked pending review; no records have been deleted.");
+              return;
+            }
+            footballLoadedScopeRef.current=footballScopeKey;
+            authoritativeFootballStateReceivedRef.current=true;
+            if (!cloudState) {
+              setState(ensureV2StateShape(emptyClubState(activeClubId)));
+              setFootballStateReady(true);
+              return;
+            }
 
             const nextCloudState = ensureV2StateShape(cloudState);
 
@@ -3524,7 +3977,10 @@ export default function App() {
                   }))
                 : [],
             });
+            authoritativeFootballStateReceivedRef.current = true;
+
             setState((prev) => {
+              if(disposed)return prev;
               const pendingWriteVersion =
                 pendingStateWriteUpdatedAtRef.current;
 
@@ -3586,11 +4042,25 @@ export default function App() {
           setState(cloudState);
         });
 
-    return () => unsubscribe && unsubscribe();
+    return () => {disposed=true;unsubscribe?.();};
   }, [
     footballStateClubId,
     footballDataScope,
+    isCompanyClub,
   ]);
+
+  /*
+   * Release the native splash only after React has committed the
+   * authoritative football state. A layout effect runs before paint,
+   * preventing even one frame of the default Friendly configuration.
+   */
+  useLayoutEffect(() => {
+    if (!authoritativeFootballStateReceivedRef.current) {
+      return;
+    }
+
+    setFootballStateReady(true);
+  }, [state]);
 
   useEffect(() => {
     let cancelled = false;
@@ -3708,6 +4178,7 @@ export default function App() {
   let activeSeasonId = null;
   let matchType = MATCH_TYPE.FRIENDLY;
   let gameFormat = GAME_FORMAT.FIVE_V_FIVE;
+  let regularFormatState = null;
   let activeTeamIds = [];
   let fiveVFiveTeams = buildDefaultFiveVFiveTeams();
   let matchMode = "round_robin";
@@ -3752,7 +4223,8 @@ export default function App() {
         : s?.friendlyMatchDayHistory || [];
     activeSeasonNo = Number(s?.seasonNo || 1);
     matchType = normalizeMatchMode(s?.matchType || s?.cameraGameFormat || GAME_FORMAT.FIVE_V_FIVE);
-    gameFormat = normalizeGameFormat(s?.cameraGameFormat || GAME_FORMAT.FIVE_V_FIVE);
+    regularFormatState = s;
+    gameFormat = regularClubGameFormat(s, matchType);
     activeTeamIds = Array.isArray(s?.activeTeamIds) ? s.activeTeamIds : [];
     fiveVFiveTeams =
       isPracticeMode || s?.isPracticeSeason || String(s?.seasonId || "").startsWith("practice")
@@ -3789,7 +4261,8 @@ export default function App() {
     } = legacy || createDefaultState());
 
     matchType = normalizeMatchMode(legacy?.matchType || legacy?.cameraGameFormat || GAME_FORMAT.FIVE_V_FIVE);
-    gameFormat = normalizeGameFormat(legacy?.cameraGameFormat || GAME_FORMAT.FIVE_V_FIVE);
+    regularFormatState = legacy;
+    gameFormat = regularClubGameFormat(legacy, matchType);
     activeTeamIds = Array.isArray(legacy?.activeTeamIds)
       ? legacy.activeTeamIds
       : [];
@@ -3901,6 +4374,36 @@ export default function App() {
     [identity, captainRoleTeams]
   );
 
+  const [navPlayerPortrait, setNavPlayerPortrait] = useState(null);
+  const navPortraitKey = JSON.stringify([activeClubId, authUser?.uid, identity?.memberId]);
+  const canAccessPlayerFeatures=canUsePlayerFeatures({user:authUser,identity,clubId:activeClubId,activeRole});
+  useEffect(()=>{
+    let active = true;
+    if(!authUser){
+      cachedOwnPlayerProfile(activeClubId);
+      setNavPlayerPortrait(null);
+      return;
+    }
+    if(!canAccessPlayerFeatures){
+      setNavPlayerPortrait(null);
+      return;
+    }
+    const update = () => {
+      if(!active)return;
+      const profile = cachedOwnPlayerProfile(activeClubId,identity?.memberId);
+      setNavPlayerPortrait({
+        key:navPortraitKey,
+        photo:profile?.displayPhoto || profile?.photoData ||
+          profile?.photoUrl || ""
+      });
+    };
+    update();
+    if(!isPracticeMode)
+      preloadOwnPlayerProfile(activeClubId,identity.memberId)
+        .then(update).catch(()=>{});
+    return()=>{active=false;};
+  },[navPortraitKey,authUser,isPracticeMode,canAccessPlayerFeatures]);
+
   const realRole = useMemo(() => getRealStoredRole(identity), [identity]);
   const isAdminPreviewingAnotherRole = realRole === "admin" && activeRole !== "admin";
 
@@ -3919,6 +4422,16 @@ export default function App() {
   const isAdmin = activeRole === "admin";
   const isCaptain = activeRole === "captain";
   const canChooseSessionMode = isAdmin || isCaptain;
+  const publishedMatchType=matchType;
+  const browseMatchType=clubBrowseMode({published:publishedMatchType,choice:clubBrowseChoice,clubId:activeClubId,uid:authUser?.uid,canManage:isAdmin||isCaptain});
+  useEffect(() => {
+    setClubBrowseChoice(choice => choice && (choice.clubId !== activeClubId ||
+      choice.uid !== (authUser?.uid ?? null) || choice.published !== publishedMatchType) ? null : choice);
+  }, [activeClubId, authUser?.uid, publishedMatchType]);
+  matchType=browseMatchType;
+  gameFormat=regularClubGameFormat(regularFormatState,browseMatchType);
+  if(!isAdmin&&!isCaptain&&browseMatchType!==publishedMatchType&&browseMatchType===MATCH_TYPE.FRIENDLY){matchMode='round_robin';scheduledTarget=null;scheduledFixtures=[];}
+  const browseClubMode=value=>{if(isAdmin||isCaptain||![MATCH_TYPE.LEAGUE,MATCH_TYPE.FRIENDLY].includes(value))return;setClubBrowseChoice({clubId:activeClubId,uid:authUser?.uid ?? null,published:publishedMatchType,value});};
 
   const practiceCreditRecipients = useMemo(() => {
     if (!canChooseSessionMode) return [];
@@ -4181,6 +4694,9 @@ export default function App() {
    * referee session and may be ahead of effectiveLiveMatch.
    */
   const liveVideoHighlightsMatchId = useMemo(() => {
+    if ((liveMatchDraft?.status === "running" || liveMatchDraft?.awaitingKitVerification) && liveMatchDraft.videoHighlightsMatchId) {
+      return liveMatchDraft.videoHighlightsMatchId;
+    }
     const liveMatch =
       pendingMatchStartContext?.currentMatch ||
       effectiveLiveMatch;
@@ -4203,6 +4719,7 @@ export default function App() {
       currentMatchNo: liveMatchNo,
       matchType: liveMatchType,
       currentMatch: liveMatch,
+      kickoffAt: pendingMatchStartContext?.createdAt,
     });
   }, [
     activeSeasonId,
@@ -4211,6 +4728,7 @@ export default function App() {
     matchType,
     effectiveLiveMatch,
     pendingMatchStartContext,
+    liveMatchDraft,
   ]);
 
   useEffect(() => {
@@ -4381,15 +4899,20 @@ export default function App() {
     if (typeof window === "undefined") return undefined;
 
     const applyReturnedHighlights = async (items) => {
+      if (isPracticeMode || !activeClubId) return;
       const normalized = (Array.isArray(items) ? items : [])
         .map((item) =>
-          normalizeReturnedHighlight(item, activeMatchNo || 1, gameFormat || "5_V_5")
+          normalizeReturnedHighlight(item)
         )
         .filter(Boolean);
 
       if (!normalized.length) return;
 
-      await persistReturnedHighlightsToFirebase(normalized);
+      try {
+        await persistReturnedHighlightsToFirebase(normalized);
+      } catch (error) {
+        console.warn("Could not save the returned match highlights.", error);
+      }
 
       setCurrentMatchDayHighlights((prev) => {
         const existing = Array.isArray(prev) ? prev : [];
@@ -4399,6 +4922,7 @@ export default function App() {
         const next = [...existing];
 
         normalized.forEach((item) => {
+          if (item.organisingClubId !== activeClubId || item.matchId !== currentVideoHighlightsMatchId) return;
           const key = String(item.clipId || item.id || "").trim();
           if (!key || seen.has(key)) return;
           seen.add(key);
@@ -4424,6 +4948,7 @@ export default function App() {
     window.addEventListener("hashchange", onHashChange);
 
     const onMessage = (event) => {
+      if (event.origin !== window.location.origin) return;
       const data = event?.data;
       if (!data) return;
 
@@ -4446,7 +4971,7 @@ export default function App() {
       window.removeEventListener("hashchange", onHashChange);
       window.removeEventListener("message", onMessage);
     };
-  }, [activeMatchNo, gameFormat, matchType]);
+  }, [activeClubId, currentVideoHighlightsMatchId, isPracticeMode]);
 
 
   useEffect(() => {
@@ -4666,15 +5191,6 @@ export default function App() {
   const handleBackToLanding = () => setPage(PAGE_LANDING);
   const handleBackToLive = () => setPage(PAGE_LIVE);
   const handleGoToViewHighlights = () => {
-    if (isPracticeMode) {
-      showPracticeRestriction(
-        "Videos unavailable in Practice",
-        "Videos and permanent highlights are disabled during Practice sessions. Switch to your Official profile to use this feature.",
-        "🎥"
-      );
-      return;
-    }
-
     setPage(PAGE_VIEW_HIGHLIGHTS);
   };
 
@@ -4711,7 +5227,7 @@ export default function App() {
     );
     setSecondsLeft(Math.max(0, safeSeconds));
     setTimeUp(safeSeconds <= 0);
-    setRunning(safeSeconds > 0);
+    setRunning(safeSeconds > 0 && !draft.awaitingKitVerification);
     setHasLiveMatch(true);
     setPage(PAGE_LIVE);
   };
@@ -4961,6 +5477,55 @@ export default function App() {
   ]);
 
   const canAccessMatchSignup = isAdmin || isCaptain || isPlayer;
+  const exhibition = useClubExhibition({
+    enabled: clubChallengesEnabled && !isPracticeMode && !isCompanyClub && Boolean(auth.currentUser?.emailVerified),
+    clubId: activeClubId, userId: authUser?.uid,
+  });
+  const [exhibitionDesk, setExhibitionDesk] = useState(null);
+  const [assignedFanm,setAssignedFanm]=useState(null);
+  useEffect(()=>{
+    if(!authUser?.uid||!activeClubId||isPracticeMode||!clubChallengesEnabled)return;
+    const controller=new AbortController();
+    clubChallengeRequest("assignedFanm",{clubId:activeClubId},controller.signal).then(result=>{
+      if(!controller.signal.aborted)setAssignedFanm({uid:authUser.uid,clubId:activeClubId,fixtures:result.fixtures});
+    }).catch(()=>{});
+    return ()=>controller.abort();
+  },[authUser?.uid,activeClubId,isPracticeMode,page]);
+  const showExhibitionDesk = exhibitionDesk?.clubId === activeClubId && exhibitionDesk?.userId === authUser?.uid;
+  const [sharedExhibitionVideos, setSharedExhibitionVideos] = useState(null);
+  const exhibitionVideoIds = (exhibition.mediaFixtures || []).map((fixture) => fixture.fixtureId || fixture.id).join(",");
+  const exhibitionVideoScope = `${activeClubId}:${authUser?.uid || ""}:${exhibitionVideoIds}`;
+  useEffect(() => {
+    if (page !== PAGE_VIEW_HIGHLIGHTS || !exhibitionVideoIds || isPracticeMode) return;
+    const controller = new AbortController();
+    const read = async () => {
+      const results = await Promise.allSettled(exhibitionVideoIds.split(",").map((fixtureId) =>
+        clubChallengeRequest("clips", {clubId: activeClubId, fixtureId}, controller.signal)));
+      if (!controller.signal.aborted) setSharedExhibitionVideos({scope: exhibitionVideoScope,
+        clips: results.flatMap((result) => result.status === "fulfilled" ? result.value.clips : [])});
+    };
+    void read();
+    const timer = window.setInterval(read, 30000);
+    return () => {controller.abort(); window.clearInterval(timer);};
+  }, [page, isPracticeMode, activeClubId, exhibitionVideoIds, exhibitionVideoScope]);
+
+  const nextExhibition = !hasLiveMatch && !running && exhibition.nextMatch &&
+    (exhibition.nextMatch.status === "live" || exhibition.nextMatch.kickoffMs <= nextClubKickoff(activeClubIdentity?.weeklyPlayTime))
+    ? exhibition.nextMatch : null;
+  useEffect(() => {
+    if (!nextExhibition || isAdmin || isCaptain) return;
+    setClubBrowseChoice(current => current || {
+      clubId:activeClubId, uid:authUser?.uid ?? null, published:publishedMatchType, value:MATCH_TYPE.FRIENDLY,
+    });
+  }, [nextExhibition?.fixtureId, activeClubId, authUser?.uid, publishedMatchType, isAdmin, isCaptain]);
+  const isBrowsingPublishedMode = browseMatchType === publishedMatchType;
+  const browsedExhibition = exhibitionInClubBrowse({exhibition:nextExhibition,published:publishedMatchType,browsing:browseMatchType});
+  const exhibitionSignupHint = exhibition.fixtures.some((fixture) => fixture.canBook) ? "Book challenge" : "";
+  const exhibitionPrep = exhibition.canManage && exhibition.fixtures
+    .filter((fixture) => !fixture.squadPublished).sort((a, b) => b.count - a.count)[0];
+  const exhibitionSquadsHint = exhibitionPrep
+    ? exhibitionPrep.count >= exhibitionPrep.readyCount ? "Set squads" : `${exhibitionPrep.count}/${exhibitionPrep.capacity} signed` : "";
+
 
   const handleGoToMatchSignup = () => {
     // Practice deliberately uses the same Match Signup -> Payment UI.
@@ -4968,7 +5533,7 @@ export default function App() {
     // DataScope; no external payment provider is contacted.
     if (!canAccessMatchSignup) {
       window.alert(
-        "Please sign in as a club player before using payments. This prevents untracked payments."
+        isCompanyClub ? "Sign in as a Company Club player to book a week." : "Please sign in as a club player before using payments. This prevents untracked payments."
       );
       setPage(PAGE_ENTRY);
       return;
@@ -5022,6 +5587,7 @@ export default function App() {
   };
 
   const applyMatchTypeChange = (nextMatchType) => {
+    if(!isAdmin&&!isCaptain)return;
     const safeMatchType =
       normalizeMatchMode(nextMatchType, MATCH_TYPE.FRIENDLY) === MATCH_TYPE.LEAGUE
         ? MATCH_TYPE.LEAGUE
@@ -5044,9 +5610,8 @@ export default function App() {
         const nextSeason = {
           ...prevSeason,
           matchType: safeMatchType,
-          gameFormat: normalizeGameFormat(
-            prevSeason?.gameFormat || gameFormat || GAME_FORMAT.FIVE_V_FIVE
-          ),
+          gameFormat: regularClubGameFormat(prevSeason, safeMatchType),
+          gameFormatsByMode: clubGameFormatsAfterModeSwitch(prevSeason, safeMatchType),
           activeTeamIds:
             Array.isArray(prevSeason?.activeTeamIds) &&
             prevSeason.activeTeamIds.length >= 2
@@ -5080,9 +5645,8 @@ export default function App() {
       const nextState = {
         ...prev,
         matchType: safeMatchType,
-        gameFormat: normalizeGameFormat(
-          prev?.gameFormat || gameFormat || GAME_FORMAT.FIVE_V_FIVE
-        ),
+        gameFormat: regularClubGameFormat(prev, safeMatchType),
+        gameFormatsByMode: clubGameFormatsAfterModeSwitch(prev, safeMatchType),
         activeTeamIds:
           Array.isArray(prev?.activeTeamIds) && prev.activeTeamIds.length >= 2
             ? prev.activeTeamIds
@@ -5113,6 +5677,7 @@ export default function App() {
       updateActiveSeason((prevSeason) => ({
         ...prevSeason,
         gameFormat: safeFormat,
+        gameFormatsByMode: {...prevSeason?.gameFormatsByMode, [normalizeMatchMode(prevSeason?.matchType || matchType)]: safeFormat},
         matchType: normalizeMatchMode(prevSeason?.matchType || matchType),
         activeTeamIds:
           Array.isArray(prevSeason?.activeTeamIds) &&
@@ -5130,6 +5695,7 @@ export default function App() {
     updateState((prev) => ({
       ...prev,
       gameFormat: safeFormat,
+      gameFormatsByMode: {...prev?.gameFormatsByMode, [normalizeMatchMode(prev?.matchType || matchType)]: safeFormat},
       matchType: normalizeMatchMode(prev?.matchType || matchType),
       activeTeamIds:
         Array.isArray(prev?.activeTeamIds) && prev.activeTeamIds.length >= 2
@@ -5167,22 +5733,14 @@ export default function App() {
     applyMatchTypeChange(safeMatchType);
   };
 
-  const handleSetGameFormat = (nextFormat) => {
-    const safeFormat = normalizeGameFormat(nextFormat, GAME_FORMAT.FIVE_V_FIVE);
+  const gameFormatChangeBlocked = Boolean(hasLiveMatch || running || liveMatchDraft?.awaitingKitVerification);
 
-    if (hasRecordedMatchDayState) {
-      window.alert(
-        "Game format switching is locked once a match has started or match-day records exist. Use the override option if you really need to force the switch."
-      );
+  const handleSetGameFormat = (nextFormat) => {
+    if (gameFormatChangeBlocked) {
+      window.alert("Finish or discard the live match before changing the game format.");
       return;
     }
-
-    applyGameFormatChange(safeFormat);
-  };
-
-  const handleForceSetGameFormat = (nextFormat) => {
-    const safeFormat = normalizeGameFormat(nextFormat, GAME_FORMAT.FIVE_V_FIVE);
-    applyGameFormatChange(safeFormat);
+    applyGameFormatChange(normalizeGameFormat(nextFormat));
   };
 
   const handleSetMatchMode = (nextMode) => {
@@ -5326,7 +5884,7 @@ export default function App() {
     const startContext = {
       matchNo: activeMatchNo,
       createdAt: new Date().toISOString(),
-      currentMatch: safeStartMatch,
+      currentMatch: { ...safeStartMatch, gameFormat },
       teams: matchType === MATCH_TYPE.FRIENDLY ? getActiveFriendlyTeams(fiveVFiveTeams) : teams,
       fiveVFiveTeams: getActiveFriendlyTeams(fiveVFiveTeams),
       identity: pageIdentity,
@@ -5379,10 +5937,11 @@ export default function App() {
     const liveDraft = {
       id: `live-${activeSeasonId || "season"}-${activeMatchNo}-${Date.now()}`,
       status: "running",
+      awaitingKitVerification: true,
       activeSeasonId,
       activeClubId,
       matchNo: activeMatchNo,
-      currentMatch: safeStartMatch,
+      currentMatch: startContext.currentMatch,
       teams: startContext.teams,
       fiveVFiveTeams: startContext.fiveVFiveTeams,
       identity: pageIdentity,
@@ -5392,6 +5951,10 @@ export default function App() {
       matchMode,
       scheduledTarget,
       startedAtISO: startContext.createdAt,
+      videoHighlightsMatchId: buildVideoHighlightsMatchId({
+        activeSeasonId, gameFormat, currentMatchNo: activeMatchNo, matchType, currentMatch: safeStartMatch,
+        kickoffAt: startContext.createdAt,
+      }),
       expectedEndAtISO,
       scheduledFinishAtISO,
       scheduledFinishSource: usesScheduledFinish
@@ -5424,13 +5987,45 @@ export default function App() {
     setPendingMatchStartContext(startContext);
     setSecondsLeft(initialSecondsLeft);
     setTimeUp(initialSecondsLeft <= 0);
-    setRunning(true);
+    setRunning(false);
     setHasLiveMatch(true);
     setPage(PAGE_LIVE);
   };
 
+  useEffect(()=>{
+    if(!authUser?.uid||!authUser.emailVerified||activeClubId!=="turf-kings")return;
+    const params=new URLSearchParams(window.location.search);
+    if(params.has("yearEndPayment")){
+      setPage(PAGE_NEWS);
+      return;
+    }
+    if(!params.has("bibPayment"))return;
+    setPage(PAGE_SHOP);params.delete("bibPayment");
+    window.history.replaceState(null,"",window.location.pathname+(params.size?"?"+params.toString():"")+window.location.hash);
+  },[authUser?.uid,authUser?.emailVerified,activeClubId]);
+  useEffect(()=>{
+    if(!authUser?.uid||!authUser.emailVerified)return;
+    const params=new URLSearchParams(window.location.search);
+    if(params.has("shopOrder"))setPage(PAGE_SHOP);
+  },[authUser?.uid,authUser?.emailVerified,activeClubId]);
+  const numberSaveScope=JSON.stringify([activeClubId,activeSeasonId,isPracticeMode]);
+  const numberSaveScopeRef=useRef(numberSaveScope);numberSaveScopeRef.current=numberSaveScope;
+  const saveConfirmedPlayerNumber=async(teamId,key,number,teamKind)=>{
+    if(!canManageSquads)throw Error("Only the captain or admin can edit numbers.");
+    const patch=season=>{const field=teamKind==="friendly"?"fiveVFiveTeams":"teams";return {...season,[field]:(season[field]||[]).map(team=>String(team.id)!==String(teamId)?team:{...team,kitNumbers:{...team.kitNumbers,[key]:{number,source:"captain"}}})};};
+    if(isPracticeMode||footballDataScope?.environment==="practice"){updateActiveSeason(patch);return;}
+    const scope=numberSaveScopeRef.current,result=await saveClubMatchNumber({clubId:activeClubId,seasonId:activeSeasonId,teamId,playerKey:key,number,teamKind});
+    if(scope!==numberSaveScopeRef.current)return result;
+    // Mirror the acknowledged delta locally, without sending a stale full-state save.
+    setState(prev=>prev.seasons?{...prev,updatedAt:result.updatedAt,seasons:prev.seasons.map(season=>season.seasonId===prev.activeSeasonId?patch(season):season)}:{...patch(prev),updatedAt:result.updatedAt});
+    return result;
+  };
+
   const handleConfirmPreMatchLineups = (snapshot) => {
     const safeSnapshot = snapshot || null;
+    if(!auth.currentUser?.uid || !auth.currentUser.emailVerified || !canControlCurrentLiveMatch)throw new Error("Sign in as the controlling referee before confirming lineups.");
+    if(!safeSnapshot || Object.values(safeSnapshot).some(team=>!team.kitVerification))throw new Error("Verify every player's kit before confirming lineups.");
+    if(pendingMatchStartContext || liveMatchDraft?.awaitingKitVerification)setRunning(true);
     setCurrentConfirmedLineupSnapshot(safeSnapshot);
 
     if (safeSnapshot) {
@@ -5514,6 +6109,9 @@ export default function App() {
             prevSeason.liveMatchDraft,
             {
               confirmedLineupSnapshot: safeSnapshot,
+              awaitingKitVerification: false,
+              ...(prevSeason.liveMatchDraft?.awaitingKitVerification && matchType===MATCH_TYPE.LEAGUE
+                ? {expectedEndAtISO:addSecondsToISO(new Date().toISOString(),matchSeconds),startedAtISO:new Date().toISOString()} : {}),
               lineupTimeline: nextTimeline,
             }
           ),
@@ -5551,12 +6149,23 @@ export default function App() {
     setPage(PAGE_LANDING);
   };
 
-  const handleGoToLiveAsSpectator = () => {
-    if (canStartMatch) {
-      setPage(PAGE_LIVE);
+  const handleGoToLiveAsSpectator = async () => {
+    if (browsedExhibition && (!canStartMatch || browsedExhibition.status === "live")) {
+      setExhibitionDesk({fixtureId:browsedExhibition.fixtureId,clubId:activeClubId,userId:authUser?.uid,viewerOnly:!canStartMatch});
+      setPage(PAGE_LANDING);
       return;
     }
-    setPage(PAGE_SPECTATOR);
+    if (!canStartMatch && isBrowsingPublishedMode && clubChallengesEnabled && !isPracticeMode && !hasLiveMatch && !running) {
+      try {
+        const live = await clubChallengeRequest("watch",{clubId:activeClubId});
+        if (live?.fixtureId) {
+          setExhibitionDesk({fixtureId:live.fixtureId,clubId:activeClubId,userId:authUser?.uid,viewerOnly:true,publicViewer:true});
+          setPage(PAGE_LANDING);
+          return;
+        }
+      } catch {}
+    }
+    setPage(canStartMatch ? PAGE_LIVE : PAGE_SPECTATOR);
   };
 
   const handleGoToSquads = () => {
@@ -5566,6 +6175,19 @@ export default function App() {
   const handleGoToFormations = () => setPage(PAGE_FORMATIONS);
 
   const handleAddEvent = (event) => {
+    const resolveEventMember = value => {
+      const key = String(value || "").trim().toLowerCase();
+      if (!key) return null;
+      const matches = members.filter(member => [member.fullName,member.shortName,...(member.profileNameAliases || [])]
+        .some(name => String(name || "").trim().toLowerCase() === key));
+      return matches.length === 1 ? matches[0] : null;
+    };
+    event = {...event,
+      scorerMemberId: event.scorerMemberId || resolveEventMember(event.scorer)?.id || null,
+      assistMemberId: event.assistMemberId || resolveEventMember(event.assist)?.id || null,
+      playerMemberId: event.playerMemberId || resolveEventMember(event.playerName)?.id || null,
+    };
+
     if (USE_V2) {
       updateActiveSeason((prevSeason) => {
         const eventMeta = buildMatchMetadata({
@@ -5769,6 +6391,8 @@ export default function App() {
 
         const newResult = {
           ...matchMeta,
+          videoHighlightsMatchId: liveVideoHighlightsMatchId || null,
+          videoHighlightsMatchDate: prevSeason.liveMatchDraft?.startedAtISO || new Date().toISOString(),
           matchNo,
           teamAId,
           teamBId,
@@ -5777,6 +6401,8 @@ export default function App() {
           teamBLabel: resolvedTeamBLabel,
           teamASnapshot: teamASnapshotSafe,
           teamBSnapshot: teamBSnapshotSafe,
+          teamALogoUrl: resolveCameraTeamLogoUrl(teamASnapshotSafe),
+          teamBLogoUrl: resolveCameraTeamLogoUrl(teamBSnapshotSafe),
           goalsA,
           goalsB,
           winnerId: rotationResult.winnerId,
@@ -5816,6 +6442,7 @@ export default function App() {
           },
           isFinished: true,
           completedAtISO,
+          startedAtISO: prevSeason.liveMatchDraft?.startedAtISO || null,
           matchType: matchMeta.matchType,
           videoHighlightsMatchId:
             String(liveVideoHighlightsMatchId || "").trim(),
@@ -5906,7 +6533,8 @@ export default function App() {
             ? {
                 ...prevSeason.liveMatchDraft,
                 status: "completed",
-                completedAtISO: new Date().toISOString(),
+                completedAtISO,
+                spectatorSnapshot: matchDaySpectatorSnapshot,
               }
             : null,
           allEvents: [...(prevSeason.allEvents || []), ...allCommittedEvents],
@@ -6927,8 +7555,8 @@ export default function App() {
   };
 
   const requireAdminCode = () => {
-    if (backupCode.trim() !== MASTER_CODE) {
-      setBackupError("Invalid admin code.");
+    if (!isAdmin || backupCode.trim().toUpperCase() !== "ADMIN") {
+      setBackupError("Type ADMIN to confirm.");
       return false;
     }
     return true;
@@ -6987,8 +7615,8 @@ export default function App() {
   };
 
   const handleConfirmClearOnly = () => {
-    if (clearOnlyConfirmCode.trim() !== MASTER_CODE) {
-      setClearOnlyConfirmError("Invalid admin code. Nothing has been cleared.");
+    if (!isAdmin || clearOnlyConfirmCode.trim().toUpperCase() !== "DELETE") {
+      setClearOnlyConfirmError("Type DELETE to confirm. Nothing has been cleared.");
       return;
     }
 
@@ -7072,8 +7700,8 @@ export default function App() {
   };
 
   const handleSaveAndClearMatchDay = async () => {
-    if (saveConfirmCode.trim() !== MASTER_CODE) {
-      setSaveConfirmError("Invalid admin code. Nothing has been saved or cleared.");
+    if (!isAdmin || saveConfirmCode.trim().toUpperCase() !== "ADMIN") {
+      setSaveConfirmError("Type ADMIN to confirm. Nothing has been saved or cleared.");
       return;
     }
 
@@ -7191,7 +7819,7 @@ export default function App() {
             matchDayHistory: newLeagueHistory,
             friendlyMatchDayHistory: newFriendlyHistory,
             matchType: MATCH_TYPE.FRIENDLY,
-            gameFormat: GAME_FORMAT.FIVE_V_FIVE,
+            gameFormat: resolveGameFormat(prevSeason.gameFormat, prevSeason.cameraGameFormat),
             activeTeamIds: (prevSeason.teams || []).map((team) => team?.id).filter(Boolean).slice(0, 2),
             fiveVFiveTeams: ensureFiveVFiveTeamsShape(prevSeason?.fiveVFiveTeams),
             currentMatchNo: 1,
@@ -7283,7 +7911,7 @@ export default function App() {
           matchDayHistory: newLeagueHistory,
           friendlyMatchDayHistory: newFriendlyHistory,
           matchType: MATCH_TYPE.FRIENDLY,
-          gameFormat: GAME_FORMAT.FIVE_V_FIVE,
+          gameFormat: resolveGameFormat(prev.gameFormat, prev.cameraGameFormat),
           activeTeamIds: (prev.teams || []).map((team) => team?.id).filter(Boolean).slice(0, 2),
           fiveVFiveTeams: ensureFiveVFiveTeamsShape(prev?.fiveVFiveTeams),
           currentMatchNo: 1,
@@ -7371,19 +7999,32 @@ export default function App() {
   };
 
   const requireAdminCodeEndSeason = () => {
-    if (endSeasonCode.trim() !== MASTER_CODE) {
-      setEndSeasonError("Invalid admin code.");
+    if (!isAdmin || endSeasonCode.trim().toUpperCase() !== "ADMIN") {
+      setEndSeasonError("Type ADMIN to confirm.");
       return false;
     }
     return true;
   };
 
-  const handleEndSeasonAndCreateNew = () => {
-    if (!USE_V2) return;
+  const handleEndSeasonAndCreateNew = async () => {
+    if (!USE_V2 || endingProfileSeason.current) return;
     if (!requireAdminCodeEndSeason()) return;
+    const endingSeasonId = safeV2ForStats?.activeSeasonId;
+    let profileSeasonAwards = [];
+    endingProfileSeason.current = true;
+    setFinalizingProfileAwards(true);
+    try {
+      if (!isPracticeMode) profileSeasonAwards = await finalizePlayerProfileVideoAwards({clubId: activeClubId, seasonId: endingSeasonId, members});
+    } catch (error) {
+      endingProfileSeason.current = false;
+      setFinalizingProfileAwards(false);
+      setEndSeasonError(error.message || "Video awards could not be preserved. The season has not been ended.");
+      return;
+    }
 
     updateState((prev) => {
       const safePrev = ensureV2StateShape(prev);
+      if (safePrev.activeSeasonId !== endingSeasonId) return safePrev;
 
       setRunning(false);
       setTimeUp(false);
@@ -7407,6 +8048,8 @@ export default function App() {
 
       const archivedActiveSeason = {
         ...activeSeason,
+        profileSeasonAwards,
+        profileAwardsFinalizedAt: new Date().toISOString(),
         finalPlayerCardSnapshot,
         finalPlayerCardSnapshotCreatedAt:
           finalPlayerCardSnapshot?.createdAt || new Date().toISOString(),
@@ -7478,12 +8121,15 @@ export default function App() {
       };
     });
 
+    endingProfileSeason.current = false;
+    setFinalizingProfileAwards(false);
     closeEndSeasonModal();
     setShowSeasonCompleteModal(false);
     setSeasonCompleteDismissedKey(null);
   };
 
   const handleProceedToPayment = (payload) => {
+    if (isCompanyClub && !isPracticeMode) {setPage(PAGE_MATCH_SIGNUP);return;}
     const safePayload = payload || {};
     console.log("[TK PAYMENTS] proceed to payment payload:", safePayload);
     setPaymentContext(safePayload);
@@ -7526,11 +8172,7 @@ export default function App() {
     if (cameraLaunchPending) return;
 
     if (isPracticeMode) {
-      showPracticeRestriction(
-        "Highlights Camera unavailable in Practice",
-        "Camera recording and permanent video capture are disabled during Practice sessions. Switch to your Official profile to use this feature.",
-        "📹"
-      );
+      setPage(PAGE_VIEW_HIGHLIGHTS);
       return;
     }
 
@@ -7652,12 +8294,14 @@ export default function App() {
      * the same authoritative fixture being refereed right now.
      */
     const recordingMatchId =
+      ((hasLiveMatch || liveMatchDraft?.awaitingKitVerification) && liveMatchDraft?.videoHighlightsMatchId) ||
       buildVideoHighlightsMatchId({
         activeSeasonId,
         gameFormat: cameraGameFormat,
         currentMatchNo: cameraMatchNo,
         matchType: cameraMatchType,
         currentMatch: cameraMatch,
+        kickoffAt: pendingMatchStartContext?.createdAt,
       });
 
     const organisingClubId =
@@ -7863,7 +8507,8 @@ export default function App() {
       );
     }
 
-    const matchId = currentVideoHighlightsMatchId;
+    const matchId = String(payload?.matchId || "").trim();
+    if (!matchId) throw new Error("Choose a match for this clip.");
 
     const clipId =
       String(payload?.clipId || payload?.id || "").trim() ||
@@ -7878,10 +8523,10 @@ export default function App() {
         clipId,
         id: clipId,
         matchId,
-        seasonId: matchType === MATCH_TYPE.FRIENDLY ? null : activeSeasonId || null,
-        matchType,
-        gameFormat,
-        matchNo: activeMatchNo,
+        seasonId: payload.seasonId || null,
+        matchType: payload.matchType || matchType,
+        gameFormat: payload.gameFormat || gameFormat,
+        matchNo: payload.matchNo || activeMatchNo,
         status: "pending",
         createdAt: payload?.createdAt || new Date().toISOString(),
         createdBy:
@@ -7982,6 +8627,8 @@ export default function App() {
   }, [page, isPracticeMode, activeSeasonId, matchType, teams, fiveVFiveTeams]);
 
   const pagesWithBottomNav = new Set([
+    PAGE_SHOP,
+    PAGE_PLAYER_PROFILE,
     PAGE_LANDING,
     PAGE_MATCH_SIGNUP,
     PAGE_PAYMENT,
@@ -8019,8 +8666,14 @@ export default function App() {
     return () => window.clearTimeout(timer);
   }, [isRefereeStatsView]);
 
+  const [clubChromeHidden, setClubChromeHidden] = useState(false);
+  useLayoutEffect(() => {
+    setClubChromeHidden(false);
+  }, [page, activeClubId, showExhibitionDesk]);
+
   const showBottomNav =
-    pagesWithBottomNav.has(page) &&
+    (pagesWithBottomNav.has(page) ||
+      (page === PAGE_CLUB_LEAGUE_SEASON && !isPracticeMode)) &&
     !hideBottomNavForSquadAdmin &&
     page !== PAGE_LIVE;
 
@@ -8033,6 +8686,8 @@ export default function App() {
     }
 
 
+    if(targetPage===PAGE_PLAYER_PROFILE && !canAccessPlayerFeatures)return;
+    if(targetPage===PAGE_SHOP){setShopPreference("");setPage(PAGE_SHOP);return;}
     if (targetPage === PAGE_STATS) {
       handleGoToStats(page);
       return;
@@ -8087,12 +8742,92 @@ export default function App() {
 
   };
 
+  const clubGuideScope = `club:${activeClubId}:${authUser?.uid}`;
+  const clubGuidePreference = `fanm:practice-guide:enabled:${clubGuideScope}`;
+  const clubGuideSession = `${clubGuideScope}:${practiceRuntime?.practiceSessionId}`;
+  const clubMatchGuideKey = `${clubGuideSession}:match:${matchType}`;
+  const clubGuideCompletion = {
+    "club-bookings": page === PAGE_MATCH_SIGNUP || page === PAGE_PAYMENT,
+    "club-booking-select": page === PAGE_PAYMENT,
+    "club-pay": guidePaidSession === clubMatchGuideKey,
+    "club-squads-save": guideSquadSession === clubMatchGuideKey,
+    "club-match-start": page === PAGE_LIVE || Boolean(results?.length),
+    "match-verify": Boolean(currentConfirmedLineupSnapshot || results?.length),
+    "match-goal": (currentEvents || []).some(event => event.type === "goal") || Boolean(results?.length),
+    "match-close": page !== PAGE_LIVE && Boolean(results?.length),
+    "club-day-end": Boolean(matchType === MATCH_TYPE.FRIENDLY ? friendlyMatchDayHistory?.length : matchDayHistory?.length),
+  };
+
   return (
-    <div
-      className={`app-root ${showBottomNav ? "has-bottom-nav" : ""} ${
-        page === PAGE_LANDING ? "app-root--landing" : ""
-      }`}
+    <ClubRibbonProvider club={activeClubIdentity} mode={browseMatchType===MATCH_TYPE.LEAGUE?'Mini-league':'Friendly'} onHome={handleBackToLanding}><div
+      className={`app-root ${showBottomNav && !clubChromeHidden ? "has-bottom-nav" : ""} ${clubChromeHidden ? "app-root--club-chrome-hidden" : ""} ${
+        page === PAGE_LANDING ? (showExhibitionDesk ? "app-root--exhibition" : "app-root--landing") : ""
+      } ${page === PAGE_VENUE_ENTRY ? "app-root--field" : ""}`}
     >
+      {[PAGE_LANDING, PAGE_MATCH_SIGNUP, PAGE_SQUADS, PAGE_FORMATIONS].includes(page) &&
+        !isPracticeMode && canAccessMatchSignup && authUser?.uid && !showExhibitionDesk &&
+        <ExhibitionPlayerNotice clubId={activeClubId} userId={authUser.uid}
+          notices={exhibition.playerNotices} onSignup={handleGoToMatchSignup} />}
+      {Capacitor.isNativePlatform() &&
+        (
+          !nativeStartupReady ||
+          (
+            page === PAGE_LANDING &&
+            (!footballStateReady || !landingVisualReady)
+          )
+        ) && (
+        <div
+          role="status"
+          aria-live="polite"
+          aria-label="Opening 5 Asides Near Me"
+          style={{
+            position: "fixed",
+            inset: 0,
+            zIndex: 25000,
+            display: "grid",
+            placeItems: "center",
+            padding: "1.5rem",
+            background:
+              "radial-gradient(circle at 50% 32%, rgba(14,165,233,0.22), transparent 32%), linear-gradient(180deg, #020617, #071426)",
+            color: "#f8fafc",
+          }}
+        >
+          <div style={{ textAlign: "center" }}>
+            <img
+              src="/favicon.png"
+              alt=""
+              aria-hidden="true"
+              style={{
+                width: "84px",
+                height: "84px",
+                borderRadius: "24px",
+                objectFit: "cover",
+                boxShadow: "0 18px 48px rgba(14,165,233,0.24)",
+              }}
+            loading="eager" decoding="sync" fetchPriority="high" />
+            <div
+              style={{
+                marginTop: "1rem",
+                fontSize: "1.05rem",
+                fontWeight: 800,
+                letterSpacing: "0.01em",
+              }}
+            >
+              5 Asides Near Me
+            </div>
+            <div
+              style={{
+                marginTop: "0.4rem",
+                color: "#94a3b8",
+                fontSize: "0.82rem",
+              }}
+            >
+              Opening your club…
+            </div>
+          </div>
+        </div>
+      )}
+
       {(practiceBootstrapping || practiceReadyForEntry) && (
         <div
           className="practice-startup-overlay"
@@ -8341,7 +9076,7 @@ export default function App() {
                     eligible admin or captain in this club.
                   </div>
 
-                  <select
+                  <PremiumSelect
                     value={practiceCreditRecipientId}
                     disabled={practiceCreditTransferPending}
                     onChange={(event) => {
@@ -8366,7 +9101,7 @@ export default function App() {
                           : ""}
                       </option>
                     ))}
-                  </select>
+                  </PremiumSelect>
 
                   {practiceCreditRecipients.length === 0 && (
                     <div
@@ -8481,106 +9216,30 @@ export default function App() {
         </div>
       )}
 
-      {isPracticeMode && practiceRuntime?.expiresAt && (
-        <div
-          role="status"
-          aria-label={`Practice Session ${practiceTimerLabel} remaining`}
-          style={{
-            position: "fixed",
-            top: "4.25rem",
-            left:
-              practiceRibbonPosition === "left"
-                ? 0
-                : practiceRibbonPosition === "right"
-                  ? "auto"
-                  : "54%",
-            right: practiceRibbonPosition === "right" ? 0 : "auto",
-            transform:
-              practiceRibbonPosition === "open"
-                ? "translateX(-50%)"
-                : "none",
-            zIndex: 12000,
-            display: "flex",
-            alignItems: "center",
-            gap: practiceRibbonPosition === "open" ? "0.5rem" : "0.35rem",
-            padding:
-              practiceRibbonPosition === "open"
-                ? "0.62rem 0.95rem"
-                : practiceRibbonPosition === "left"
-                  ? "0.58rem 0.65rem 0.58rem 0.45rem"
-                  : "0.58rem 0.45rem 0.58rem 0.65rem",
-            borderRadius:
-              practiceRibbonPosition === "open"
-                ? 999
-                : practiceRibbonPosition === "left"
-                  ? "0 999px 999px 0"
-                  : "999px 0 0 999px",
-            border: "2px solid rgba(232,121,249,0.95)",
-            background:
-              "linear-gradient(135deg, rgba(76,29,149,0.98), rgba(88,28,135,0.98), rgba(30,12,48,0.98))",
-            color: "#fff7ff",
-            boxShadow:
-              "0 0 0 1px rgba(250,204,255,0.28), 0 0 20px rgba(217,70,239,0.42), 0 10px 30px rgba(30,12,48,0.48)",
-            backdropFilter: "blur(14px)",
-            fontWeight: 850,
-            fontSize: practiceRibbonPosition === "open" ? "0.9rem" : "0.82rem",
-            letterSpacing: "0.01em",
-            cursor: "pointer",
-            userSelect: "none",
-            transition:
-              "left 180ms ease, right 180ms ease, transform 180ms ease, padding 180ms ease, box-shadow 180ms ease",
-          }}
-          title={
-            practiceRibbonPosition === "open"
-              ? "Tap to move the Practice Session warning to the right edge"
-              : "Tap to move or expand the Practice Session warning"
-          }
-          onClick={() => {
-            setPracticeRibbonPosition((current) => {
-              if (current === "open") return "right";
-              if (current === "right") return "left";
-              return "open";
-            });
-          }}
-        >
-          <span aria-hidden="true">🧪</span>
-
-          {practiceRibbonPosition === "open" && (
-            <>
-              <span>Practice session</span>
-              <span
-                style={{ opacity: 0.65 }}
-                aria-hidden="true"
-              >
-                •
-              </span>
-            </>
-          )}
-
-          <span
-            style={{
-              fontVariantNumeric: "tabular-nums",
-              minWidth:
-                practiceRibbonPosition === "open" ? "3.2rem" : "2.95rem",
-              textAlign: "center",
-            }}
-          >
-            {practiceTimerLabel}
-          </span>
-
-          {practiceRibbonPosition !== "open" && (
-            <span
-              aria-hidden="true"
-              style={{
-                fontSize: "0.72rem",
-                opacity: 0.8,
-              }}
-            >
-              {practiceRibbonPosition === "right" ? "◀" : "▶"}
-            </span>
-          )}
-        </div>
-      )}
+      {isPracticeMode && practiceRuntime?.expiresAt && <FieldPracticeTimer expiresAt={practiceRuntime.expiresAt} clubMode />}
+      {isPracticeMode && practiceRuntime?.practiceSessionId && <>
+        <PracticeHighlights key={practiceRuntime.practiceSessionId} active={page === PAGE_VIEW_HIGHLIGHTS}
+          expiresAt={practiceRuntime.expiresAt} onBack={handleBackToLanding}/>
+        {canManageSquads && <ClubPracticeLeague key={practiceRuntime.practiceSessionId}
+          active={page === PAGE_CLUB_LEAGUE_SEASON} company={isCompanyClub}
+          preferenceScope={clubGuidePreference} sessionKey={`${clubGuideSession}:field-league`}
+          onBack={handleBackToLanding}/>}
+        {canManageSquads && !showSessionSelector && page !== PAGE_CLUB_LEAGUE_SEASON && (
+          <PracticeGuide sessionKey={clubMatchGuideKey} preferenceScope={clubGuidePreference}
+            ready={page !== PAGE_VENUE_ENTRY && page !== PAGE_VIEW_HIGHLIGHTS}
+            page={page}
+            steps={clubGuideSteps({miniLeague:matchType === MATCH_TYPE.LEAGUE, company:isCompanyClub}).map(step => ({
+              ...step, completed:clubGuideCompletion[step.target],
+              nextDisabled:step.target === "club-paid-players" && !(guideEligibility?.date && guideEligibility?.count),
+            }))}
+            onNavigate={target => {
+              if (target === PAGE_MATCH_SIGNUP || (target === PAGE_PAYMENT && !paymentContext)) handleGoToMatchSignup();
+              else if (target === PAGE_FORMATIONS) handleGoToFormations();
+              else if (target === PAGE_SQUADS) handleGoToSquads();
+              else setPage(target);
+            }}/>
+        )}
+      </>}
 
       {officialStartWarning && (
         <div className="tk-referee-lock-backdrop" onClick={() => setOfficialStartWarning(null)}>
@@ -9241,14 +9900,86 @@ export default function App() {
         </button>
       )}
 
+      {footballStateError&&page!==PAGE_HOME&&page!==PAGE_WELCOME&&page!==PAGE_VENUE_ENTRY&&<aside role="alert" style={{margin:"12px",padding:"16px",background:"#321c28",color:"#ffe2e2",border:"1px solid #c76e7c",borderRadius:14}}>{footballStateError}</aside>}
+
+      {page === PAGE_WELCOME && (
+        <WelcomePage
+          nearbyClubRequest={nearbyClubRequest}
+          onNearbyClubRequestHandled={() => setNearbyClubRequest(false)}
+          onExploreClubs={() => setPage(PAGE_HOME)}
+          onExploreLeagues={() => setPage(PAGE_LEAGUE_VENUES)}
+          onJoinNearbyClub={(club) => {
+            setSelectedHomeClub(buildClubIdentity(club));
+            setEntryPageIntent("join-club");
+            setPage(PAGE_ENTRY);
+          }}
+        />
+      )}
+
+      {page === PAGE_LEAGUE_VENUES && (
+        <LeagueVenuesHub
+          onBack={() => setPage(PAGE_WELCOME)}
+          onViewVenue={(venue) => {
+            setPortalOriginClubId("");
+            setSelectedLeagueVenue(venue);
+            setPage(PAGE_VENUE_ENTRY);
+          }}
+        />
+      )}
+
+      {page === PAGE_VENUE_ENTRY && (selectedLeagueVenue?.deleted || selectedLeagueVenue?.status === "deleted") && (
+        <main className="page"><section className="card">
+          <h2>This Field has been archived</h2>
+          <button type="button" className="secondary-btn" onClick={() => setPage(PAGE_LEAGUE_VENUES)}>Back to Fields</button>
+        </section></main>
+      )}
+      {page === PAGE_VENUE_ENTRY && !selectedLeagueVenue?.deleted && selectedLeagueVenue?.status !== "deleted" && (
+        <>
+          <FieldPageFrame
+            refereeMode={fieldNav.canAccessSettings===true}
+            venue={selectedLeagueVenue}
+            page={fieldNav.ready ? fieldNav.page : "entry"}
+            onHome={() => {
+              if (fieldNav.ready) {
+                setFieldNavTarget({page: "landing", id: Date.now()});
+              } else {
+                setPage(PAGE_LEAGUE_VENUES);
+              }
+            }}
+          >
+            <FieldRouteBoundary key={selectedLeagueVenue?.id||"field"} onBack={()=>setPage(PAGE_LEAGUE_VENUES)}>
+            <VenueEntryPage
+            key={selectedLeagueVenue?.id || "field-entry"}
+            venue={selectedLeagueVenue}
+            onFieldNavState={setFieldNav}
+            onVenueUpdated={updated=>setSelectedLeagueVenue(current=>current?.id===updated?.id?{...current,...updated}:current)}
+            fieldNavTarget={fieldNavTarget}
+            portalClubIdentity={portalOriginClubId && canAccessPlayerFeatures ? {
+              clubId: portalOriginClubId,
+              clubName: activeClubName,
+              memberId: pageIdentity?.memberId || "",
+            } : null}
+            onBack={() => fieldNav.refereeLocked
+              ? setFieldNavTarget({page:"live",id:Date.now()})
+              : setPage(portalOriginClubId ? PAGE_LANDING : PAGE_LEAGUE_VENUES)}
+          />
+          </FieldRouteBoundary>
+          </FieldPageFrame>
+
+        </>
+      )}
+
       {page === PAGE_HOME && (
         <HomePage_HUB
+          isPracticeMode={isPracticeMode}
+          onBackToWelcome={() => setPage(PAGE_WELCOME)}
           identity={identity}
           onRegisterClub={() => {
             window.alert("Club registration wizard is coming next.");
           }}
           onFindClub={() => {
-            window.alert("Club search will be connected next.");
+            setNearbyClubRequest(true);
+            setPage(PAGE_WELCOME);
           }}
           onViewClub={(club) => {
             setSelectedHomeClub(buildClubIdentity(club || { id: DEFAULT_CLUB_ID }));
@@ -9270,6 +10001,7 @@ export default function App() {
 
       {page === PAGE_CLUB_CHAT && (
         <ClubChatPage
+          exhibitionRoom={exhibition.nextMatch}
           onBack={() => setPage(PAGE_ENTRY)}
           activeClubId={activeClubId}
           activeClubName={activeClub?.name || activeClubIdentity?.name || "Club"}
@@ -9282,6 +10014,7 @@ export default function App() {
 
       {page === PAGE_ENTRY && (
         <EntryPage
+          isPracticeMode={isPracticeMode}
           identity={identity}
           members={members}
           activeClub={activeClub}
@@ -9361,143 +10094,16 @@ export default function App() {
         </div>
       )}
 
-      {showSessionSelector &&
-        canChooseSessionMode &&
-        page === PAGE_SESSION_SELECTOR && (
-        <div
-          className="session-selector-overlay"
-          style={{
-            position: "fixed",
-            inset: 0,
-            zIndex: 9999,
-            display: "flex",
-            alignItems: "center",
-            justifyContent: "center",
-            padding: "clamp(0.35rem, 1.2vh, 0.8rem)",
-            overflowX: "hidden",
-            overflowY: "auto",
-            WebkitOverflowScrolling: "touch",
-            background:
-              "radial-gradient(circle at top, rgba(30, 144, 255, 0.18), rgba(2, 6, 23, 0.96) 55%, rgba(0,0,0,0.98))",
-            backdropFilter: "blur(10px)",
-          }}
-        >
-          <div
-            className="session-selector-shell"
-            style={{
-              width: "min(920px, 98vw)",
-              height: "auto",
-              maxHeight: "none",
-              overflow: "visible",
-              border: "1px solid rgba(147, 197, 253, 0.55)",
-              borderRadius: "28px",
-              padding:
-                "clamp(0.55rem, 1.25vh, 1.1rem) clamp(0.65rem, 1.6vh, 1.25rem) clamp(0.3rem, 0.65vh, 0.55rem)",
-              display: "flex",
-              flexDirection: "column",
-              background:
-                "linear-gradient(145deg, rgba(2, 8, 23, 0.98), rgba(7, 18, 38, 0.96))",
-              boxShadow:
-                "0 0 50px rgba(14, 165, 233, 0.25), 0 0 90px rgba(168, 85, 247, 0.18)",
-              color: "white",
-              position: "relative",
-            }}
-          >
-            <div className="session-selector-header" style={{ textAlign: "center", marginBottom: "clamp(0.45rem, 1vh, 1rem)", flexShrink: 0 }}>
-              <div style={{ fontSize: "clamp(1.8rem, 5vh, 2.7rem)", lineHeight: 1, filter: "drop-shadow(0 0 18px rgba(251,191,36,0.8))" }}>
-                👑
-              </div>
-              <h1 style={{ fontSize: "clamp(1.55rem, 4.5vh, 3rem)", margin: "0.2rem 0 0" }}>
-                Choose Session
-              </h1>
-              <p style={{ color: "#dbeafe", fontSize: "clamp(0.78rem, 2vh, 1.05rem)", margin: "0.25rem 0 0" }}>
-                Choose how you want to enter the platform.
-              </p>
-              <div
-                style={{
-                  width: 110,
-                  height: 5,
-                  margin: "clamp(0.35rem, 0.8vh, 0.7rem) auto 0",
-                  borderRadius: 999,
-                  background: "linear-gradient(90deg, #0ea5e9, #d946ef)",
-                }}
-              />
-            </div>
-
-            <div
-              className="session-selector-grid"
-              style={{
-                display: "grid",
-                gridTemplateColumns: "repeat(auto-fit, minmax(260px, 1fr))",
-                gridAutoRows: "auto",
-                gap: "clamp(0.25rem, 0.55vh, 0.55rem)",
-                flex: "0 0 auto",
-                minHeight: 0,
-              }}
-            >
-              <button
-                type="button"
-                className="session-choice-card session-choice-card-official"
-                onClick={() => {
+      {showSessionSelector && canChooseSessionMode && page === PAGE_SESSION_SELECTOR && (
+        <SessionSelector
+          onOfficial={() => {
                   writeSessionModeIntent("official");
                   setPracticeRuntime(null);
                   setSessionMode("official");
                   setShowSessionSelector(false);
                   setPage(PAGE_LANDING);
                 }}
-                style={{
-                  border: "1px solid #0ea5e9",
-                  borderRadius: "24px",
-                  padding: "clamp(0.65rem, 1.4vh, 1.1rem)",
-                  minHeight: 0,
-                  overflow: "hidden",
-                  background:
-                    "linear-gradient(180deg, rgba(2,6,23,0.35), rgba(2,6,23,0.96)), url('/session/official-session-bg.png'), radial-gradient(circle at top, rgba(14,165,233,0.42), rgba(2,6,23,0.96) 58%)",
-                  backgroundSize: "cover, cover, cover",
-                  backgroundPosition: "center, center, center",
-                  backgroundRepeat: "no-repeat",
-                  color: "white",
-                  textAlign: "left",
-                  cursor: "pointer",
-                  boxShadow: "0 0 35px rgba(14,165,233,0.35)",
-                  transform:
-                    sessionChoiceEmphasis === "practice"
-                      ? "scale(0.85)"
-                      : "scale(0.90)",
-                  transformOrigin: "center",
-                  transition:
-                    "transform 420ms ease, opacity 420ms ease, box-shadow 420ms ease",
-                  opacity:
-                    sessionChoiceEmphasis === "practice"
-                      ? 0.92
-                      : 1,
-                }}
-              >
-                <div style={{ textAlign: "center", fontSize: "clamp(2rem, 5vh, 3.2rem)", marginBottom: "0.25rem", lineHeight: 1 }}>🏃‍♂️⚽</div>
-                <h2 style={{ fontSize: "clamp(1.35rem, 3.5vh, 1.9rem)", textAlign: "center", margin: 0, lineHeight: 1.05 }}>Official<br />Session</h2>
-                <hr style={{ borderColor: "rgba(14,165,233,0.55)", margin: "1rem 0" }} />
-                <p>📊 Real standings & records</p>
-                <p>🎥 Videos & highlights enabled</p>
-                <p>🏅 Official stats & club history</p>
-                <p>🔒 Permanent club records</p>
-                <div
-                  style={{
-                    marginTop: "1rem",
-                    padding: "0.9rem",
-                    borderRadius: "14px",
-                    textAlign: "center",
-                    background: "linear-gradient(90deg, #0f52ba, #0284c7)",
-                    fontWeight: 800,
-                  }}
-                >
-                  Continue Officially ›
-                </div>
-              </button>
-
-              <button
-                type="button"
-                className="session-choice-card session-choice-card-practice"
-                onClick={async () => {
+          onPractice={async () => {
                   const weeklyPlayTime =
                     activeClubIdentity?.weeklyPlayTime ||
                     activeClubIdentity?.schedule?.weeklyPlayTime ||
@@ -9570,73 +10176,60 @@ export default function App() {
                     );
                   }
                 }}
-                style={{
-                  border: "1px solid #d946ef",
-                  borderRadius: "24px",
-                  padding: "clamp(0.65rem, 1.4vh, 1.1rem)",
-                  minHeight: 0,
-                  overflow: "hidden",
-                  background:
-                    "linear-gradient(180deg, rgba(2,6,23,0.35), rgba(2,6,23,0.96)), url('/session/practice-session-bg.png'), radial-gradient(circle at top, rgba(168,85,247,0.48), rgba(2,6,23,0.96) 58%)",
-                  backgroundSize: "cover, cover, cover",
-                  backgroundPosition: "center, center, center",
-                  backgroundRepeat: "no-repeat",
-                  color: "white",
-                  textAlign: "left",
-                  cursor: "pointer",
-                  boxShadow: "0 0 35px rgba(217,70,239,0.35)",
-                  transform:
-                    sessionChoiceEmphasis === "official"
-                      ? "scale(0.85)"
-                      : "scale(0.90)",
-                  transformOrigin: "center",
-                  transition:
-                    "transform 420ms ease, opacity 420ms ease, box-shadow 420ms ease",
-                  opacity:
-                    sessionChoiceEmphasis === "official"
-                      ? 0.92
-                      : 1,
-                }}
-              >
-                <div style={{ textAlign: "center", fontSize: "clamp(2rem, 5vh, 3.2rem)", marginBottom: "0.25rem", lineHeight: 1 }}>🎮</div>
-                <h2 style={{ fontSize: "clamp(1.35rem, 3.5vh, 1.9rem)", textAlign: "center", margin: 0, lineHeight: 1.05 }}>Practice<br />Session</h2>
-                <hr style={{ borderColor: "rgba(217,70,239,0.55)", margin: "1rem 0" }} />
-                <p>🎯 For learning the app purposes</p>
-                <p>🧱 Isolated practice database</p>
-                <p>🛡️ Never affects official club records</p>
-                <div
-                  style={{
-                    marginTop: "1rem",
-                    padding: "0.9rem",
-                    borderRadius: "14px",
-                    textAlign: "center",
-                    background: "linear-gradient(90deg, #7e22ce, #c026d3)",
-                    fontWeight: 800,
-                  }}
-                >
-                  Enter Practice Mode ›
-                </div>
-              </button>
-            </div>
-
-
-          </div>
-        </div>
+        />
       )}
 
-      {page === PAGE_LANDING && (
-        <LandingPage
+      {page === PAGE_LANDING && (<>
+        {clubChallengesEnabled && !isPracticeMode && !showExhibitionDesk && authUser?.uid && auth.currentUser?.emailVerified &&
+          <ClubChallengeInbox key={`challenge:${activeClubId}:${authUser.uid}`} clubId={activeClubId}
+            userId={authUser.uid} promptOnly invitationOpen={challengeInvitationOpen?.clubId === activeClubId ? challengeInvitationOpen : null} onChange={exhibition.refresh} />}
+        {showExhibitionDesk &&
+          <ExhibitionMatchRuntime key={exhibitionDesk.fixtureId} clubId={activeClubId} fixtureId={exhibitionDesk.fixtureId}
+            identity={pageIdentity} viewerOnly={exhibitionDesk.viewerOnly} publicViewer={exhibitionDesk.publicViewer} onClose={() => setExhibitionDesk(null)}
+            onGoToStats={() => {setExhibitionDesk(null); handleGoToStats(PAGE_LANDING);}} onChange={exhibition.refresh} />}
+        {!isPracticeMode && !showExhibitionDesk && assignedFanm?.uid === authUser?.uid && assignedFanm?.clubId === activeClubId &&
+          assignedFanm.fixtures.map(fixture=><button className="secondary-btn" key={fixture.fixtureId} onClick={()=>
+            setExhibitionDesk({fixtureId:fixture.fixtureId,clubId:activeClubId,userId:authUser.uid,viewerOnly:fixture.role!=="referee"})}>
+            {fixture.role==="referee"?"Referee booth":"Camera match view"} · {fixture.label}
+          </button>)}
+        {!showExhibitionDesk && <LandingPage
+          nextExhibition={browsedExhibition}
+          onOpenExhibition={(fixtureId, viewerOnly = false) => setExhibitionDesk({fixtureId, clubId: activeClubId, userId: authUser?.uid, viewerOnly})}
+          leagueSeasonEntry={isPracticeMode && canManageSquads && (
+            <section className="card" aria-label="Practice paths">
+              <h3>Choose a Practice path</h3>
+              <p>{isCompanyClub ? "Company-funded Club · no personal payments" : "Community Club"}</p>
+              <div className="actions-row">
+                <button type="button" className="secondary-btn" aria-pressed={matchType === MATCH_TYPE.FRIENDLY}
+                  onClick={() => handleSetMatchType(MATCH_TYPE.FRIENDLY)}>Friendly</button>
+                <button type="button" className="secondary-btn" aria-pressed={matchType === MATCH_TYPE.LEAGUE}
+                  onClick={() => handleSetMatchType(MATCH_TYPE.LEAGUE)}>Mini-League</button>
+                <button type="button" className="secondary-btn" onClick={() => setPage(PAGE_CLUB_LEAGUE_SEASON)}>Enter a Field League</button>
+              </div>
+            </section>
+          )}
           activeClub={activeClubIdentity}
           activeClubId={activeClubId}
           activeClubName={activeClubName}
           clubIdentity={activeClubIdentity}
-          teams={teams}
+          onEnterField={(field) => {
+            if(!canAccessPlayerFeatures)return;
+            setPortalOriginClubId(activeClubId);
+            setSelectedLeagueVenue(field);
+            setPage(PAGE_VENUE_ENTRY);
+          }}
+          onExploreFields={() => {
+            setPortalOriginClubId("");
+            setPage(PAGE_LEAGUE_VENUES);
+          }}
+          teams={!canManageSquads && browseMatchType === MATCH_TYPE.FRIENDLY ? getActiveFriendlyTeams(fiveVFiveTeams) : teams}
           currentMatchNo={activeMatchNo}
           currentMatch={effectiveLiveMatch}
           results={fullResults}
           streaks={streaks}
-          hasLiveMatch={hasLiveMatch}
-          matchType={matchType}
+          hasLiveMatch={isBrowsingPublishedMode && hasLiveMatch}
+          matchType={browseMatchType}
+          onBrowseMatchType={browseClubMode}
           gameFormat={gameFormat}
           matchSeconds={matchSeconds}
           defaultMatchSeconds={defaultMatchSeconds}
@@ -9653,8 +10246,8 @@ export default function App() {
           onSetMatchType={handleSetMatchType}
           onForceSetMatchType={handleForceSetMatchType}
           onSetGameFormat={handleSetGameFormat}
-          onForceSetGameFormat={handleForceSetGameFormat}
           formatSwitchLocked={hasRecordedMatchDayState}
+          gameFormatChangeBlocked={gameFormatChangeBlocked}
           onSetMatchMode={handleSetMatchMode}
           onGenerateScheduledPlan={handleGenerateScheduledPlan}
           onUpdateSmartOffset={handleUpdateSmartOffset}
@@ -9668,6 +10261,7 @@ export default function App() {
           onOpenHighlightsCamera={handleOpenHighlightsCamera}
           onGoToEntryDev={handleChangeProfile}
           onGoToPayments={handleGoToMatchSignup}
+          companyBookings={isCompanyClub}
           identity={pageIdentity}
           activeRole={activeRole}
           isAdmin={isAdmin}
@@ -9676,11 +10270,35 @@ export default function App() {
           isSpectator={isSpectator}
           canStartMatch={canStartMatch}
           hasRecordedMatchDayState={hasRecordedMatchDayState}
+          onReady={() => setLandingVisualReady(true)}
+        />}
+      </>)}
+
+      {page === PAGE_CLUB_LEAGUE_SEASON && !isPracticeMode && (
+        <ClubLeagueSeasonPage
+          key={activeClubId}
+          clubId={activeClubId}
+          playerPhotosByName={effectivePlayerPhotosByName}
+          activeRole={activeRole}
+          identity={pageIdentity}
+          onOpenField={(field) => {
+            setPortalOriginClubId(activeClubId);
+            setSelectedLeagueVenue(field);
+            setPage(PAGE_VENUE_ENTRY);
+          }}
+          onBack={() => setPage(PAGE_MATCH_SIGNUP)}
         />
       )}
 
-      {page === PAGE_MATCH_SIGNUP && canAccessMatchSignup && (
+      {isCompanyClub && !isPracticeMode && canAccessMatchSignup && [PAGE_MATCH_SIGNUP,PAGE_PAYMENT].includes(page) &&
+        <CompanyWeeklySignup leagueSeasonEntry={!isPracticeMode && <ClubLeagueSeasonEntry key={activeClubId} clubId={activeClubId} onOpen={() => setPage(PAGE_CLUB_LEAGUE_SEASON)}/>} key={activeClubId} clubId={activeClubId} isPracticeMode={isPracticeMode} onBack={handleBackToLanding}/>}
+      {page === PAGE_MATCH_SIGNUP && canAccessMatchSignup && (!isCompanyClub || isPracticeMode) && (
+        <BookingPageBoundary key={activeClubId} onBack={() => setPage(PAGE_LANDING)}>
         <MatchSignupPage
+          leagueSeasonEntry={!isPracticeMode && <ClubLeagueSeasonEntry key={activeClubId} clubId={activeClubId} onOpen={() => setPage(PAGE_CLUB_LEAGUE_SEASON)}/>}
+          exhibition={exhibition}
+          clubModeLabel={matchType===MATCH_TYPE.LEAGUE?"Mini-league":"Friendly"}
+          gameFormat={gameFormat}
           identity={pageIdentity}
           activeRole={activeRole}
           currentUser={null}
@@ -9694,11 +10312,15 @@ export default function App() {
           playerPhotosByName={effectivePlayerPhotosByName}
           onBack={() => setPage(PAGE_LANDING)}
           onProceedToPayment={handleProceedToPayment}
+          practiceCompanyFunding={isPracticeMode && isCompanyClub}
+          initialTicketOpen={nativeTicketOpenRequest}
         />
+        </BookingPageBoundary>
       )}
 
       {page === PAGE_MATCH_SIGNUP && !canAccessMatchSignup && (
         <EntryPage
+          isPracticeMode={isPracticeMode}
           identity={identity}
           members={members}
           selectedClub={activeClubIdentity}
@@ -9708,12 +10330,13 @@ export default function App() {
         />
       )}
 
-      {page === PAGE_PAYMENT && (
+      {page === PAGE_PAYMENT && (!isCompanyClub || isPracticeMode) && (
         <PaymentPage
           identity={pageIdentity}
           activeRole={activeRole}
           activeSeasonId={activeSeasonId}
           paymentContext={paymentContext}
+          practiceCompanyFunding={isPracticeMode && isCompanyClub}
           activeClubId={activeClubId}
           isPracticeMode={isPracticeMode}
           practiceSessionId={practiceRuntime?.practiceSessionId || null}
@@ -9721,7 +10344,10 @@ export default function App() {
           isAdmin={isAdmin}
           isCaptain={isCaptain}
           onBack={handleBackFromPayment}
-          onDone={() => setPage(PAGE_MATCH_SIGNUP)}
+          onDone={() => {
+            if (isPracticeMode) setGuidePaidSession(clubMatchGuideKey);
+            setPage(PAGE_MATCH_SIGNUP);
+          }}
         />
       )}
 
@@ -9731,6 +10357,7 @@ export default function App() {
 
       {page === PAGE_LIVE && (
         <LiveMatchPage
+          activeSeasonId={activeSeasonId}
           matchSeconds={matchSeconds}
           secondsLeft={secondsLeft}
           timeUp={timeUp}
@@ -9756,7 +10383,11 @@ export default function App() {
           onRejectTakeoverRequest={handleRejectTakeoverRequest}
           pendingMatchStartContext={pendingMatchStartContext}
           matchType={pendingMatchStartContext?.matchType || matchType}
-          gameFormat={pendingMatchStartContext?.gameFormat || gameFormat}
+          gameFormat={resolveGameFormat(
+            pendingMatchStartContext?.gameFormat,
+            liveMatchDraft?.status === "running" ? liveMatchDraft.gameFormat : null,
+            gameFormat
+          )}
           onUpdateMatchSeconds={handleUpdateMatchSeconds}
           expectedEndAtISO={
             (pendingMatchStartContext?.matchType || matchType) ===
@@ -9822,7 +10453,7 @@ export default function App() {
           matchType={matchType}
           activeClubId={activeClubId}
           dataScope={footballDataScope}
-          currentVideoHighlightsMatchId={currentVideoHighlightsMatchId}
+          activeSeasonId={activeSeasonId}
           matchDaySpectatorSnapshot={
             liveMatchDraft?.status === "completed"
               ? liveMatchDraft?.spectatorSnapshot || null
@@ -9854,6 +10485,7 @@ export default function App() {
 
       {page === PAGE_STATS && (
         <StatsPage
+          exhibitionResults={(exhibition.mediaFixtures || []).filter((fixture) => fixture.status === "completed")}
           teams={teams}
           friendlyTeams={
             isPracticeMode ? teams : getActiveFriendlyTeams(fiveVFiveTeams)
@@ -9901,15 +10533,44 @@ export default function App() {
           canPreviewPreviousSeasonUI={canPreviewPreviousSeasonUI}
           isAdmin={isAdmin}
           identity={pageIdentity}
-          matchType={matchType}
+          matchType={browseMatchType}
           isPracticeMode={isPracticeMode}
           dataScope={footballDataScope}
         />
       )}
 
-      {page === PAGE_VIEW_HIGHLIGHTS && (
+      {isCompanyClub&&page === PAGE_SHOP&&<main className="page"><section className="card"><h2>Company-funded football</h2><p>Your company covers approved games and merchandise. Players and captains do not pay personally.</p><p>Company merchandise ordering is not available yet. You can accept your Field season invitation and confirm availability now.</p><button className="secondary-btn" onClick={handleBackToLanding}>Back to Club</button></section></main>}
+      {page === PAGE_SHOP && !isCompanyClub && <KitShopPage clubId={activeClubId} key={`shop:${activeClubId}:${authUser?.uid || "guest"}`} preferredColor={shopPreference} canCreatePoll={Boolean(authUser && !authUser.isAnonymous && pageIdentity && ["admin","captain"].includes(String(pageIdentity.role||"").toLowerCase()))} onCreatePoll={(merchandiseId)=>{setShopPollDraft({clubId:activeClubId,merchandiseId,requestId:Date.now()});setPage(PAGE_NEWS);window.scrollTo(0,0);}} club={{...activeClubIdentity?.raw,name:activeClubName,logoUrl:activeClubIdentity?.logoUrl}} isPracticeMode={isPracticeMode} onBack={handleBackToLanding}/>}
+      {page === PAGE_PLAYER_PROFILE && !canAccessPlayerFeatures && <main className="page"><section className="card"><h1>Player Profile</h1><p>Enter your club as a verified player to open your profile. Spectator mode does not use player details.</p><button type="button" className="primary-btn" onClick={()=>setPage(PAGE_ENTRY)}>Go to club sign-in</button><button type="button" className="secondary-btn" onClick={handleBackToLanding}>Back to Home</button></section></main>}
+      {page === PAGE_PLAYER_PROFILE && canAccessPlayerFeatures && (
+        <PlayerProfilePage
+          key={`${activeClubId}:${authUser?.uid || "guest"}`}
+          clubId={activeClubId}
+          clubName={activeClubName}
+          clubLogo={activeClubIdentity?.logoUrl || activeClubIdentity?.logo || ""}
+          identity={pageIdentity}
+          currentTeams={matchType === MATCH_TYPE.FRIENDLY ? getActiveFriendlyTeams(fiveVFiveTeams) : teams}
+          activeRole={activeRole}
+          user={authUser}
+          isPracticeMode={isPracticeMode}
+          onBack={handleBackToLanding}
+          onOpenShop={color=>{setShopPreference(color||"");setPage(PAGE_SHOP);}}
+          onProfileUpdated={patch => {
+            if(patch.photoUrl)setNavPlayerPortrait({key:navPortraitKey,photo:patch.photoUrl});
+            setIdentity(previous =>
+              previous?.memberId === patch.memberId
+                ? {...previous, ...patch}
+                : previous
+            );
+          }}
+        />
+      )}
+
+      {page === PAGE_VIEW_HIGHLIGHTS && !isPracticeMode && (
         <VideoHighlightsPage
-          matchId={currentVideoHighlightsMatchId}
+          fixtureResults={[...clubHighlightResults(safeV2ForStats?.seasons || []), ...(exhibition.mediaFixtures || [])]}
+          sharedExhibitionClips={sharedExhibitionVideos?.scope === exhibitionVideoScope ? sharedExhibitionVideos.clips : []}
+          matchId={liveMatchDraft?.videoHighlightsMatchId || currentVideoHighlightsMatchId}
           activeClubId={activeClubId}
           identity={pageIdentity}
           activeRole={activeRole}
@@ -9917,12 +10578,12 @@ export default function App() {
           isCaptain={isCaptain}
           isPlayer={isPlayer}
           members={members}
-          teams={matchType === MATCH_TYPE.FRIENDLY ? getActiveFriendlyTeams(fiveVFiveTeams) : teams}
+          teams={browseMatchType === MATCH_TYPE.FRIENDLY ? getActiveFriendlyTeams(fiveVFiveTeams) : teams}
           friendlyTeams={
             isPracticeMode ? teams : getActiveFriendlyTeams(fiveVFiveTeams)
           }
           currentMatch={effectiveLiveMatch}
-          matchType={matchType}
+          matchType={browseMatchType}
           gameFormat={gameFormat}
           activeSeasonId={activeSeasonId}
           currentMatchNo={activeMatchNo}
@@ -10011,6 +10672,9 @@ export default function App() {
           isPracticeMode={isPracticeMode}
           practiceSessionId={practiceRuntime?.practiceSessionId || null}
           dataScope={footballDataScope}
+          initialPollOpen={nativePollOpenRequest}
+          initialMerchandisePoll={shopPollDraft}
+          onMerchandisePollConsumed={()=>setShopPollDraft(null)}
         />
       )}
 
@@ -10069,6 +10733,7 @@ export default function App() {
         activeRole !== "spectator" && (
         <PeerReviewPage
           teams={peerReviewTeams}
+          appearanceHistory={[...(matchDayHistory||[]),...(friendlyMatchDayHistory||[])]}
           playerPhotosByName={effectivePlayerPhotosByName}
           identity={pageIdentity}
           activeSeasonId={USE_V2 ? safeV2ForStats?.activeSeasonId : null}
@@ -10082,12 +10747,16 @@ export default function App() {
 
       {page === PAGE_SQUADS && (
         <SquadsPage
+          exhibition={exhibition}
+          exhibitionCandidate={browsedExhibition}
+          exhibitionUserId={authUser?.uid}
           key={`squads-${activeSeasonId || "no-season"}-${
             practiceScopedSeasonReady ? "ready" : "loading"
           }`}
           teams={formationTeams}
           fiveVFiveTeams={formationFiveVFiveTeams}
           onUpdateTeams={handleUpdateTeams}
+          onMatchNumberChange={saveConfirmedPlayerNumber}
           onUpdateFiveVFiveTeams={handleUpdateFiveVFiveTeams}
           onBack={() => setPage(PAGE_FORMATIONS)}
           identity={pageIdentity}
@@ -10105,6 +10774,8 @@ export default function App() {
           seasonNo={USE_V2 ? activeSeasonNo : null}
           matchDayHistory={matchDayHistory || []}
           onSquadPreviewEditingChange={setSquadsAdminPreviewOpen}
+          onPracticeEligibility={setGuideEligibility}
+          onPracticeSquadsSaved={() => setGuideSquadSession(clubMatchGuideKey)}
         />
       )}
 
@@ -10127,6 +10798,11 @@ export default function App() {
 
       {page === PAGE_FORMATIONS && (
         <FormationsPage
+          exhibitionCandidate={browsedExhibition}
+          exhibitionCalendarLoading={!canManageSquads && exhibition.loading}
+          canManageExhibition={canManageSquads}
+          canEditNumbers={canManageSquads}
+          onNumberChange={saveConfirmedPlayerNumber}
           teams={formationTeams}
           fiveVFiveTeams={formationFiveVFiveTeams}
           currentMatch={effectiveLiveMatch}
@@ -10141,8 +10817,7 @@ export default function App() {
           isPracticeMode={isPracticeMode}
           practiceSessionId={practiceRuntime?.practiceSessionId || null}
           onBack={handleBackToLanding}
-          onGoToSquads={handleGoToSquads}
-          matchType={matchType}
+          matchType={browseMatchType}
           gameFormat={gameFormat}
           activeTeamIds={normalizedActiveTeamIds}
         />
@@ -10869,10 +11544,10 @@ export default function App() {
 
             <div className="field-row">
               <label>
-  Admin code {endMatchDayAdminName ? `(${endMatchDayAdminName})` : ""}
+  Type ADMIN to confirm {endMatchDayAdminName ? `(${endMatchDayAdminName})` : ""}
 </label>
               <input
-                type="password"
+                type="text"
                 className="text-input"
                 style={{
                   width: "100%",
@@ -10920,6 +11595,7 @@ export default function App() {
               <button
                 className="primary-btn"
                 type="button"
+                data-practice-guide="club-day-confirm"
                 onClick={handleSaveAndClearMatchDay}
                 style={{
                   background:
@@ -10967,15 +11643,15 @@ export default function App() {
               go back and use <strong>Save to server &amp; clear</strong> instead.
             </p>
             <p style={{ lineHeight: 1.5, color: "#fde68a", fontWeight: 800 }}>
-              Do not enter the code unless you are intentionally deleting test data.
+              Type DELETE only if you intend to discard this match-day data.
             </p>
 
             <div className="field-row">
               <label>
-  Re-enter admin code {endMatchDayAdminName ? `(${endMatchDayAdminName})` : ""} to confirm discard
+  Type DELETE {endMatchDayAdminName ? `(${endMatchDayAdminName})` : ""} to confirm discard
 </label>
               <input
-                type="password"
+                type="text"
                 className="text-input"
                 style={{
                   width: "100%",
@@ -11133,9 +11809,9 @@ export default function App() {
               Match Day is separate.)
             </p>
             <div className="field-row">
-              <label>Admin code {endMatchDayAdminName ? `(${endMatchDayAdminName})` : ""}</label>
+              <label>Type ADMIN to confirm {endMatchDayAdminName ? `(${endMatchDayAdminName})` : ""}</label>
               <input
-                type="password"
+                type="text"
                 className="text-input"
                 style={{
                   width: "100%",
@@ -11172,8 +11848,9 @@ export default function App() {
               <button
                 className="primary-btn"
                 onClick={handleEndSeasonAndCreateNew}
+                disabled={finalizingProfileAwards}
               >
-                Create new season
+                {finalizingProfileAwards ? "Preserving season awards…" : "Create new season"}
               </button>
             </div>
           </div>
@@ -11190,21 +11867,12 @@ export default function App() {
         PAGE_NEWS,
         PAGE_PLAYER_CARDS,
         PAGE_PEER_REVIEW,
+        PAGE_PLAYER_MENTALITIES,
         PAGE_SQUADS,
         PAGE_FORMATIONS,
-      ].includes(page) &&
-      !(
-        page === PAGE_LIVE &&
-        normalizeMatchMode(matchType, MATCH_TYPE.FRIENDLY) ===
-          MATCH_TYPE.FRIENDLY
-      ) &&
-      (
-        page === PAGE_SPECTATOR ||
-        isAdmin ||
-        isCaptain ||
-        Boolean(identity?.memberId || identity?.playerId)
-      ) ? (
+      ].includes(page) ? (
         <ClubChatWidget
+          exhibitionRoom={exhibition.nextMatch}
           activeClubId={activeClubId}
           activeClubName={activeClubName}
           currentUser={{
@@ -11223,16 +11891,76 @@ export default function App() {
           isAdminViewer={isAdmin}
           activeSeasonId={activeSeasonId}
           currentMatchNo={currentMatchNo}
-          matchType={matchType}
+          matchType={browseMatchType}
           gameFormat={gameFormat}
           members={members}
+          nativeOpenRequest={nativeChatOpenRequest}
+          onNativeOpenRequestHandled={(request) => {
+            setNativeChatOpenRequest((pending) => pending === request ? null : pending);
+          }}
           onOpenHighlight={handleGoToViewHighlights}
+          navigationHidden={clubChromeHidden}
+          onToggleNavigation={[PAGE_NEWS, PAGE_PLAYER_CARDS].includes(page) ? () => setClubChromeHidden(hidden => !hidden) : undefined}
           variant="launcher"
         />
       ) : null}
 
+      {!authLoading && authUser?.uid && page !== PAGE_WELCOME &&
+        page !== PAGE_LEAGUE_VENUES && (
+        <LegalAcceptanceGate
+          user={authUser}
+          scope={page === PAGE_VENUE_ENTRY ? "field" : "club"}
+        />
+      )}
+
+      {page === PAGE_VENUE_ENTRY &&
+        fieldNav.ready &&
+        (fieldNav.page !== "live" || !fieldNav.canAccessSettings) &&
+        fieldNav.page !== "chat" && (
+          <>
+            <FieldBottomNav
+              locked={fieldNav.refereeLocked===true} canAccessSettings={fieldNav.canAccessSettings === true} canViewBibStock={fieldNav.canViewBibStock === true}
+              currentPage={fieldNav.page}
+              onNavigate={(target) =>
+                setFieldNavTarget({ page: target, id: Date.now() })
+              }
+            />
+            {fieldNav.page !== "chat" && !fieldNav.refereeLocked && (
+              <button
+                type="button"
+                className="field-chat-launcher"
+                aria-label="Open Field chat"
+                onClick={() =>
+                  setFieldNavTarget({ page: "chat", id: Date.now() })
+                }
+              >
+                <span aria-hidden="true">💬</span>
+              </button>
+            )}
+          </>
+        )}
+
+      {canAccessPlayerFeatures&&!isPracticeMode&&<TeamChatWarmup uid={authUser?.uid} clubId={activeClubId}/>}
+      {page===PAGE_VENUE_ENTRY&&portalOriginClubId&&!isPracticeMode&&<TeamChatWarmup uid={authUser?.uid} clubId={portalOriginClubId} venueId={selectedLeagueVenue?.id}/>}<PoolNotificationBridge key="pool-notification-bridge"/>{authUser?.uid&&!authUser.isAnonymous&&<PremiumNotificationToast key={`notification:${authUser.uid}`}/>}
+      {canAccessPlayerFeatures&&page!==PAGE_PLAYER_PROFILE&&page!==PAGE_VENUE_ENTRY&&<NumberOfferNotification clubId={activeClubId} enabled={!isPracticeMode} onOpen={()=>setPage(PAGE_PLAYER_PROFILE)}/>}
+
       {showBottomNav && !showBackupModal && !showSessionSelector ? (
         <BottomNav
+          key={navPortraitKey}
+          playerPhotoUrl={canAccessPlayerFeatures
+            ? (navPlayerPortrait?.key === navPortraitKey
+              ? navPlayerPortrait.photo : authUser?.photoURL || "")
+            : ""}
+          exhibitionSignupHint={exhibitionSignupHint}
+          exhibitionSquadsHint={exhibitionSquadsHint}
+          ticketClubId={activeClubId}
+          ticketMemberId={identity?.memberId||""}
+          ticketEnabled={canAccessPlayerFeatures&&!isPracticeMode&&!isCompanyClub}
+          baselineReminder={{
+            enabled: Boolean(canAccessPlayerFeatures && canManageSquads && !isPracticeMode && authUser?.uid && !authUser.isAnonymous),
+            matchDayHistory, friendlyMatchDayHistory, teams: peerReviewTeams,
+          }}
+          persistent={activeRole==="spectator"}
           currentPage={page}
           activeClub={activeClubIdentity}
           activeClubName={activeClubName}
@@ -11240,13 +11968,15 @@ export default function App() {
           hasLiveMatch={hasLiveMatch || running}
           canAccessLive={Boolean(canStartMatch || hasLiveMatch || running)}
           canManageSquads={canManageSquads}
+          canAccessProfile={canAccessPlayerFeatures}
           canAccessPayments={canAccessMatchSignup}
+          companyBookings={isCompanyClub}
           canAccessPeerReview={activeRole !== "spectator"}
           locked={isRefereeStatsView}
           lockedMessage="You Are A Referee, have you forgotten? Return to the Game Controls"
         />
       ) : null}
 
-    </div>
+    </div></ClubRibbonProvider>
   );
 }

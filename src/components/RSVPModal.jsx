@@ -1,5 +1,11 @@
+import {createPortal} from "react-dom";
+import {fieldLogoStudioRequest} from "../storage/fieldLogoStudioGateway.js";
+import {openYearEndCheckout} from "./YearEndBooking.jsx";
+import PremiumSelect from "./PremiumSelect.jsx";
+import ShopPaymentReview from "./ShopPaymentReview.jsx";
+import "./YearEndOverlay.css";
 // src/components/RSVPModal.jsx
-import React, { useState, useEffect, useMemo } from "react";
+import React, { useState, useEffect } from "react";
 import {
   collection,
   doc,
@@ -17,10 +23,28 @@ const FRIEND_FEE = 75;
 // 🔐 True app admins (not just captains)
 const ADMIN_EMAILS = ["nkululekolerato@gmail.com"];
 
-// same code as your MASTER_CODE in App.jsx
-const ADMIN_CODE = "3333";
+// Explicit confirmation for destructive administrative actions
+// Administrative actions use explicit typed confirmation.
 
-export function RSVPModal({ identity, onClose }) {
+export function RSVPModal({ identity, onClose, event }) {
+  const capacity=event?.capacity ?? MAX_CAPACITY;
+  const playerFee=event ? event.player/100 : PLAYER_FEE;
+  const friendFee=event ? event.guest/100 : FRIEND_FEE;
+  const maxFriends=event?.maxGuests ?? 3;
+  const [booking,setBooking]=useState(null);
+  const [dietaryRequests,setDietaryRequests]=useState([]);
+  const [dietary,setDietary]=useState("");
+  const [dietaryNotes,setDietaryNotes]=useState("");
+  const [reviewPayment,setReviewPayment]=useState(false);
+  const [paymentError,setPaymentError]=useState("");
+  const [busy,setBusy]=useState(false);
+  const loadEdition=React.useCallback(async()=>{
+    const result=await fieldLogoStudioRequest({action:"yearEndView",includeAttendees:true});
+    if(result.event?.id!==event?.id || result.event.archived)throw Error("Reopen the current event.");
+    setAttendees(result.attendees||[]);
+    setDietaryRequests(result.dietaryRequests||[]);
+    setBooking(result.booking||null);
+  },[event?.id]);
   const [attendees, setAttendees] = useState([]);
   const [loading, setLoading] = useState(true);
 
@@ -29,7 +53,7 @@ export function RSVPModal({ identity, onClose }) {
   const [paid, setPaid] = useState(false);
   const [popNote, setPopNote] = useState("");
   const [error, setError] = useState("");
-  const [friendsOpen, setFriendsOpen] = useState(false); // collapsed by default
+  const [friendsOpen, setFriendsOpen] = useState(Boolean(event));
   const [paymentOpen, setPaymentOpen] = useState(false); // collapsed by default
   const [editing, setEditing] = useState(false); // view vs edit mode
 
@@ -42,17 +66,12 @@ export function RSVPModal({ identity, onClose }) {
     !!identityEmail &&
     (ADMIN_EMAILS.includes(identityEmail) || identity?.role === "admin");
 
-  // 🔒 Lock background scroll while modal is open
-  useEffect(() => {
-    const prev = document.body.style.overflow;
-    document.body.style.overflow = "hidden";
-    return () => {
-      document.body.style.overflow = prev;
-    };
-  }, []);
-
   // Firestore subscription
   useEffect(() => {
+    if(event){
+      loadEdition().catch(e=>setError(e.message)).finally(()=>setLoading(false));
+      return;
+    }
     const unsub = onSnapshot(collection(db, "yearEndRSVP"), (snap) => {
       const list = [];
       snap.forEach((d) => list.push(d.data()));
@@ -60,7 +79,7 @@ export function RSVPModal({ identity, onClose }) {
       setLoading(false);
     });
     return () => unsub();
-  }, []);
+  }, [event,loadEdition]);
 
   // Who is logged in?
   const currentUser =
@@ -72,7 +91,7 @@ export function RSVPModal({ identity, onClose }) {
 
   const currentEmail = identity?.email || identity?.user?.email || null;
 
-  const existing = attendees.find((a) => a.name === currentUser) || null;
+  const existing = attendees.find((a) => event ? a.id === "self" : a.name === currentUser) || null;
 
   // Separate active vs withdrawn attendees
   const activeAttendees = attendees.filter((a) => !a.withdrawn);
@@ -86,26 +105,13 @@ export function RSVPModal({ identity, onClose }) {
   );
   const totalPeople = totalPlayers + totalFriends;
 
-  const totalAmount = useMemo(
-    () =>
-      attendees
-        .filter((a) => !a.withdrawn)
-        .reduce(
-          (sum, a) =>
-            sum +
-            PLAYER_FEE +
-            FRIEND_FEE * (a.friends != null ? a.friends : 0),
-          0
-        ),
-    [attendees]
-  );
-
-  const remaining = MAX_CAPACITY - totalPeople;
+  const remaining = capacity - totalPeople;
 
   // If capacity is full, only block people who *aren't* already active
   const isFullForNew = remaining <= 0 && !existingActive;
 
-  const yourAmount = PLAYER_FEE + FRIEND_FEE * (friends || 0);
+  const pending=booking?.status==="pending";
+  const yourAmount = pending ? booking.amount/100 : playerFee + friendFee * friends;
 
   // When existing entry changes, sync local form state + default view/edit mode
   useEffect(() => {
@@ -114,7 +120,7 @@ export function RSVPModal({ identity, onClose }) {
       setPaid(!!existing.paid);
       setPopNote(existing.popNote || "");
       // If they are withdrawn, drop them straight into edit mode so they can re-join
-      setEditing(!!existing.withdrawn ? true : false);
+      setEditing(event ? existing.status==="pending" : !!existing.withdrawn);
     } else {
       // No RSVP yet → open edit mode
       setFriends(0);
@@ -122,7 +128,13 @@ export function RSVPModal({ identity, onClose }) {
       setPopNote("");
       setEditing(true);
     }
-  }, [existing]);
+  }, [existing,event]);
+
+  useEffect(()=>{
+    if(!booking)return;
+    setDietary(booking.dietary||"");
+    setDietaryNotes(booking.dietaryNotes||"");
+  },[booking]);
 
   // Only layout tweaks, colours come from .primary-btn CSS (same as Start Match)
   const primaryBtnStyle = {
@@ -130,10 +142,23 @@ export function RSVPModal({ identity, onClose }) {
     marginTop: "0.4rem",
   };
 
-  async function handleJoin() {
+  async function handleJoin(accepted = false) {
     setError("");
     if (!currentUser) {
       alert("Please sign in to RSVP.");
+      return;
+    }
+
+    if(event){
+      if(busy)return;
+      if(!accepted)return;
+      setPaymentError("");
+      setBusy(true);
+      try {
+        await openYearEndCheckout(event,{guestCount:pending?booking.guestCount:friends,dietary,dietaryNotes,accepted});
+        await loadEdition();
+        setReviewPayment(false);
+      } catch(e){setPaymentError(e.message);} finally{setBusy(false);}
       return;
     }
 
@@ -150,8 +175,8 @@ export function RSVPModal({ identity, onClose }) {
       return;
     }
 
-    if (friends < 0 || friends > 3) {
-      setError("Friends must be between 0 and 3.");
+    if (friends < 0 || friends > maxFriends) {
+      setError("Choose a valid number of friends.");
       return;
     }
 
@@ -162,8 +187,8 @@ export function RSVPModal({ identity, onClose }) {
     const peopleWithoutYou = totalPeople - previousPeople;
     const projectedTotal = peopleWithoutYou + newPeopleForYou;
 
-    if (projectedTotal > MAX_CAPACITY) {
-      const freeSpots = MAX_CAPACITY - peopleWithoutYou - 1;
+    if (projectedTotal > capacity) {
+      const freeSpots = capacity - peopleWithoutYou - 1;
       if (freeSpots <= 0) {
         setError("RSVP list full (60 people).");
       } else {
@@ -253,7 +278,7 @@ export function RSVPModal({ identity, onClose }) {
     );
   }
 
-  // 🔥 ADMIN-ONLY: hard remove an attendee using admin code
+  // ADMIN-ONLY: remove an attendee after typed confirmation
   async function handleAdminRemove(attendee) {
     if (!isAdmin) return;
     if (!attendee?.name) return;
@@ -264,12 +289,12 @@ export function RSVPModal({ identity, onClose }) {
     if (!ok) return;
 
     const code = window.prompt(
-      "Enter admin code to remove this RSVP (this action cannot be undone):"
+      "Type DELETE to remove this RSVP. This action cannot be undone."
     );
     if (code === null) return; // cancelled
 
-    if (code !== ADMIN_CODE) {
-      alert("Incorrect admin code. RSVP not removed.");
+    if (String(code).trim().toUpperCase() !== "DELETE") {
+      alert("Type DELETE to confirm. RSVP not removed.");
       return;
     }
 
@@ -282,10 +307,10 @@ export function RSVPModal({ identity, onClose }) {
     }
   }
 
-  return (
-    <div className="modal-backdrop">
+  return createPortal(
+    <div className="modal-backdrop year-end-overlay">
       <div
-        className="modal"
+        className="modal year-end-overlay-panel" role="dialog" aria-modal="true" aria-label="Year-end RSVP"
         style={{
           maxWidth: "540px",
           width: "100%",
@@ -301,9 +326,8 @@ export function RSVPModal({ identity, onClose }) {
       >
         {/* HEADER (simple text, no cards) */}
         <header style={{ marginBottom: "0.9rem" }}>
-          <h2 style={{ marginBottom: "0.3rem" }}>
-            🎉 RSVP – Year-End Function
-          </h2>
+          <span className="rsvp-eyebrow">Turf Kings · Year-End</span>
+          <h2 style={{ marginBottom: "0.3rem" }}>Your RSVP</h2>
           <p
             style={{
               margin: 0,
@@ -311,11 +335,10 @@ export function RSVPModal({ identity, onClose }) {
               opacity: 0.85,
             }}
           >
-            Capacity:{" "}
+            Places booked:{" "}
             <strong>
-              {totalPeople} / {MAX_CAPACITY}
+              {totalPeople} / {capacity}
             </strong>{" "}
-            people (players + friends)
           </p>
           <p
             style={{
@@ -330,6 +353,7 @@ export function RSVPModal({ identity, onClose }) {
           </p>
         </header>
 
+        {event && error && <p role="alert">{error}</p>}
         {loading ? (
           <p>Loading RSVP list...</p>
         ) : (
@@ -346,7 +370,7 @@ export function RSVPModal({ identity, onClose }) {
               }}
             >
               <p style={{ margin: 0, fontSize: "0.9rem" }}>
-                You are signed in as:{" "}
+                Booking for{" "}
                 <strong>{currentUser || "Not signed in"}</strong>
               </p>
               {currentEmail && (
@@ -357,7 +381,7 @@ export function RSVPModal({ identity, onClose }) {
                     opacity: 0.85,
                   }}
                 >
-                  Email for invite: <strong>{currentEmail}</strong>
+                  <strong>{currentEmail}</strong>
                 </p>
               )}
 
@@ -404,7 +428,7 @@ export function RSVPModal({ identity, onClose }) {
                     }}
                   >
                     <span style={{ fontWeight: 600 }}>
-                      Friends &amp; amount
+                      Guests
                     </span>
                     <span
                       style={{
@@ -424,12 +448,13 @@ export function RSVPModal({ identity, onClose }) {
                           fontSize: "0.83rem",
                         }}
                       >
-                        Friends you are bringing (max 3):
+                        Guests (up to {maxFriends})
                       </p>
 
-                      <select
+                      <PremiumSelect aria-label="Number of guests"
                         className="text-input"
                         value={friends}
+                        disabled={pending}
                         onChange={(e) =>
                           setFriends(Number(e.target.value) || 0)
                         }
@@ -438,12 +463,8 @@ export function RSVPModal({ identity, onClose }) {
                           fontSize: "0.85rem",
                         }}
                       >
-                        <option value={0}>0 friends</option>
-                        <option value={1}>1 friend</option>
-                        <option value={2}>2 friends</option>
-                        <option value={3}>3 friends</option>
-                      </select>
-
+                        {Array.from({length:maxFriends+1},(_,count)=><option key={count} value={count}>{count===0?"Myself alone":count===1?"Me + 1 friend or partner":`Me + ${count} friends`}</option>)}
+                      </PremiumSelect>
                       <p
                         style={{
                           margin: "0.2rem 0",
@@ -451,19 +472,37 @@ export function RSVPModal({ identity, onClose }) {
                           opacity: 0.9,
                         }}
                       >
-                        Your entry counts as{" "}
+                        Booking:{" "}
                         <strong>
                           1 player + {friends} friend
                           {friends === 1 ? "" : "s"}
                         </strong>
-                        . You&apos;ll be paying{" "}
-                        <strong>R{yourAmount}</strong> on the night.
+                        . Total:{" "}
+                        <strong>R{yourAmount.toFixed(2)}</strong>{event ? "." : " on the night."}
                       </p>
+                      {event && <>
+                        {pending && <p>Resume your existing checkout.</p>}
+                        <details className="year-end-rsvp-dietary">
+                          <summary>Dietary requirements</summary>
+                          <label>Dietary preference <select className="text-input" value={dietary} disabled={pending} onChange={e=>setDietary(e.target.value)}>
+                            {["","Vegetarian","Vegan","Halal","Allergy or other"].map(option=><option key={option} value={option}>{option||"None"}</option>)}
+                          </select></label>
+                          <label>Notes (optional) <textarea className="text-input" maxLength={240} value={dietaryNotes} disabled={pending} onChange={e=>setDietaryNotes(e.target.value)}/></label>
+                        </details>
+                        <button type="button" className="primary-btn" onClick={()=>{setPaymentError("");setReviewPayment(true);}} disabled={busy||isFullForNew} style={primaryBtnStyle}>
+                          {pending?"Resume payment":yourAmount?"Continue to payment":"Review RSVP"}
+                        </button>
+                        {reviewPayment&&<ShopPaymentReview title="Year-End Function" context="RSVP"
+                          lines={pending?[["Reserved places",booking.amount]]:[["Your place",event.player],...(friends?[[`${friends} guest${friends===1?"":"s"}`,event.guest*friends]]:[])]}
+                          total={Math.round(yourAmount*100)} busy={busy} error={paymentError}
+                          onBack={()=>setReviewPayment(false)} onPay={()=>handleJoin(true)}/>}
+                      </>}
+
                     </div>
                   )}
                 </section>
 
-                {/* Payment details accordion */}
+                {!event && (
                 <section
                   style={{
                     borderRadius: "0.9rem",
@@ -544,9 +583,11 @@ export function RSVPModal({ identity, onClose }) {
                   )}
                 </section>
 
+                )}
+
                 {/* Action buttons while editing */}
                 <section style={{ marginBottom: "0.6rem" }}>
-                  {existing ? (
+                  {!event && (existing ? (
                     <>
                       <p style={{ marginTop: 0, fontSize: "0.83rem" }}>
                         You are currently on the list with{" "}
@@ -588,9 +629,9 @@ export function RSVPModal({ identity, onClose }) {
                         </p>
                       )}
                     </>
-                  )}
+                  ))}
 
-                  {error && (
+                  {!event && error && (
                     <p style={{ color: "red", marginTop: "0.45rem" }}>
                       {error}
                     </p>
@@ -627,21 +668,20 @@ export function RSVPModal({ identity, onClose }) {
                       is{" "}
                       <strong>
                         R
-                        {PLAYER_FEE +
-                          FRIEND_FEE * (existing.friends || 0)}
+                        {event ? (existing.amount/100).toFixed(2) : playerFee + friendFee * (existing.friends || 0)}
                       </strong>
                       .
                     </>
                   )}
                 </p>
-                <button
+                {!event && <button
                   type="button"
                   className="secondary-btn"
                   style={{ width: "100%", marginTop: "0.25rem" }}
                   onClick={() => setEditing(true)}
                 >
                   Edit my RSVP / POP
-                </button>
+                </button>}
               </section>
             )}
 
@@ -653,6 +693,9 @@ export function RSVPModal({ identity, onClose }) {
               }}
             />
 
+            {dietaryRequests.length>0&&<details className="year-end-rsvp-dietary"><summary>Dietary requests for organisers</summary>
+              {dietaryRequests.map((row,index)=><p key={index}><strong>{row.name}</strong> · {[row.dietary,row.notes].filter(Boolean).join(" · ")}</p>)}
+            </details>}
             {/* ATTENDEES LIST */}
             <section>
               <h3 style={{ margin: "0 0 0.4rem" }}>Attendees</h3>
@@ -663,8 +706,8 @@ export function RSVPModal({ identity, onClose }) {
                   opacity: 0.8,
                 }}
               >
-                Scroll to see the full list. Green tick shows who has marked
-                themselves as paid. Players shown in red/grey have pulled out.
+                {event ? "Confirmed bookings appear here." :
+                  "Scroll to see the full list. Green tick shows who has marked themselves as paid. Players shown in red/grey have pulled out."}
               </p>
 
               <ul
@@ -678,7 +721,7 @@ export function RSVPModal({ identity, onClose }) {
                 {attendees.length === 0 ? (
                   <li style={{ listStyle: "none" }}>
                     <span className="muted small">
-                      No one has RSVPed yet.
+                      No RSVPs yet.
                     </span>
                   </li>
                 ) : (
@@ -691,14 +734,14 @@ export function RSVPModal({ identity, onClose }) {
                     )
                     .map((a, idx) => {
                       const perPlayerAmount =
-                        PLAYER_FEE + FRIEND_FEE * (a.friends || 0);
+                        event ? (a.amount/100).toFixed(2) : playerFee + friendFee * (a.friends || 0);
                       const peopleForPlayer = 1 + (a.friends || 0);
                       const isSelf = currentUser && a.name === currentUser;
                       const isWithdrawn = !!a.withdrawn;
 
                       return (
                         <li
-                          key={a.name}
+                          key={a.id || a.name}
                           style={{
                             listStyle: "none",
                             padding: "0.45rem 0.55rem",
@@ -735,7 +778,8 @@ export function RSVPModal({ identity, onClose }) {
                             )}
 
                             {/* Paid / checkbox logic */}
-                            {!isWithdrawn &&
+                            {event && <span>{a.paid ? "✔ paid" : a.status==="pending" ? "Payment pending" : "Confirmed"}</span>}
+                            {!event && !isWithdrawn &&
                               (isSelf || isAdmin ? (
                                 <label
                                   style={{
@@ -770,7 +814,7 @@ export function RSVPModal({ identity, onClose }) {
                               ))}
 
                             {/* ADMIN-ONLY REMOVE BUTTON */}
-                            {isAdmin && (
+                            {!event && isAdmin && (
                               <button
                                 type="button"
                                 className="secondary-btn"
@@ -826,6 +870,6 @@ export function RSVPModal({ identity, onClose }) {
           Close
         </button>
       </div>
-    </div>
+    </div>, document.body
   );
 }

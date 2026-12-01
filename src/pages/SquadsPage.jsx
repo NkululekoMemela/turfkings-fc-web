@@ -1,3 +1,15 @@
+import ExhibitionKitPicker, {exhibitionKitLabel} from "../components/ExhibitionKitPicker.jsx";
+import ExhibitionTeamsheetExport from "../components/ExhibitionTeamsheetExport.jsx";
+import ClubChallengeInbox from "../components/ClubChallengeInbox.jsx";
+import {useExhibitionMatchday} from "../storage/useExhibitionMatchday.js";
+import {clubChallengeRequest} from "../storage/clubChallengeGateway.js";
+import ClubPageRibbon from '../components/ClubPageRibbon.jsx';
+import PremiumSelect from "../components/PremiumSelect.jsx";
+import {saveClubMatchNumber} from "../storage/clubMatchNumberGateway.js";
+import CompactPlayerNumber from "../components/CompactPlayerNumber.jsx";
+import {buildKitRoster,validateKitTeams,jerseyNumber} from "../core/playerKit.js";
+import SharedSquadTeamsheet from "../components/SharedSquadTeamsheet.jsx";
+import SharedSquadPitchPreview from "../components/SharedSquadPitchPreview.jsx";
 // src/pages/SquadsPage.jsx
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { toPng } from "html-to-image";
@@ -34,10 +46,6 @@ import {
   normalizeGameFormat,
 } from "../core/matchConfig.js";
 import { buildClubIdentity } from "../core/clubIdentity.js";
-import {
-  isCaptainCode,
-  isAdminCode,
-} from "../core/accessCodes.js";
 
 import {
   FANM_NATIONAL_TEAMS,
@@ -47,7 +55,6 @@ import TeamIdentityPicker from "../components/TeamIdentityPicker/TeamIdentityPic
 
 
 import TeamIdentityEditor from "../components/TeamIdentityEditor";
-const MASTER_CODE = "3333"; // Platform admin fallback
 const UNSEEDED_ID = "__unseeded__";
 const GUEST_OPPONENT_ID = "guest_opponent";
 const TURF_KINGS_CHALLENGE_ID = "turf_kings_challenge";
@@ -589,7 +596,7 @@ function buildGuestOpponentTeam({
   };
 }
 
-function buildTurfKingsChallengeTeam({ players = [], teamColorName = "Green" } = {}) {
+function buildTurfKingsChallengeTeam({ players = [], teamColorName = "Green", activeClubName = "Turf Kings" } = {}) {
   return {
     id: TURF_KINGS_CHALLENGE_ID,
     label: toTitleCase(activeClubName) || "Turf Kings",
@@ -788,10 +795,16 @@ function restoreNormalFriendlyTeamsFromSlots(teams = []) {
 /* ---------------- Component ---------------- */
 
 export function SquadsPage({
+  exhibition,
+  exhibitionCandidate,
+  exhibitionUserId,
   onSquadPreviewEditingChange,
+  onPracticeEligibility,
+  onPracticeSquadsSaved,
   teams = [],
   fiveVFiveTeams = [],
   onUpdateTeams,
+  onMatchNumberChange,
   onUpdateFiveVFiveTeams,
   onBack,
   identity = null,
@@ -878,6 +891,109 @@ export function SquadsPage({
   const [addErrors, setAddErrors] = useState({});
   const [showSaveModal, setShowSaveModal] = useState(false);
   const [showSquadPreview, setShowSquadPreview] = useState(() => Boolean(isAdmin));
+  const [showAdminExhibition, setShowAdminExhibition] = useState(false);
+  const [pickedExhibitionId, setPickedExhibitionId] = useState(null);
+  const managesExhibitions = isAdmin || isCaptain;
+  const playerFixtureId = !managesExhibitions && !isPracticeMode && exhibitionUserId ? exhibitionCandidate?.fixtureId : null;
+  const checkingPlayerCalendar = !managesExhibitions && Boolean(exhibition?.loading);
+  const showExhibitionOption = Boolean(managesExhibitions && !isPracticeMode && exhibitionUserId &&
+    (exhibition?.hasChallenge || exhibition?.nextMatch || pickedExhibitionId));
+  const showExhibition = showExhibitionOption ? showAdminExhibition : Boolean(playerFixtureId);
+  useEffect(() => {
+    setShowAdminExhibition(false);
+    setPickedExhibitionId(null);
+    setExhibitionDraft(null);
+    setExhibitionPick(null);
+  }, [activeClubId, exhibitionUserId]);
+  const exhibitionId = managesExhibitions ? pickedExhibitionId || exhibition?.nextMatch?.fixtureId : playerFixtureId;
+  const matchday = useExhibitionMatchday(activeClubId, showExhibition ? exhibitionId : null);
+  const [exhibitionDraft, setExhibitionDraft] = useState(null);
+  const [exhibitionPick, setExhibitionPick] = useState(null);
+  const [exhibitionError, setExhibitionError] = useState("");
+  const [exhibitionSaving, setExhibitionSaving] = useState(false);
+  const [showExhibitionEdits, setShowExhibitionEdits] = useState(false);
+  const [exhibitionExportOpen, setExhibitionExportOpen] = useState(false);
+  const [exhibitionExportBusy, setExhibitionExportBusy] = useState(false);
+  const [exhibitionNotice, setExhibitionNotice] = useState("");
+
+  const fixture = matchday.match;
+  const exhibitionSize = Number(fixture?.format?.split("v")[0]) || 5;
+  const ownSquad = fixture?.teams?.[fixture.side];
+  const exhibitionEditable = Boolean(managesExhibitions && fixture?.canEdit);
+  const eligibleExhibitionIds = (fixture?.eligible || []).map((player) => player.memberId);
+  const eligibleExhibitionSet = new Set(eligibleExhibitionIds);
+  const savedIds = (ownSquad?.memberIds || []).filter((id) => eligibleExhibitionSet.has(id));
+  const savedExhibitionDraft = {
+    ids: [...new Set([...savedIds, ...eligibleExhibitionIds])].slice(0, 15),
+    captainId: savedIds.includes(ownSquad?.captainId) ? ownSquad.captainId : "",
+  };
+  const activeExhibitionDraft = exhibitionDraft || savedExhibitionDraft;
+  const updateExhibitionDraft = (update) => setExhibitionDraft((draft) => update(draft || savedExhibitionDraft));
+  const switchExhibition = (next, keepPicker = next) => {
+    setPickedExhibitionId(next ? exhibition?.nextMatch?.fixtureId || null : null);
+    setShowAdminExhibition(next);
+    setShowSquadPreview(keepPicker);
+    setPreviewPickTarget(null);
+    setExhibitionDraft(null);
+    setExhibitionPick(null);
+    setShowExhibitionEdits(false);
+    setExhibitionNotice("");
+    setExhibitionError("");
+  };
+  function openExhibitionPicker() {
+    if (!exhibitionEditable) return;
+    setExhibitionDraft(null);
+    setExhibitionPick(null);
+    setShowExhibitionEdits(false);
+    setExhibitionNotice("");
+    setExhibitionError("");
+    setShowSquadPreview(true);
+  }
+  async function changeExhibitionKit(colour) {
+    if (!exhibitionEditable) return;
+    await clubChallengeRequest("changeKit", {clubId: activeClubId, fixtureId: fixture.fixtureId, colour});
+    const updated = await matchday.refresh();
+    void exhibition.refresh().catch(() => {});
+    if (!updated) setExhibitionNotice("Kit saved. The teamsheet will update when the connection returns.");
+  }
+  async function downloadExhibitionTeamsheet(format) {
+    setExhibitionExportOpen(false);
+    if (exhibitionExportBusy || !fixture) return;
+    setExhibitionExportBusy(true);
+    try {
+      const {downloadFieldTeamsheet} = await import("../core/fieldTeamsheetExport.mjs");
+      const result = await downloadFieldTeamsheet({element: teamsheetCardRef.current,
+        dayId: fixture.proposedDate, format, filenamePrefix: "exhibition-teamsheet"});
+      if (!result.cancelled) setExhibitionNotice(result.shared ? "Ready to save or share." : result.location || "Teamsheet saved.");
+    } catch (error) {
+      showPremiumAlert({title: "Teamsheet download", message: error.message || "Could not save the teamsheet.", icon: "⚠️"});
+    } finally {setExhibitionExportBusy(false);}
+  }
+  async function saveExhibitionSquads() {
+    if (!exhibitionEditable || exhibitionSaving) return;
+    const ids = activeExhibitionDraft.ids;
+    if (Array.from({length: exhibitionSize}, (_, i) => ids[i]).some((id) => !id)) {
+      setExhibitionError(`Fill all ${exhibitionSize} starting positions before saving.`);
+      return;
+    }
+    setExhibitionSaving(true);
+    setExhibitionError("");
+    try {
+      await clubChallengeRequest("saveTeam", {clubId: activeClubId, fixtureId: fixture.fixtureId,
+        memberIds: ids.filter(Boolean), captainId: activeExhibitionDraft.captainId});
+      if (!await matchday.refresh()) {
+        setExhibitionError("Squad saved, but the teamsheet could not refresh. Check your connection and try again.");
+        return;
+      }
+      void exhibition.refresh().catch(() => {});
+      setShowSquadPreview(false);
+      setExhibitionDraft(null);
+      requestAnimationFrame(() => teamsheetCardRef.current?.scrollIntoView({block: "start"}));
+    } catch (error) {setExhibitionError(error.message);}
+    finally {setExhibitionSaving(false);}
+  }
+
+
   const [previewPickTarget, setPreviewPickTarget] = useState(null);
   const [teamIdentityTarget, setTeamIdentityTarget] = useState(null);
 
@@ -885,15 +1001,8 @@ export function SquadsPage({
   const [saveError, setSaveError] = useState("");
 
   const [captainEditLocked, setCaptainEditLocked] = useState(true);
-  const [showCaptainLockHelp, setShowCaptainLockHelp] = useState(false);
-
-  const [lastSquadEditor, setLastSquadEditor] = useState(() => {
-    try {
-      return JSON.parse(localStorage.getItem("tk_last_squad_editor") || "null");
-    } catch {
-      return null;
-    }
-  });
+  const [savingSquads, setSavingSquads] = useState(false);
+  const savingSquadsRef = useRef(false);
 
   const canEdit = isAdmin || (isCaptain && !captainEditLocked);
   const [showUnseededPlayers, setShowUnseededPlayers] = useState(false);
@@ -1021,44 +1130,6 @@ export function SquadsPage({
 
     return () => unsub();
   }, [activeClubId, isPracticeMode]);
-
-  const handleToggleCaptainEditLock = async () => {
-    if (!isAdmin || !activeClubId) return;
-
-    const nextLocked = !captainEditLocked;
-
-    setCaptainEditLocked(nextLocked);
-
-    // Practice may exercise the control in-memory, but must never mutate
-    // the real club's settings/squadControls document.
-    if (isPracticeMode) {
-      return;
-    }
-
-    try {
-      await setDoc(
-        doc(db, "clubs", activeClubId, "settings", "squadControls"),
-        {
-          captainEditLocked: nextLocked,
-          updatedAt: serverTimestamp(),
-          updatedAtMs: Date.now(),
-          updatedByName:
-            identity?.fullName ||
-            identity?.shortName ||
-            identity?.displayName ||
-            identity?.email ||
-            "Admin",
-          updatedByRole: "admin",
-        },
-        { merge: true }
-      );
-    } catch (err) {
-      console.error("[Squads] Failed to update captain lock:", err);
-      setCaptainEditLocked(!nextLocked);
-      showPremiumAlert({ title: "Could not update control", message: "Captain editing control could not be updated right now.", icon: "⚠️" });
-    }
-  };
-
 
   useEffect(() => {
     if (typeof window === "undefined") return;
@@ -1417,6 +1488,12 @@ export function SquadsPage({
   }, [isPracticeMode, signupRecords, nextTeamsheetWeekId, playersById, allPlayers]);
 
 
+  useEffect(() => {
+    if (!isPracticeMode || !onPracticeEligibility) return undefined;
+    onPracticeEligibility({date:nextTeamsheetWeekId, count:paidTeamSheetPlayers.length});
+    return () => onPracticeEligibility(null);
+  }, [isPracticeMode, onPracticeEligibility, nextTeamsheetWeekId, paidTeamSheetPlayers.length]);
+
   const activePlayers = useMemo(
     () => allPlayers.filter((p) => (p.status || "active") === "active"),
     [allPlayers]
@@ -1709,7 +1786,7 @@ export function SquadsPage({
     setLocalLeagueTeams(cleanedLeagueTeams);
     setLocalFiveVFiveTeams(cleanedFiveVFiveTeams);
 
-    onUpdateLeagueTeams?.(cleanedLeagueTeams);
+    onUpdateTeams?.(cleanedLeagueTeams);
     onUpdateFiveVFiveTeams?.(cleanedFiveVFiveTeams);
 
     setTurfKingsChallengePlayers((current) =>
@@ -2660,8 +2737,8 @@ export function SquadsPage({
       return;
     }
 
-    if (deleteCode.trim() !== MASTER_CODE) {
-      setDeletePlayerError("Invalid admin code. Membership was not terminated.");
+    if (!isAdmin || deleteCode.trim().toUpperCase() !== "DELETE") {
+      setDeletePlayerError("Type DELETE to confirm. Membership was not terminated.");
       return;
     }
 
@@ -2729,161 +2806,142 @@ export function SquadsPage({
   };
 
 
-  const handleConfirmSave = async () => {
-    if (!canEdit) return;
-
-    const trimmedCode = String(saveCode || "").trim();
-
-    const validAdmin = isAdminCode(trimmedCode, MASTER_CODE);
-    const validCaptain = isCaptainCode(trimmedCode);
-
-    if (!validAdmin && !validCaptain) {
-      setSaveError("Invalid access code.");
-      return;
-    }
-
-    if (captainEditLocked && validCaptain && !validAdmin) {
-      setSaveError("Captain changes are locked by admin.");
-      return;
-    }
-
-    const editorName =
-      identity?.fullName ||
-      identity?.shortName ||
-      identity?.displayName ||
-      identity?.email ||
-      (validAdmin ? "Admin" : "Captain");
-
-    const editorPayload = {
-      name: editorName,
-      role: validAdmin ? "Admin" : "Captain",
-      time: new Date().toISOString(),
-    };
-
-    setLastSquadEditor(editorPayload);
-
+  const persistSquads = async (candidateTeams) => {
+    if (!canEdit || savingSquadsRef.current) return false;
+    savingSquadsRef.current = true;
+    setSavingSquads(true);
     try {
-      localStorage.setItem(
-        "tk_last_squad_editor",
-        JSON.stringify(editorPayload)
+      if (!isFiveVFive && candidateTeams.filter(team => (team.players || []).some(Boolean)).length === 2) {
+        throw new Error("Two squads have players. Add players to the third squad for Mini-league, or switch to Friendly before saving a two-team setup.");
+      }
+      validateKitTeams(buildKitRoster(candidateTeams.filter(team=>(team.players || []).length>0),allPlayers));
+      const validAdmin = isAdmin;
+      const validCaptain = canEdit && !isAdmin;
+      if (captainEditLocked && validCaptain && !validAdmin) {
+        throw new Error("Captain changes are locked by admin.");
+      }
+
+      const cleanOne = (list) =>
+        list.map((t) => {
+          const label = String(t.label || "").trim();
+          const identityAbbrev = normalizeAbbrev(t.teamIdentity?.abbr || "");
+          const smartAbbrev = identityAbbrev || makeUniqueTeamAbbrev(t.id, label || t.label, list);
+          const abbrev = normalizeAbbrev(smartAbbrev || t.abbrev || "");
+          const teamColorName = toTitleCase(t.teamColorName || "");
+          const typedHex = normalizeHexColor(t.teamColorHex || "");
+          const derivedTheme = getThemeFromColorName(teamColorName);
+          const teamColorHex = derivedTheme?.accent || (isValidHexColor(typedHex) ? typedHex : "");
+          return { ...t, label, abbrev, teamColorHex, teamColorName };
+        });
+
+      // Save from the exact teams currently shown in Squad Shape Preview.
+      // This prevents stale hidden/local state from overwriting preview edits.
+      const cleanedLeagueTeams = cleanOne(
+        isFiveVFive ? localLeagueTeams : candidateTeams
       );
-    } catch {}
 
-    const cleanOne = (list) =>
-      list.map((t) => {
-        const label = String(t.label || "").trim();
-        const identityAbbrev = normalizeAbbrev(t.teamIdentity?.abbr || "");
-        const smartAbbrev = identityAbbrev || makeUniqueTeamAbbrev(t.id, label || t.label, list);
-        const abbrev = normalizeAbbrev(smartAbbrev || t.abbrev || "");
-        const teamColorName = toTitleCase(t.teamColorName || "");
-        const typedHex = normalizeHexColor(t.teamColorHex || "");
-        const derivedTheme = getThemeFromColorName(teamColorName);
-        const teamColorHex = derivedTheme?.accent || (isValidHexColor(typedHex) ? typedHex : "");
-        return { ...t, label, abbrev, teamColorHex, teamColorName };
-      });
+      const cleanedFiveVFiveTeams = cleanOne(
+        isFiveVFive ? candidateTeams : localFiveVFiveTeams
+      );
 
-    // Save from the exact teams currently shown in Squad Shape Preview.
-    // This prevents stale hidden/local state from overwriting preview edits.
-    const cleanedLeagueTeams = cleanOne(
-      isFiveVFive ? localLeagueTeams : sourceTeams
-    );
+      const validationError =
+        validateTeams(cleanedLeagueTeams) || validateTeams(cleanedFiveVFiveTeams);
+      if (validationError) {
+        throw new Error(validationError);
+      }
 
-    const cleanedFiveVFiveTeams = cleanOne(
-      isFiveVFive ? sourceTeams : localFiveVFiveTeams
-    );
+      const newCaptainIds = new Set(
+        [...cleanedLeagueTeams, ...cleanedFiveVFiveTeams]
+          .map((t) => t.captainId)
+          .filter(Boolean)
+      );
 
-    const validationError =
-      validateTeams(cleanedLeagueTeams) || validateTeams(cleanedFiveVFiveTeams);
-    if (validationError) {
-      setSaveError(validationError);
+      const currentCaptainIds = new Set(
+        allPlayers.filter((p) => p.roles?.captain === true).map((p) => p.id)
+      );
+
+      const toMakeCaptain = [...newCaptainIds].filter((id) => !currentCaptainIds.has(id));
+      const toRemoveCaptain = [...currentCaptainIds].filter((id) => !newCaptainIds.has(id));
+
+      // Captain-role persistence changes Official player records.
+      // Practice may still change the disposable squad configuration below,
+      // but it must never promote/demote real club players.
+      if (!isPracticeMode) {
+        try {
+          const batch = writeBatch(db);
+          for (const pid of toMakeCaptain) {
+          batch.set(
+            getPlayerDoc(db, pid, activeClubId),
+            {
+              "roles.captain": true,
+              "roles.player": true,
+              updatedAt: serverTimestamp(),
+            },
+            { merge: true }
+          );
+        }
+
+        for (const pid of toRemoveCaptain) {
+          batch.set(
+            getPlayerDoc(db, pid, activeClubId),
+            {
+              "roles.captain": false,
+              updatedAt: serverTimestamp(),
+            },
+            { merge: true }
+          );
+        }
+
+          await batch.commit();
+        } catch (err) {
+          console.error("[Squads] Error updating captain roles:", err);
+          throw new Error("Could not update captain roles in the database.");
+        }
+      }
+
+      const outgoingFiveVFiveTeams = cleanedFiveVFiveTeams.map((t) => ({
+        ...t,
+        captain: t.captainId ? displayShortOf(t.captainId) : t.captain || "",
+      }));
+
+      const outgoingLeagueTeams = cleanedLeagueTeams.map((t) => ({
+        ...t,
+        captain: t.captainId ? displayShortOf(t.captainId) : t.captain || "",
+      }));
+
+      if (isFiveVFive) {
+        await onUpdateFiveVFiveTeams?.(outgoingFiveVFiveTeams);
+      } else {
+        await onUpdateTeams?.(outgoingLeagueTeams);
+      }
+      setLocalLeagueTeams(outgoingLeagueTeams);
+      setLocalFiveVFiveTeams(outgoingFiveVFiveTeams);
+      if (isPracticeMode) onPracticeSquadsSaved?.();
+      return true;
+    } finally {
+      savingSquadsRef.current = false;
+      setSavingSquads(false);
+    }
+  };
+
+  const handleConfirmSave = async () => {
+    if (String(saveCode || "").trim().toUpperCase() !== "CONFIRM") {
+      setSaveError("Type CONFIRM to save squad changes.");
       return;
     }
-
-    const newCaptainIds = new Set(
-      [...cleanedLeagueTeams, ...cleanedFiveVFiveTeams]
-        .map((t) => t.captainId)
-        .filter(Boolean)
-    );
-
-    const currentCaptainIds = new Set(
-      allPlayers.filter((p) => p.roles?.captain === true).map((p) => p.id)
-    );
-
-    const toMakeCaptain = [...newCaptainIds].filter((id) => !currentCaptainIds.has(id));
-    const toRemoveCaptain = [...currentCaptainIds].filter((id) => !newCaptainIds.has(id));
-
-    // Captain-role persistence changes Official player records.
-    // Practice may still change the disposable squad configuration below,
-    // but it must never promote/demote real club players.
-    if (!isPracticeMode) {
-      try {
-        const batch = writeBatch(db);
-        for (const pid of toMakeCaptain) {
-        batch.set(
-          getPlayerDoc(db, pid, activeClubId),
-          {
-            "roles.captain": true,
-            "roles.player": true,
-            updatedAt: serverTimestamp(),
-          },
-          { merge: true }
-        );
-      }
-
-      for (const pid of toRemoveCaptain) {
-        batch.set(
-          getPlayerDoc(db, pid, activeClubId),
-          {
-            "roles.captain": false,
-            updatedAt: serverTimestamp(),
-          },
-          { merge: true }
-        );
-      }
-
-        await batch.commit();
-      } catch (err) {
-        console.error("[Squads] Error updating captain roles:", err);
-        setSaveError("Could not update captain roles in the database.");
-        return;
-      }
+    try {
+      if (await persistSquads(sourceTeams)) handleCancelSave();
+    } catch (error) {
+      setSaveError(error.message || "Could not save squads.");
     }
+  };
 
-    const outgoingFiveVFiveTeams = cleanedFiveVFiveTeams.map((t) => ({
-      ...t,
-      captain: t.captainId ? displayShortOf(t.captainId) : t.captain || "",
-    }));
-
-    setLocalFiveVFiveTeams(outgoingFiveVFiveTeams);
-
-    console.log("[SQUADS SAVE DEBUG] mode", {
-      isPracticeMode,
-      isFiveVFive,
-      resolvedMatchType,
-      resolvedGameFormat,
-    });
-    console.log("[SQUADS SAVE DEBUG] cleanedLeagueTeams", cleanedLeagueTeams);
-    console.log("[SQUADS SAVE DEBUG] cleanedFiveVFiveTeams", cleanedFiveVFiveTeams);
-    console.log("[SQUADS SAVE DEBUG] outgoingFiveVFiveTeams", outgoingFiveVFiveTeams);
-    const outgoingLeagueTeams = cleanedLeagueTeams.map((t) => ({
-      ...t,
-      captain: t.captainId ? displayShortOf(t.captainId) : t.captain || "",
-    }));
-
-    setLocalLeagueTeams(outgoingLeagueTeams);
-    setLocalFiveVFiveTeams(outgoingFiveVFiveTeams);
-
-    const activeOutgoingTeams = isFiveVFive
-      ? outgoingFiveVFiveTeams
-      : outgoingLeagueTeams;
-
-    if (isFiveVFive) {
-      onUpdateFiveVFiveTeams?.(outgoingFiveVFiveTeams);
-    } else {
-      onUpdateTeams?.(outgoingLeagueTeams);
+  const handleToggleSquadNumbers = async (enabled) => {
+    try {
+      await persistSquads(sourceTeams.map(team => ({...team, usePlayerNumbers:enabled})));
+    } catch (error) {
+      showPremiumAlert({title:"Could not save squads", message:error.message || "Try again.", icon:"⚠️"});
     }
-
-    handleCancelSave();
   };
 
   const handleSaveCardAsImage = async (cardId, label) => {
@@ -3053,8 +3111,17 @@ export function SquadsPage({
   };
 
 
-  const getSquadPreviewSlots = () => {
-    if (playersPerSide === 7) {
+  const getSquadPreviewSlots = (size = playersPerSide) => {
+    if (size === 11) {
+      return [
+        { label: "GK", x: 50, y: 89 },
+        ...[16, 39, 61, 84].map(x => ({ label: "DEF", x, y: 68 })),
+        ...[16, 39, 61, 84].map(x => ({ label: "MID", x, y: 44 })),
+        ...[36, 64].map(x => ({ label: "ST", x, y: 19 })),
+      ];
+    }
+
+    if (size === 7) {
       return [
         { label: "GK", x: 50, y: 88 },
         { label: "DEF", x: 25, y: 68 },
@@ -3066,7 +3133,7 @@ export function SquadsPage({
       ];
     }
 
-    if (playersPerSide === 6) {
+    if (size === 6) {
       return [
         { label: "GK", x: 50, y: 88 },
         { label: "DEF", x: 34, y: 68 },
@@ -3319,7 +3386,7 @@ export function SquadsPage({
       });
 
       const link = document.createElement("a");
-      link.download = `teamsheet-${nextTeamsheetWeekId || "upcoming-game"}.png`;
+      link.download = showExhibition && fixture ? `exhibition-teamsheet-${fixture.proposedDate}.png` : `teamsheet-${nextTeamsheetWeekId || "upcoming-game"}.png`;
       link.href = dataUrl;
       link.click();
     } catch (err) {
@@ -3502,6 +3569,7 @@ export function SquadsPage({
 
   const renderTeamsheetCard = () => {
     const matchTeams = isLeague ? sourceTeams.slice(0, 3) : sourceTeams.slice(0, 2);
+    const teamsheetFormat = [gameFormatLabel, teamsheetDisplayDateParts.scheduleLabel].filter(Boolean).join(" · ");
     const isClubChallengeTeamsheet = Boolean(guestOpponentEnabled && activeChallengeFixture);
 
     const getChallengeTeamLogo = (team, index) => {
@@ -3518,361 +3586,125 @@ export function SquadsPage({
     };
 
     return (
-      <div className="teamsheet-export-wrap">
-        <div className="teamsheet-export-actions">
-          <div>
-            <h3>Upcoming game teamsheet</h3>
-            <p className="muted small">
-              Share this with the group after saving squads.
-            </p>
-          </div>
-
-          <button
-            type="button"
-            className="secondary-btn"
-            onClick={handleSaveTeamsheetCardAsImage}
-          >
-            Download team-sheet
-          </button>
-        </div>
-
-        <div
-          ref={teamsheetCardRef}
-          className={`teamsheet-card${isClubChallengeTeamsheet ? " teamsheet-card--club-challenge" : ""}`}
-        >
-          <div className="teamsheet-card-head">
-            <div className="teamsheet-card-club">
-              <img
-                src={isClubChallengeTeamsheet ? "/pwa/icon-192.png" : activeClubLogo || TURF_KINGS_LOGO_URL}
-                alt=""
-                onError={(event) => {
-                  event.currentTarget.style.display = "none";
-                }}
-              />
-              <div>
-                <span>{isClubChallengeTeamsheet ? "5 Asides Near Me" : activeClubName || "Club"}</span>
-                <small>{isClubChallengeTeamsheet ? "Exhibition Fixture Only" : "5 Asides Near Me"}</small>
-              </div>
-            </div>
-
-            <div className="teamsheet-card-date">
-              <strong>{teamsheetDisplayDateParts.dateLabel}</strong>
-              {teamsheetDisplayDateParts.scheduleLabel && (
-                <small>{teamsheetDisplayDateParts.scheduleLabel}</small>
-              )}
-            </div>
-          </div>
-
-          <div className="teamsheet-card-grid">
-            {matchTeams.map((team, index) => {
-              const theme = getTeamTheme(team);
-              const players = Array.isArray(team.players) ? team.players : [];
-              const challengeLogo = getChallengeTeamLogo(team, index);
-
-              return (
-                <div
-                  key={`teamsheet-card-${team.id}`}
-                  className="teamsheet-card-team"
-                  style={{
-                    "--team-accent": theme.accent,
-                    "--team-glow": theme.glow,
-                  }}
-                >
-                  <div className="teamsheet-card-team-head">
-                    <div className="teamsheet-card-team-title">
-                      {challengeLogo ? (
-                        <img
-                          src={challengeLogo}
-                          alt=""
-                          className="teamsheet-card-team-logo"
-                          onError={(event) => {
-                            event.currentTarget.style.display = "none";
-                          }}
-                        />
-                      ) : null}
-                      <div>
-                        <h4 className="teamsheet-card-team-name-with-identity">
-                          {getTeamIdentityVisual(team)}
-                          <span className="teamsheet-card-team-name-stack">
-                            <span>{getPreviewTeamName(team)}</span>
-                            {resolveSquadTeamIdentity(team) ? (
-                              <small>Fantasy 5s</small>
-                            ) : null}
-                          </span>
-                        </h4>
-                        <p>
-                          Wear: <strong>{team.teamColorName || theme.colorName || "Team colour"}</strong>
-                        </p>
-                      </div>
-                    </div>
-                    <span className="teamsheet-card-team-abbrev">
-                      {resolveSquadTeamIdentity(team)?.abbr ||
-                        team.abbrev ||
-                        ""}
-                    </span>
-                  </div>
-
-                  <ol>
-                    {players.length ? (
-                      players.map((pid) => (
-                        <li key={`teamsheet-${team.id}-${pid}`}>
-                          {displayNameOf(pid)}
-                          {team.captainId === pid ? " (C)" : ""}
-                        </li>
-                      ))
-                    ) : (
-                      <li className="muted">No players selected</li>
-                    )}
-                  </ol>
-                </div>
-              );
-            })}
-          </div>        </div>
-      </div>
+      <SharedSquadTeamsheet
+        headerActions={canEdit && <label className="squad-number-toggle" data-practice-guide="club-squads-save">
+          <input type="checkbox" checked={sourceTeams.some(team => team.usePlayerNumbers !== false)}
+            disabled={savingSquads} onChange={event => void handleToggleSquadNumbers(event.target.checked)} />
+          {savingSquads ? "Saving squads…" : "Use player numbers"}
+        </label>}
+        downloadSibling={canEdit && <button type="button" className="secondary-btn"
+          onClick={() => setShowSquadPreview(true)}>Set Squad</button>}
+        matchTeams={matchTeams}
+        isClubChallengeTeamsheet={isClubChallengeTeamsheet}
+        teamsheetCardRef={teamsheetCardRef}
+        handleSaveTeamsheetCardAsImage={handleSaveTeamsheetCardAsImage}
+        activeClubLogo={activeClubLogo}
+        TURF_KINGS_LOGO_URL={TURF_KINGS_LOGO_URL}
+        activeClubName={activeClubName}
+        teamsheetDisplayDateParts={{...teamsheetDisplayDateParts, scheduleLabel: teamsheetFormat}}
+        getTeamTheme={getTeamTheme}
+        getChallengeTeamLogo={getChallengeTeamLogo}
+        getPreviewTeamName={getPreviewTeamName}
+        getTeamIdentityVisual={getTeamIdentityVisual}
+        resolveSquadTeamIdentity={resolveSquadTeamIdentity}
+        displayNameOf={(pid,teamId)=>{
+          const roster=buildKitRoster(sourceTeams,allPlayers),team=roster.find(t=>t.id===String(teamId)),row=team?.players.find(r=>r.key===pid),enabled=sourceTeams.find(t=>String(t.id)===String(teamId))?.usePlayerNumbers!==false;
+          return <>{enabled&&<CompactPlayerNumber number={row?.number??null} name={displayNameOf(pid)} disabled={!canEdit} onCommit={canEdit&&row?async raw=>{
+            const number=jerseyNumber(raw),next=roster.map(t=>t.id!==String(teamId)?t:{...t,players:t.players.map(r=>r.key===row.key?{...r,number}:r)});validateKitTeams(next.filter(t=>t.players.length));
+            if(onMatchNumberChange)await onMatchNumberChange(teamId,row.key,number,isFiveVFive?"friendly":"league");else if(!isPracticeMode)await saveClubMatchNumber({clubId:activeClubId,seasonId:activeSeasonId,teamId,playerKey:row.key,number,teamKind:isFiveVFive?"friendly":"league"});
+            const apply=list=>list.map(t=>String(t.id)!==String(teamId)?t:{...t,kitNumbers:{...t.kitNumbers,[row.key]:{number,source:"captain"}}});if(isFiveVFive)setLocalFiveVFiveTeams(apply);else setLocalLeagueTeams(apply);
+            if(isPracticeMode&&!onMatchNumberChange){if(isFiveVFive)onUpdateFiveVFiveTeams?.(apply(sourceTeams));else onUpdateTeams?.(apply(sourceTeams));}
+          }:undefined}/>}<span>{displayNameOf(pid)}</span></>;
+        }}
+      />
     );
   };
 
-  const renderSquadShapePreview = () => {
-    const slots = getSquadPreviewSlots();
-    const isClubChallengePreview = Boolean(activeChallengeFixture);
+  const renderSquadShapePreview = () => (
+    <SharedSquadPitchPreview
+      getSquadPreviewSlots={getSquadPreviewSlots}
+      activeChallengeFixture={activeChallengeFixture}
+      sourceTeams={sourceTeams}
+      resolvedHomeClubName={resolvedHomeClubName}
+      resolvedHomeClubLogo={resolvedHomeClubLogo}
+      resolvedAwayClubName={resolvedAwayClubName}
+      resolvedAwayClubLogo={resolvedAwayClubLogo}
+      isLockedClubChallengeTeam={isLockedClubChallengeTeam}
+      getTeamTheme={getTeamTheme}
+      playersPerSide={playersPerSide}
+      canEdit={canEdit}
+      setTeamIdentityTarget={setTeamIdentityTarget}
+      isCurrentGuestOpponentTeam={isCurrentGuestOpponentTeam}
+      getTeamIdentityVisual={getTeamIdentityVisual}
+      playersById={playersById}
+      handleCaptainChange={handleCaptainChange}
+      captainOptionsForTeam={captainOptionsForTeam}
+      handleTeamColorNameChange={handleTeamColorNameChange}
+      TURF_KINGS_SLOT_ID={TURF_KINGS_SLOT_ID}
+      toTitleCase={toTitleCase}
+      displayShortOf={displayShortOf}
+      displayNameOf={displayNameOf}
+      handlePreviewSlotClick={handlePreviewSlotClick}
+      handlePreviewRemovePlayer={handlePreviewRemovePlayer}
+      getPreviewTeamName={getPreviewTeamName}
+    />
+  );
 
-    const getChallengePreviewMeta = (team) => {
-      const originalIndex = sourceTeams.findIndex(
-        (item) => String(item?.id || "") === String(team?.id || "")
-      );
-
-      if (originalIndex === 0) {
-        return {
-          clubId: activeChallengeFixture?.homeClubId || "",
-          clubName: resolvedHomeClubName,
-          clubLogo: resolvedHomeClubLogo,
-        };
-      }
-
-      return {
-        clubId: activeChallengeFixture?.awayClubId || "",
-        clubName: resolvedAwayClubName,
-        clubLogo: resolvedAwayClubLogo,
-      };
-    };
-
-    const previewTeams = isClubChallengePreview
-      ? [...sourceTeams].sort((a, b) => {
-          const aLocked = isLockedClubChallengeTeam(a.id) ? 1 : 0;
-          const bLocked = isLockedClubChallengeTeam(b.id) ? 1 : 0;
-          return aLocked - bLocked;
-        })
-      : sourceTeams;
-
-    return (
-      <div className="squad-preview-grid">
-        {previewTeams.map((team) => {
-          const theme = getTeamTheme(team);
-          const players = Array.isArray(team.players) ? team.players : [];
-          const challengeMeta = getChallengePreviewMeta(team);
-          const challengeClubName = challengeMeta.clubName;
-          const challengeClubLogo = challengeMeta.clubLogo;
-          const isLockedOpponentPreview = isLockedClubChallengeTeam(team.id);
-
-          return (
-            <div
-              key={`preview-${team.id}`}
-              className={`squad-preview-pitch-card${isLockedOpponentPreview ? " squad-preview-pitch-card--locked-opponent" : ""}`}
-              style={{
-                "--team-accent": theme.accent,
-                "--team-accent-soft": theme.accentSoft,
-                "--team-glow": theme.glow,
-              }}
-            >
-              <div className="squad-preview-team-head">
-                <span className="squad-preview-team-dot" />
-                <div
-                  style={{
-                    width: "100%",
-                    minWidth: 0,
-                    display: "grid",
-                    gridTemplateColumns: "minmax(0, 1fr) minmax(120px, 150px)",
-                    gap: "0.55rem",
-                    alignItems: "start",
-                  }}
-                >
-                  <div>
-                    {isClubChallengePreview ? (
-                      <div className="squad-preview-club-challenge-title">
-                        {challengeClubLogo ? (
-                          <img
-                            src={challengeClubLogo}
-                            alt=""
-                            onError={(event) => {
-                              event.currentTarget.style.display = "none";
-                            }}
-                          />
-                        ) : null}
-                        <h4>{challengeClubName || getPreviewTeamName(team)}</h4>
-                      </div>
-                    ) : canEdit ? (
-                      <button
-                        type="button"
-                        className="text-input squad-team-identity-button"
-                        onClick={() => setTeamIdentityTarget(team.id)}
-                        disabled={isCurrentGuestOpponentTeam(team)}
-                      >
-                        {getTeamIdentityVisual(team)}
-                        <span>{team.label || "Choose team"}</span>
-                      </button>
-                    ) : (
-                      <h4>{getPreviewTeamName(team)}</h4>
-                    )}
-
-                    <p style={{ marginTop: "0.35rem" }}>
-                      {players.length}/{playersPerSide} selected
-                    </p>
-                  </div>
-
-                  {canEdit ? (
-                    <div style={{ display: "grid", gap: "0.35rem" }}>
-                      <select
-                        className="text-input"
-                        value={
-                          team.captainId && playersById.has(team.captainId)
-                            ? team.captainId
-                            : ""
-                        }
-                        onChange={(event) =>
-                          handleCaptainChange(team.id, event.target.value)
-                        }
-                        disabled={isLockedOpponentPreview || captainOptionsForTeam(team).length === 0}
-                        title="Select captain"
-                        style={{ width: "100%", boxSizing: "border-box" }}
-                      >
-                        <option value="">Captain</option>
-                        {captainOptionsForTeam(team).map((pid) => (
-                          <option key={`preview-captain-${team.id}-${pid}`} value={pid}>
-                            ⭐ {displayNameOf(pid)}
-                          </option>
-                        ))}
-                      </select>
-
-                      <TeamIdentityEditor
-                        team={team}
-                        colourName={
-                          team.teamColorName ||
-                          (team.id === TURF_KINGS_SLOT_ID
-                            ? "Black"
-                            : "White")
-                        }
-                        showName={false}
-                        showAbbreviation={false}
-                        showColour
-                        compact
-                        disabled={isLockedOpponentPreview}
-                        onColourChange={(nextColour) =>
-                          handleTeamColorNameChange(
-                            team.id,
-                            nextColour.teamColorName
-                          )
-                        }
-                      />
-                    </div>
-                  ) : null}
-                </div>
-              </div>
-
-              <div className="squad-preview-mini-pitch">
-                <div className="squad-preview-centre-circle" />
-                <div className="squad-preview-half-line" />
-                <div className="squad-preview-box top" />
-                <div className="squad-preview-box bottom" />
-
-                {slots.map((slot, index) => {
-                  const pid = players[index];
-                  const label = pid
-                    ? isCurrentGuestOpponentTeam(team)
-                      ? toTitleCase(pid)
-                      : (displayShortOf(pid) || '').split(' ')[0]
-                    : "Empty";
-
-                  const isCaptain =
-                    pid &&
-                    team.captainId &&
-                    playersById.has(team.captainId) &&
-                    team.captainId === pid;
-
-                  return (
-                    <button
-                      type="button"
-                      key={`preview-slot-${team.id}-${index}`}
-                      className={`squad-preview-position ${pid ? "has-player" : "is-empty"}`}
-                      style={{ left: `${slot.x}%`, top: `${slot.y}%` }}
-                      onClick={() => handlePreviewSlotClick(team.id, index)}
-                      title={
-                        isLockedOpponentPreview
-                          ? "Opponent lineup is controlled by the other club"
-                          : canEdit
-                            ? "Tap to assign player"
-                            : "Read-only preview"
-                      }
-                    >
-                      <div className="squad-preview-shirt">
-                        {pid ? String(label || "?").charAt(0).toUpperCase() : "+"}
-                      </div>
-                      <div className="squad-preview-label">
-                        <strong>{label}{isCaptain ? " ⭐" : ""}</strong>
-                        <span>{slot.label}</span>
-                      </div>
-
-                      {canEdit && pid && !isLockedOpponentPreview ? (
-                        <div className="squad-preview-mini-actions">
-                          <span
-                            role="button"
-                            tabIndex={0}
-                            title="Remove player"
-                            onClick={(event) => {
-                              event.stopPropagation();
-                              handlePreviewRemovePlayer(team.id, pid);
-                            }}
-                          >
-                            ×
-                          </span>
-                        </div>
-                      ) : null}
-                    </button>
-                  );
-                })}
-
-                {players.length > slots.length && (
-                  <div className="squad-preview-extra-list">
-
-                    {players.slice(slots.length).map((pid, extraIndex) => (
-                      <button
-                        type="button"
-                        key={`preview-extra-${team.id}-${pid}-${extraIndex}`}
-                        className="squad-preview-extra-player"
-                        onClick={() => handlePreviewSlotClick(team.id, slots.length + extraIndex)}
-                        disabled={isLockedOpponentPreview}
-                      >
-                        {String(displayShortOf(pid) || displayNameOf(pid) || '').split(' ')[0]}
-                      </button>
-                    ))}
-                  </div>
-                )}
-
-                {canEdit && players.length >= playersPerSide && (
-                  <button
-                    type="button"
-                    className="squad-preview-add-extra-btn"
-                    onClick={() => handlePreviewSlotClick(team.id, players.length)}
-                  >
-                    + Extra\nplayer
-                  </button>
-                )}
-              </div>
-            </div>
-          );
-        })}
-      </div>
-    );
+  const exhibitionPlayers = new Map((fixture?.eligible || []).map((player) => [player.memberId, player.name]));
+  const getExhibitionTeams = (draft = null) => ["home", "away"].map((side) => {
+    const club = fixture[side];
+    const saved = fixture.teams?.[side];
+    const own = side === fixture.side;
+    const names = [...(saved?.starters || []), ...(saved?.substitutes || [])];
+    const ids = own && draft ? draft.ids : saved?.memberIds?.length ? saved.memberIds : names.map((name, index) => {
+      const key = `${club.id}-player-${index}`;
+      exhibitionPlayers.set(key, name);
+      return key;
+    });
+    return {id: club.id, label: club.name, badge: club.logoUrl, players: ids, exhibitionSide: side,
+      kitColour: side === "home" ? fixture.homeColour : fixture.awayColour,
+      teamColorName: exhibitionKitLabel(side === "home" ? fixture.homeColour : fixture.awayColour),
+      captainId: own && draft ? draft.captainId : saved?.captainId || ""};
+  });
+  const exhibitionTheme = (team) => {
+    const colour = /^#[0-9a-f]{6}$/i.test(team.kitColour || "") ? team.kitColour : "#60a5fa";
+    return {accent: colour, accentSoft: `${colour}30`, glow: `${colour}55`, colorName: team.teamColorName, text: /^#(?:f8fafc|facc15|38bdf8|22c55e)$/i.test(colour) ? "#081527" : "#fff"};
   };
+  const exhibitionName = (id) => exhibitionPlayers.get(id) || "";
+  const exhibitionLocked = (teamId) => teamId !== activeClubId || !exhibitionEditable;
+  const renderExhibitionTeamsheet = () => <SharedSquadTeamsheet
+    matchTeams={getExhibitionTeams()} isClubChallengeTeamsheet showExhibitionRoles teamsheetCardRef={teamsheetCardRef}
+    handleSaveTeamsheetCardAsImage={() => setExhibitionExportOpen(true)}
+    challengeBrandLogo="/favicon.png" exportBusy={exhibitionExportBusy}
+    activeClubLogo={activeClubLogo} activeClubName={activeClubName}
+    teamsheetDisplayDateParts={{dateLabel: new Intl.DateTimeFormat("en-ZA",{weekday:"short",day:"numeric",month:"short",timeZone:"UTC"}).format(new Date(`${fixture.proposedDate}T12:00:00Z`)),
+      scheduleLabel: `${fixture.proposedKickoff} · ${fixture.venue} · ${fixture.format}`}}
+    getTeamTheme={exhibitionTheme} getChallengeTeamLogo={(team) => team.badge}
+    getPreviewTeamName={(team) => team.label} getTeamIdentityVisual={() => null}
+    resolveSquadTeamIdentity={() => null} displayNameOf={exhibitionName}
+    downloadSibling={exhibitionEditable && <button type="button" className="secondary-btn" onClick={openExhibitionPicker}>Set Squad</button>}
+  />;
+  const renderExhibitionPreview = () => <SharedSquadPitchPreview
+    sourceTeams={getExhibitionTeams(activeExhibitionDraft)} getSquadPreviewSlots={() => getSquadPreviewSlots(exhibitionSize)}
+    activeChallengeFixture={{homeClubId: fixture.home.id, awayClubId: fixture.away.id}}
+    resolvedHomeClubName={fixture.home.name} resolvedHomeClubLogo={fixture.home.logoUrl}
+    resolvedAwayClubName={fixture.away.name} resolvedAwayClubLogo={fixture.away.logoUrl}
+    isLockedClubChallengeTeam={exhibitionLocked} getTeamTheme={exhibitionTheme}
+    playersPerSide={exhibitionSize} canEdit={exhibitionEditable} showRemoveControls={showExhibitionEdits}
+    renderKitControl={(team, locked) => <ExhibitionKitPicker key={`${team.id}:${team.kitColour || ""}`}
+      colour={team.kitColour} opponentColour={team.id === fixture.home.id ? fixture.awayColour : fixture.homeColour} clubName={team.label} disabled={locked} onSave={changeExhibitionKit} />}
+    isCurrentGuestOpponentTeam={() => false} playersById={exhibitionPlayers}
+    captainOptionsForTeam={(team) => team.players.filter(Boolean)}
+    handleCaptainChange={(teamId, captainId) => {if (!exhibitionLocked(teamId)) updateExhibitionDraft((old) => ({...old,captainId}));}}
+    displayShortOf={exhibitionName} displayNameOf={exhibitionName} getPreviewTeamName={(team) => team.label}
+    handlePreviewSlotClick={(teamId, index) => {if (!exhibitionLocked(teamId)) setExhibitionPick(index);}}
+    handlePreviewRemovePlayer={(teamId, memberId) => {
+      if (!exhibitionLocked(teamId)) updateExhibitionDraft((old) => ({
+        ids: old.ids.map((id,index) => id === memberId ? (index < exhibitionSize ? null : undefined) : id).filter((id) => id !== undefined),
+        captainId: old.captainId === memberId ? "" : old.captainId,
+      }));
+    }}
+  />;
 
   const renderCardShell = (cardId, label, theme, children) => (
     <div
@@ -3903,163 +3735,32 @@ export function SquadsPage({
 
   return (
     <div className="page squads-page">
-      <div
-        className={`landing-header-sticky ${
-          headerScrolled ? "is-scrolled" : ""
-        }`}
-      >
-        <header className="header">
-          <div
-            style={{
-              display: "flex",
-              alignItems: "center",
-              justifyContent: "space-between",
-              gap: "0.75rem",
-              width: "100%",
-            }}
-          >
-            <div className="header-title" style={{ minWidth: 0 }}>
-              <h1 style={{ margin: 0 }}>Manage Squads</h1>
-            </div>
+      <ClubPageRibbon title={<>Manage Squads</>} onHome={onBack}/>
+      {showExhibitionOption && !showExhibition && <div className="exhibition-squad-switch">
+        <button type="button" className="secondary-btn" aria-expanded={showExhibition}
+          onClick={() => switchExhibition(!showExhibition)}>
+          Exhibition squads
+        </button>
+      </div>}
+      {checkingPlayerCalendar && <p role="status">Checking the Club match calendar…</p>}
+      {showExhibition && <section className="card">
+        {exhibitionExportOpen && <ExhibitionTeamsheetExport onClose={() => setExhibitionExportOpen(false)} onDownload={downloadExhibitionTeamsheet} />}
+        {exhibitionNotice && !showSquadPreview && <p role="status">{exhibitionNotice}</p>}
+        {fixture ? renderExhibitionTeamsheet() : <p role="status">{matchday.error || (exhibitionId ? "Loading exhibition teamsheet…" : "No active exhibition teamsheet.")}</p>}
+        {managesExhibitions && <ClubChallengeInbox key={`exhibition:${activeClubId}:${exhibitionUserId}`} clubId={activeClubId}
+          userId={exhibitionUserId} focusFixtureId={exhibitionId} onChange={exhibition.refresh} managementOnly />}
+      </section>}
 
-            <button
-              className="secondary-btn"
-              onClick={onBack}
-              aria-label="Home"
-              title="Home"
-              style={{
-                minWidth: "46px",
-                width: "46px",
-                height: "46px",
-                padding: 0,
-                display: "inline-flex",
-                alignItems: "center",
-                justifyContent: "center",
-                fontSize: "1.05rem",
-                flexShrink: 0,
-              }}
-            >
-              🏠
-            </button>
-          </div>
-        </header>
-      </div>
 
-      {canEdit && (
-        <div
-          className="squad-admin-compact-bar"
-          style={{
-            display: "flex",
-            alignItems: "center",
-            justifyContent: "center",
-            gap: "0.55rem",
-            flexWrap: "wrap",
-            margin: "0.25rem 0 0.75rem",
-            position: "relative",
-          }}
-        >
-          <button
-            type="button"
-            className="secondary-btn set-squad-pulse-btn"
-            onClick={() => setShowSquadPreview(true)}
-          >
-            Set Squad ✏️
-          </button>
 
-          <button className="primary-btn" onClick={handleSaveClick}>
-            Save Squads
-          </button>
 
-          {isAdmin && (
-            <span style={{ position: "relative", display: "inline-flex", gap: "0.35rem", alignItems: "center" }}>
-              <button
-                type="button"
-                className="secondary-btn"
-                onClick={handleToggleCaptainEditLock}
-              >
-                {captainEditLocked ? "Unlock Captains" : "Lock Captains"}
-              </button>
 
-              <button
-                type="button"
-                className="secondary-btn"
-                onClick={() => setShowCaptainLockHelp((current) => !current)}
-                title="What does this do?"
-                style={{
-                  width: "32px",
-                  height: "32px",
-                  minWidth: "32px",
-                  padding: 0,
-                  borderRadius: "999px",
-                  fontWeight: 900,
-                }}
-              >
-                ✎
-              </button>
+      {canEdit && isPracticeMode && <p data-practice-guide="club-paid-players" role="status">
+        {nextTeamsheetWeekId ? `${nextTeamsheetWeekId} · ${paidTeamSheetPlayers.length} eligible players`
+          : "No booked match date yet. Complete a practice booking first."}
+      </p>}
 
-              {showCaptainLockHelp && (
-                <div
-                  style={{
-                    position: "absolute",
-                    top: "calc(100% + 0.55rem)",
-                    right: "50%",
-                    transform: "translateX(50%)",
-                    zIndex: 99999,
-                    width: "min(280px, calc(100vw - 1.25rem))",
-                    maxWidth: "280px",
-                    padding: "0.75rem 0.85rem",
-                    borderRadius: "16px",
-                    background: "rgba(15,23,42,0.98)",
-                    border: "1px solid rgba(148,163,184,0.28)",
-                    boxShadow: "0 18px 44px rgba(2,6,23,0.42)",
-                    color: "#e5e7eb",
-                  }}
-                >
-                  <div
-                    style={{
-                      position: "absolute",
-                      top: "-8px",
-                      right: "50%",
-                      marginRight: "-7px",
-                      width: "14px",
-                      height: "14px",
-                      background: "rgba(15,23,42,0.98)",
-                      borderLeft: "1px solid rgba(148,163,184,0.28)",
-                      borderTop: "1px solid rgba(148,163,184,0.28)",
-                      transform: "rotate(45deg)",
-                    }}
-                  />
-
-                  <div
-                    style={{
-                      position: "relative",
-                      zIndex: 2,
-                      color: "#e5e7eb",
-                    fontSize: "0.78rem",
-                    lineHeight: 1.45,
-                  }}
-                >
-                  <strong style={{ color: "#ffffff" }}>Captain edit control</strong>
-                  <div style={{ marginTop: "0.25rem" }}>
-                    This is your admin control. Keep captains locked when you do not want them changing squads.
-                    Unlock captains when you want them to help set teams, edit squads, and save using a captain code.
-                  </div>
-                  </div>
-                </div>
-              )}
-            </span>
-          )}
-
-          {lastSquadEditor && (
-            <span className="muted small" style={{ width: "100%", textAlign: "center" }}>
-              Last changed by <strong>{lastSquadEditor.name}</strong> · {lastSquadEditor.role}
-            </span>
-          )}
-
-        </div>
-      )}
-
-      <section className="card">
+      {!checkingPlayerCalendar && !showExhibition && <section className="card">
         {isFiveVFive && activeChallengeFixture && (
           <div
             className="closed-club-challenge-card"
@@ -4257,14 +3958,20 @@ export function SquadsPage({
         {renderAvailablePaidPlayersCard()}
 
 
-      </section>
+      </section>}
 
-      {canEdit && showSquadPreview && (
+      {(showExhibition ? showExhibitionOption : canEdit) && showSquadPreview && (
         <div className="modal-backdrop squad-preview-backdrop">
           <div className="modal squad-preview-modal">
+            {showExhibitionOption && <div className="exhibition-squad-switch in-preview">
+              <button type="button" className="secondary-btn" disabled={exhibitionSaving}
+                onClick={() => switchExhibition(!showExhibition, canEdit || !showExhibition)}>
+                {showExhibition ? "Back to Club squads" : "Exhibition squads"}
+              </button>
+            </div>}
             <div className="squad-preview-modal-head">
               <div>
-                <h3>Squad Shape Preview</h3>
+                <h3>{showExhibition ? "Exhibition squads" : "Squad Shape Preview"}</h3>
                 <p className="muted small">
                   Read-only team view while building squads. Final positions and tactics are still managed in Lineups & Formations.
                 </p>
@@ -4279,7 +3986,11 @@ export function SquadsPage({
                   View teamsheet
                 </button>
 
-                <button
+                {showExhibition && exhibitionEditable && <button type="button" className="secondary-btn"
+                  aria-pressed={showExhibitionEdits} onClick={() => setShowExhibitionEdits((show) => !show)}>
+                  {showExhibitionEdits ? "Hide edit marks" : "Edit"}
+                </button>}
+                {!showExhibition && <button
                   type="button"
                   className="secondary-btn"
                   onClick={
@@ -4291,11 +4002,13 @@ export function SquadsPage({
                   {sourceTeams.some((team) => Array.isArray(team.players) && team.players.length > 0)
                     ? "Clear squads"
                     : "Auto fill squads"}
-                </button>
+                </button>}
 <button
                   type="button"
                   className="primary-btn squad-preview-save-btn"
+                  disabled={exhibitionSaving || (showExhibition && !exhibitionEditable)}
                   onClick={() => {
+                    if (showExhibition) {void saveExhibitionSquads(); return;}
                     setShowSquadPreview(false);
                     handleSaveClick();
                   }}
@@ -4321,52 +4034,69 @@ export function SquadsPage({
                 <strong>Building your squads</strong>
 
                 <span>
-                  Players appear here after they sign up and are marked as paid
-                  for the upcoming game.
+                  {showExhibition ? "Signed-up players are filled in automatically, including reserves. The opponent’s squad is read-only." :
+                    "Players appear here after they sign up and are marked as paid for the upcoming game."}
                 </span>
               </div>
             </div>
 
-            {renderSquadShapePreview()}
+            {showExhibition
+              ? fixture ? renderExhibitionPreview() : <p role="status">{matchday.error ||
+                (exhibitionId ? "Loading exhibition squads…" : "Both Clubs must agree to the fixture first.")}</p>
+              : renderSquadShapePreview()}
+            {showExhibition && exhibitionError && <p role="alert">{exhibitionError}</p>}
+            {showExhibition && exhibitionNotice && <p role="status">{exhibitionNotice}</p>}
+            {showExhibition && exhibitionEditable && activeExhibitionDraft.ids.filter(Boolean).length < 15 && (
+              <button type="button" className="secondary-btn" onClick={() => setExhibitionPick(Math.max(exhibitionSize, activeExhibitionDraft.ids.length))}>Add substitute</button>
+            )}
 
-            {previewPickTarget && (
+            {(showExhibition ? exhibitionEditable && exhibitionPick !== null : previewPickTarget) && (
               <div className="squad-preview-picker squad-preview-floating-picker">
                 <div>
-                  <h4>
-                    Pick from This Game&apos;s Paid Teamsheet
-                    {nextTeamsheetWeekId ? ` · ${nextTeamsheetWeekId}` : ""}
-                  </h4>
+                  <h4>{showExhibition ? "Pick from exhibition signups" :
+                    `Pick from This Game’s Paid Teamsheet${nextTeamsheetWeekId ? ` · ${nextTeamsheetWeekId}` : ""}`}</h4>
                   <p className="muted small">
                     Player will be placed directly into the selected preview slot.
                   </p>
                 </div>
 
                 <div className="squad-preview-picker-list">
-                  {paidTeamSheetPlayers.length ? (
-                    paidTeamSheetPlayers
-                      .filter((p) => !assignedIds.has(p.id))
-                      .map((p) => (
-                        <button
-                          type="button"
-                          key={`preview-paid-pick-${p.id}`}
+                  {showExhibition ? (fixture.eligible || [])
+                    .filter((player) => player.memberId !== activeExhibitionDraft.ids[exhibitionPick])
+                    .map((player) => (
+                      <button type="button" key={player.memberId}
+                        className="squad-preview-picker-player squad-preview-picker-player-paid"
+                        onClick={() => {
+                          updateExhibitionDraft((draft) => {
+                            const ids = [...draft.ids];
+                            const previousIndex = ids.indexOf(player.memberId);
+                            const replaced = ids[exhibitionPick];
+                            ids[exhibitionPick] = player.memberId;
+                            if (previousIndex !== -1) ids[previousIndex] = replaced || null;
+                            return {...draft, ids: ids.filter((id, index) => index < exhibitionSize || Boolean(id)),
+                              captainId: previousIndex === -1 && replaced === draft.captainId ? "" : draft.captainId};
+                          });
+                          setExhibitionPick(null);
+                        }}>
+                        ✅ {player.name}
+                      </button>
+                    )) : paidTeamSheetPlayers
+                      .filter((player) => !assignedIds.has(player.id))
+                      .map((player) => (
+                        <button type="button" key={player.id}
                           className="squad-preview-picker-player squad-preview-picker-player-paid"
-                          onClick={() => handlePreviewPickPlayer(p.id)}
-                        >
-                          ✅ {displayNameOf(p.id)}
+                          onClick={() => handlePreviewPickPlayer(player.id)}>
+                          ✅ {displayNameOf(player.id)}
                         </button>
-                      ))
-                  ) : (
-                    <p className="muted small">
-                      No paid players found for the next game yet. Players must appear here after paying/being verified on Match Signup.
-                    </p>
-                  )}
+                      ))}
+                  {!(showExhibition
+                    ? fixture.eligible?.some((player) => !activeExhibitionDraft.ids.includes(player.memberId))
+                    : paidTeamSheetPlayers.some((player) => !assignedIds.has(player.id))) &&
+                    <p className="muted small">{showExhibition ? "No unassigned exhibition signups yet." : "No unassigned paid players for the next game yet."}</p>}
                 </div>
 
-                <button
-                  type="button"
-                  className="secondary-btn"
-                  onClick={() => setPreviewPickTarget(null)}
-                >
+                <button type="button" className="secondary-btn"
+                  onClick={() => showExhibition ? setExhibitionPick(null) : setPreviewPickTarget(null)}>
                   Cancel pick
                 </button>
               </div>
@@ -4449,7 +4179,7 @@ export function SquadsPage({
 
             <div className="field-row">
               <label>Game format</label>
-              <select
+              <PremiumSelect
                 className="text-input"
                 value={challengeChangeDraft.format}
                 onChange={(event) =>
@@ -4463,7 +4193,7 @@ export function SquadsPage({
                 <option value="6v6">6 v 6</option>
                 <option value="7v7">7 v 7</option>
                 <option value="11aside">11 aside</option>
-              </select>
+              </PremiumSelect>
             </div>
 
             <div className="field-row">
@@ -4650,16 +4380,16 @@ export function SquadsPage({
             </p>
 
             <div className="field-row">
-              <label>Admin code</label>
+              <label>Type DELETE to confirm</label>
               <input
-                type="password"
+                type="text"
                 className="text-input"
                 value={deleteCode}
                 onChange={(e) => {
                   setDeleteCode(e.target.value);
                   setDeletePlayerError("");
                 }}
-                placeholder="Enter admin code to confirm"
+                placeholder="Type DELETE to confirm"
               />
             </div>
 
@@ -4699,12 +4429,12 @@ export function SquadsPage({
         <div className="modal-backdrop">
           <div className="modal">
             <h3>Confirm Squad Changes</h3>
-            <p>Enter the ${activeClubName} admin code to apply squad changes.</p>
+            <p>Type CONFIRM to apply squad changes.</p>
 
             <div className="field-row">
-              <label>Admin code</label>
+              <label>Type CONFIRM to save</label>
               <input
-                type="password"
+                type="text"
                 className="text-input"
                 value={saveCode}
                 onChange={(e) => {

@@ -1,9 +1,19 @@
+import FormationTeamSelector from "../components/FormationTeamSelector.jsx";
+import {useExhibitionMatchday} from "../storage/useExhibitionMatchday.js";
+import {clubChallengeRequest} from "../storage/clubChallengeGateway.js";
+import ClubPageRibbon from '../components/ClubPageRibbon.jsx';
+import PremiumSelect from "../components/PremiumSelect.jsx";
+import {resolvePlayerPortrait,indexPlayerPortraits} from "../core/playerPortrait.mjs";
+import CompactPlayerNumber from "../components/CompactPlayerNumber.jsx";
+import {CLUB_COLLECTIONS} from "../core/clubPaths.js";
+import {buildKitRoster,labelWithNumber,jerseyNumber,validateKitTeams,normalizeKitName} from "../core/playerKit.js";
 // src/pages/FormationsPage.jsx
 import { FANM_PRO_CLUBS } from "../data/fanm/fanmTeamLibrary.js";
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { toPng } from "html-to-image";
 import { db } from "../firebaseConfig";
 import {
+  getClubDoc,
   getPlayersCollection,
   getMembersCollection,
   getPlayerPhotosCollection,
@@ -39,83 +49,19 @@ import {
   LINEUP_SAVE_ROLE_GENERAL,
 } from "../core/lineups.js";
 import { buildFormationDecorations } from "../core/matchDayFormationRatings.js";
+import {
+  saveTeamGoalkeeperRestrictions,
+  subscribeGoalkeeperRestrictions,
+} from "../storage/goalkeeperRestrictionsRepository.js";
+import HandInjuryConfirmationModal from "../components/HandInjuryConfirmationModal.jsx";
 
-
-const FORMATIONS_11_WITH_ULTRA_DEFENSIVE = (() => {
-  const adjusted = {};
-
-  Object.entries(FORMATIONS_11 || {}).forEach(([key, formation]) => {
-    const idText = String(formation?.id || key || "").toLowerCase();
-    const labelText = String(formation?.label || "").toLowerCase();
-    const isThreeFiveTwo =
-      idText.includes("3_5_2") ||
-      idText.includes("352") ||
-      labelText.includes("3-5-2") ||
-      labelText.includes("352");
-
-    if (!isThreeFiveTwo) {
-      adjusted[key] = formation;
-      return;
-    }
-
-    const forwardIndexes = [];
-    const positions = (formation?.positions || []).map((pos, index) => {
-      const posText = `${pos?.id || ""} ${pos?.label || ""}`.toLowerCase();
-      const isForward =
-        posText.includes("st") ||
-        posText.includes("striker") ||
-        posText.includes("cf") ||
-        posText.includes("forward") ||
-        posText.includes("fwd") ||
-        posText.includes("ls") ||
-        posText.includes("rs");
-
-      if (isForward) forwardIndexes.push(index);
-      return { ...pos };
-    });
-
-    if (forwardIndexes.length >= 2) {
-      const first = forwardIndexes[0];
-      const second = forwardIndexes[1];
-      positions[first] = { ...positions[first], x: 34, y: positions[first].y ?? 18 };
-      positions[second] = { ...positions[second], x: 66, y: positions[second].y ?? 18 };
-    }
-
-    adjusted[key] = {
-      ...formation,
-      label: "3-5-2",
-      positions,
-    };
-  });
-
-  return {
-    ...adjusted,
-    "11_5_4_1": {
-      id: "11_5_4_1",
-      label: "5-4-1",
-      positions: [
-        { id: "gk", label: "GK", x: 50, y: 91 },
-        { id: "lb", label: "LB", x: 17, y: 73 },
-        { id: "lcb", label: "LCB", x: 34, y: 76 },
-        { id: "cb", label: "CB", x: 50, y: 78 },
-        { id: "rcb", label: "RCB", x: 66, y: 76 },
-        { id: "rb", label: "RB", x: 83, y: 73 },
-        { id: "lm", label: "LM", x: 22, y: 47 },
-        { id: "lcm", label: "CM", x: 40, y: 44 },
-        { id: "rcm", label: "CM", x: 60, y: 44 },
-        { id: "rm", label: "RM", x: 78, y: 47 },
-        { id: "st", label: "ST", x: 50, y: 18 },
-      ],
-    },
-  };
-})();
 
 function isSmallSidedGameType(type) {
   return type === GAME_TYPE_5 || type === GAME_TYPE_6 || type === GAME_TYPE_7;
 }
 
 function getFormationsMapForGameType(type) {
-  if (type === GAME_TYPE_11) return FORMATIONS_11_WITH_ULTRA_DEFENSIVE;
+  if (type === GAME_TYPE_11) return FORMATIONS_11;
   if (type === GAME_TYPE_7) return FORMATIONS_7;
   if (type === GAME_TYPE_6) return FORMATIONS_6;
   return FORMATIONS_5;
@@ -144,6 +90,7 @@ function getGameTypeLabel(type) {
 
 function gameFormatToFormationGameType(format) {
   const value = String(format || "").trim().toUpperCase();
+  if (["11_V_11", "11V11", "11_ASIDE"].includes(value)) return GAME_TYPE_11;
   if (value === "7_V_7" || value === "7V7" || value === "7_ASIDE") return GAME_TYPE_7;
   if (value === "6_V_6" || value === "6V6" || value === "6_ASIDE") return GAME_TYPE_6;
   return GAME_TYPE_5;
@@ -944,6 +891,10 @@ const LONG_PRESS_MS = 650;
 const MAX_SUBS = 6;
 
 export function FormationsPage({
+  exhibitionCandidate,
+  exhibitionCalendarLoading = false,
+  canManageExhibition = false,
+  canEditNumbers=false,onNumberChange,
   activeClubId = "turf-kings",
   isPracticeMode = false,
   practiceSessionId = null,
@@ -959,15 +910,20 @@ export function FormationsPage({
   identity = null,
   authUser = null,
   onBack,
-  onGoToSquads,
   matchType = "FRIENDLY",
   gameFormat = "5_V_5",
 }) {
-  const canEditLineups = true;
+  const exhibitionScope = Boolean(exhibitionCandidate?.fixtureId && !isPracticeMode);
+  const matchday = useExhibitionMatchday(activeClubId, exhibitionScope ? exhibitionCandidate.fixtureId : null);
+  const exhibitionMatch = matchday.match;
+  const [exhibitionSaveError, setExhibitionSaveError] = useState("");
+  const [exhibitionSaving, setExhibitionSaving] = useState(false);
+  const exhibitionSaveRef = useRef(false);
+  useEffect(() => {setExhibitionSaveError("");}, [activeClubId, exhibitionCandidate?.fixtureId]);
   const activeClubName = String(
     activeClub?.shortName ||
     activeClub?.name ||
-    activeClubName
+    "Club"
   ).trim();
 
   const isFriendlyMatch = String(matchType || "FRIENDLY").toUpperCase() !== "LEAGUE";
@@ -996,32 +952,62 @@ export function FormationsPage({
     );
   }, [activeClubId, lineupStorageOptions]);
 
+  useEffect(() => {
+    if (isPracticeMode || !activeClubId) {
+      setGoalkeeperRestrictionsByTeam({});
+      return undefined;
+    }
+
+    return subscribeGoalkeeperRestrictions({
+      activeClubId,
+      onData: setGoalkeeperRestrictionsByTeam,
+      onError: () => {
+        setGoalkeeperRestrictionsByTeam({});
+      },
+    });
+  }, [activeClubId, isPracticeMode]);
+
   const sourceTeams = useMemo(() => {
+    if (exhibitionScope) {
+      if (!exhibitionMatch) return [];
+      return ["home", "away"].map((side) => ({
+        id: exhibitionMatch[side].id, label: exhibitionMatch[side].name, logoUrl: exhibitionMatch[side].logoUrl,
+        teamColorHex: side === "home" ? exhibitionMatch.homeColour : exhibitionMatch.awayColour,
+        players: [...(exhibitionMatch.teams?.[side]?.starters || []), ...(exhibitionMatch.teams?.[side]?.substitutes || [])],
+      }));
+    }
     if (!isFriendlyMatch) return teams || [];
     return Array.isArray(fiveVFiveTeams) && fiveVFiveTeams.length
       ? fiveVFiveTeams
       : [];
-  }, [isFriendlyMatch, teams, fiveVFiveTeams]);
+  }, [isFriendlyMatch, teams, fiveVFiveTeams, exhibitionScope, exhibitionMatch]);
 
   const initialTeamId =
     currentMatch?.teamAId || (sourceTeams[0] ? sourceTeams[0].id : null);
 
   const [selectedTeamId, setSelectedTeamId] = useState(initialTeamId);
 
-  const [gameType, setGameType] = useState(() => gameFormatToFormationGameType(gameFormat));
-
-  const selectedSmallSidedGameType = useMemo(
-    () => gameFormatToFormationGameType(gameFormat),
-    [gameFormat]
-  );
-
-  const visibleGameTypeOptions = useMemo(
-    () => [selectedSmallSidedGameType, GAME_TYPE_11],
-    [selectedSmallSidedGameType]
-  );
+  const gameType = gameFormatToFormationGameType(exhibitionScope ? exhibitionCandidate.format : gameFormat);
+  const usesTeamLineups = true;
 
   const [players, setPlayers] = useState([]);
   const [selectedPlayer, setSelectedPlayer] = useState(null);
+  const [
+    goalkeeperRestrictionsByTeam,
+    setGoalkeeperRestrictionsByTeam,
+  ] = useState({});
+  const [
+    showHandInjuryManager,
+    setShowHandInjuryManager,
+  ] = useState(false);
+  const [
+    handInjurySaving,
+    setHandInjurySaving,
+  ] = useState(false);
+  const [
+    pendingHandInjuryConfirmation,
+    setPendingHandInjuryConfirmation,
+  ] = useState(null);
 
   const [draggedFormationPlayer, setDraggedFormationPlayer] = useState(null);
   const [savingFormationImage, setSavingFormationImage] = useState(false);
@@ -1029,13 +1015,6 @@ export function FormationsPage({
 
   const exportRef = useRef(null);
   const longPressTimerRef = useRef(null);
-
-  useEffect(() => {
-    const nextGameType = gameFormatToFormationGameType(gameFormat);
-    if (isSmallSidedGameType(nextGameType)) {
-      setGameType(nextGameType);
-    }
-  }, [gameFormat]);
 
   useEffect(() => {
     const handleScroll = () => {
@@ -1100,6 +1079,8 @@ export function FormationsPage({
             fullName,
             shortName,
             aliases,
+            jerseyNumber: data.jerseyNumber ?? null,
+            kitNumberSource: data.kitNumberSource || "profile",
             status: data.status || "active",
             mentality,
             shooting,
@@ -1184,7 +1165,7 @@ export function FormationsPage({
     return { resolve };
   }, [players]);
 
-  const canonicalName = (raw) => playerResolver.resolve(raw).display;
+  const canonicalName = (raw) => exhibitionScope ? String(raw || "").trim() : playerResolver.resolve(raw).display;
 
   const displayCompactName = (raw) => {
     if (!raw) return "";
@@ -1216,94 +1197,8 @@ export function FormationsPage({
     }));
   }, [playerPhotosByName]);
 
-  useEffect(() => {
-    const alreadyLoaded =
-      playerPhotosByName &&
-      Object.keys(playerPhotosByName).length > 20;
-
-    if (alreadyLoaded) {
-      return;
-    }
-
-    async function loadPhotos() {
-      try {
-        const snap = await getDocs(getPlayerPhotosCollection(db, activeClubId));
-        const rawPhotos = [];
-
-        snap.forEach((docSnap) => {
-          const data = docSnap.data() || {};
-          if (data?.photoData) {
-            rawPhotos.push({
-              docId: docSnap.id,
-              name: data.name || "",
-              photoData: data.photoData,
-            });
-          }
-        });
-
-        setPlayerPhotos((prev) => {
-          const next = { ...prev };
-
-          rawPhotos.forEach((p) => {
-            const candidates = [
-              p.name,
-              toTitleCase(p.name),
-              p.docId,
-              toTitleCase(String(p.docId || "").replace(/_/g, " ")),
-              firstNameOf(p.name),
-            ].filter(Boolean);
-
-            let assignedKey = null;
-
-            for (const c of candidates) {
-              const resolved = playerResolver.resolve(c);
-              if (resolved?.display) {
-                assignedKey = resolved.display;
-                break;
-              }
-            }
-
-            const fallbackKey = toTitleCase(p.name || p.docId || "Unknown");
-            next[assignedKey || fallbackKey] = p.photoData;
-          });
-
-          return next;
-        });
-      } catch (err) {
-        console.error("Failed to load player photos:", err);
-      }
-    }
-
-    loadPhotos();
-  }, [playerResolver]);
-
-  const getPlayerPhoto = (name) => {
-    if (!name) return null;
-
-    const canon = canonicalName(name);
-    const compact = displayCompactName(name);
-
-    const candidates = [
-      canon,
-      compact,
-      firstNameOf(canon),
-      firstNameOf(compact),
-      slugFromName(canon),
-      slugFromName(compact),
-      name,
-      toTitleCase(name),
-    ].filter(Boolean);
-
-    for (const candidate of candidates) {
-      if (playerPhotos[candidate]) return playerPhotos[candidate];
-      const key = Object.keys(playerPhotos).find(
-        (k) => normKey(k) === normKey(candidate)
-      );
-      if (key && playerPhotos[key]) return playerPhotos[key];
-    }
-
-    return null;
-  };
+  useEffect(()=>{let cancelled=false;getDocs(getPlayerPhotosCollection(db,activeClubId)).then(snapshot=>{if(!cancelled){const loaded=indexPlayerPortraits(snapshot.docs.map(doc=>({id:doc.id,data:doc.data()||{}})));setPlayerPhotos(old=>({...old,...loaded}));}}).catch(error=>console.warn("[Player portraits] Could not refresh",error.code||error.name));return()=>{cancelled=true;};},[activeClubId]);
+  const getPlayerPhoto=name=>resolvePlayerPortrait(name,players||[],playerPhotos);
 
   const verifiedPlayerName = useMemo(() => {
     const role = identity?.role || authUser?.role || null;
@@ -1359,7 +1254,7 @@ export function FormationsPage({
       // but never mutate the real club's permanent playerPhotos records.
       if (!isPracticeMode) {
         await setDoc(
-          getClubDoc(db, CLUB_COLLECTIONS.playerPhotos, docId),
+          getClubDoc(db, CLUB_COLLECTIONS.playerPhotos, docId, activeClubId),
           {
             name: photoPlayer,
             teamId: selectedTeamCanonical ? selectedTeamCanonical.id : "turf_kings",
@@ -1426,6 +1321,7 @@ export function FormationsPage({
 
   const selectedTeamCanonical =
     canonicalTeams.find((t) => t.id === selectedTeamId) || canonicalTeams[0] || null;
+  const canEditLineups = !exhibitionScope || Boolean(canManageExhibition && exhibitionMatch?.canEdit && selectedTeamCanonical?.id === activeClubId && !exhibitionSaving);
 
   const isTemporaryOpponentTeam = useMemo(() => {
     return Boolean(
@@ -1479,19 +1375,118 @@ export function FormationsPage({
       return loggedInCanonicalName || "";
     }
 
-    if (isSmallSidedGameType(gameType)) {
+    if (usesTeamLineups) {
       return selectedTeamCanonical?.captain || "";
     }
 
     return "";
   }, [authUser, identity, gameType, loggedInCanonicalName, selectedTeamCanonical]);
 
+  const currentAccessRole = String(
+    authUser?.role || identity?.role || ""
+  )
+    .trim()
+    .toLowerCase();
+
+  const isAdminUser =
+    currentAccessRole === "admin" ||
+    currentAccessRole === "super_admin";
+
+  const isSelectedTeamCaptain =
+    usesTeamLineups &&
+    Boolean(loggedInCanonicalName) &&
+    normKey(loggedInCanonicalName) ===
+      normKey(selectedTeamCanonical?.captain || "");
+
+  const canManageHandInjury = !exhibitionScope &&
+    !isPracticeMode &&
+    gameType !== GAME_TYPE_11 &&
+    Boolean(selectedTeamCanonical?.id) &&
+    (isAdminUser || isSelectedTeamCaptain);
+
+  const selectedTeamRestrictedPlayers =
+    goalkeeperRestrictionsByTeam?.[
+      selectedTeamCanonical?.id
+    ] || [];
+
+  const selectedTeamRestrictedKeys = new Set(
+    selectedTeamRestrictedPlayers.map(normKey)
+  );
+
+  const handInjuryPlayerOptions = uniqueByLower(
+    selectedTeamCanonical?.players || []
+  );
+
+  const toggleHandInjuryRestriction = async (
+    playerName,
+    confirmed = false
+  ) => {
+    if (!canManageHandInjury || handInjurySaving) return;
+
+    const cleanName = canonicalName(playerName);
+    if (!cleanName) return;
+
+    const currentlyRestricted =
+      selectedTeamRestrictedKeys.has(normKey(cleanName));
+
+    if (!confirmed) {
+      setPendingHandInjuryConfirmation({
+        playerName: cleanName,
+        teamLabel:
+          selectedTeamCanonical?.label || "Selected team",
+        currentlyRestricted,
+      });
+      return;
+    }
+
+    const nextPlayers = currentlyRestricted
+      ? selectedTeamRestrictedPlayers.filter(
+          (name) => normKey(name) !== normKey(cleanName)
+        )
+      : [...selectedTeamRestrictedPlayers, cleanName];
+
+    setHandInjurySaving(true);
+
+    try {
+      const saved = await saveTeamGoalkeeperRestrictions({
+        activeClubId,
+        teamId: selectedTeamCanonical.id,
+        goalkeeperRestrictedPlayerKeys: nextPlayers,
+        updatedByName:
+          loggedInCanonicalName ||
+          identity?.email ||
+          authUser?.email ||
+          "",
+        updatedByRole: isAdminUser
+          ? "admin"
+          : "captain",
+      });
+
+      setGoalkeeperRestrictionsByTeam((previous) => ({
+        ...previous,
+        [selectedTeamCanonical.id]: saved,
+      }));
+      setPendingHandInjuryConfirmation(null);
+    } catch (error) {
+      console.error(
+        "[Formations] Failed to update Hand injury list:",
+        error
+      );
+      window.alert(
+        "The Hand injury list could not be updated. Please try again."
+      );
+    } finally {
+      setHandInjurySaving(false);
+    }
+  };
+
   const isCaptainPlayer = (name) => {
     return normKey(name) === normKey(effectiveCaptainName);
   };
 
+  const formationKitTeams=useMemo(()=>buildKitRoster(sourceTeams,players),[sourceTeams,players]);
   const withCaptainTag = (name) => {
-    const label = displayCompactName(name);
+    const label = sourceTeams.find(t=>String(t.id)===String(selectedTeamId))?.usePlayerNumbers===false?displayCompactName(name):labelWithNumber(formationKitTeams,name,displayCompactName(name),selectedTeamId || "");
     return isCaptainPlayer(name) ? `${label} (C)` : label;
   };
 
@@ -1508,9 +1503,12 @@ export function FormationsPage({
     const targetDefaultFormationId = getDefaultFormationIdForGameType(targetGameType);
 
     const targetPlayerPool =
-      targetGameType === GAME_TYPE_11 ? clubPlayers : targetTeam?.players || [];
+      targetTeam?.players || [];
 
-    const next = resolveLatestPreferredTeamLineup(
+    const side = exhibitionMatch?.home.id === targetTeam?.id ? "home" : "away";
+    const next = exhibitionScope
+      ? (exhibitionMatch?.lineups?.[side] || buildDefaultLineupLocal(targetPlayerPool, targetDefaultFormationId, targetFormationsMap))
+      : resolveLatestPreferredTeamLineup(
       targetTeam,
       targetGameType,
       lineupsByTeam,
@@ -1672,7 +1670,7 @@ export function FormationsPage({
   }, [results, todayFriendlyResults]);
 
   const matchDayDecorations = useMemo(() => {
-    if (!isSmallSidedGameType(gameType)) return {};
+    if (!usesTeamLineups) return {};
     if (!selectedTeamCanonical?.id) return {};
 
     // Use the whole selected team, not only the 5 players on the pitch,
@@ -1695,7 +1693,7 @@ export function FormationsPage({
   ]);
 
   const benchPoolPlayers =
-    gameType === GAME_TYPE_11 ? clubPlayers : selectedTeamCanonical?.players || [];
+    usesTeamLineups ? selectedTeamCanonical?.players || [] : clubPlayers;
 
   const assignedKeys = new Set(
     Object.values(lineup.positions)
@@ -1723,16 +1721,20 @@ export function FormationsPage({
     setPhotoMessage("");
   };
 
-  const handleGameTypeClick = (type) => {
-    const nextLineup = buildResolvedLineup(selectedTeamId, type);
-    setGameType(type);
-    setLineup(nextLineup);
-    setSelectedPlayer(null);
-    setPhotoMessage("");
-  };
-
   const saveTeamLineup = (teamId, updatedLineup) => {
     if (!teamId) return;
+    if (exhibitionScope) {
+      if (!canManageExhibition || !exhibitionMatch?.canEdit || teamId !== activeClubId || exhibitionSaveRef.current) return;
+      exhibitionSaveRef.current = true;
+      setExhibitionSaving(true);
+      setExhibitionSaveError("");
+      clubChallengeRequest("saveLineup", {clubId: activeClubId, fixtureId: exhibitionMatch.fixtureId,
+        teamId, formationId: updatedLineup.formationId, positions: updatedLineup.positions})
+        .then(() => matchday.refresh()).catch((error) => {
+          setExhibitionSaveError(error.message); setLineup(buildResolvedLineup(teamId, gameType));
+        }).finally(() => {exhibitionSaveRef.current = false; setExhibitionSaving(false);});
+      return;
+    }
 
     const previewLineup = makeSavedLineup(
       {
@@ -1751,7 +1753,18 @@ export function FormationsPage({
       gameType
     );
 
-    const saveRole = previewLineup?.meta?.savedByRole || LINEUP_SAVE_ROLE_GENERAL;
+    const saveRole =
+      previewLineup?.meta?.savedByRole ||
+      LINEUP_SAVE_ROLE_GENERAL;
+
+    /*
+     * General users may experiment freely during this visit,
+     * but only captain/admin formations are authoritative and
+     * may survive navigation, reload or logout.
+     */
+    if (saveRole === LINEUP_SAVE_ROLE_GENERAL) {
+      return;
+    }
 
     const currentDefaultInfo = getCurrentDefaultVariantInfoLocal(
       lineupsByTeam,
@@ -2050,64 +2063,16 @@ export function FormationsPage({
 
   const renderTopHeader = (isEmpty = false) => (
     <>
-      <div className={`landing-header-sticky ${headerScrolled ? "is-scrolled" : ""}`}>
-        <header className="header">
-          <div
-            style={{
-              display: "flex",
-              alignItems: "center",
-              justifyContent: "space-between",
-              gap: "0.75rem",
-              width: "100%",
-            }}
-          >
-            <div className="header-title" style={{ minWidth: 0 }}>
-              <h1 style={{ margin: 0 }}>Lineups &amp; Formations</h1>
-            </div>
+      <ClubPageRibbon title={<>Lineups &amp; Formations</>} onHome={onBack} showLogo/>
+      {exhibitionScope && <p role="status">{exhibitionSaveError || matchday.error ||
+        (!exhibitionMatch ? "Loading exhibition formations…" : exhibitionSaving ? "Saving formation…" :
+        !canManageExhibition ? "Exhibition formation · read only" :
+        selectedTeamCanonical?.id !== activeClubId ? "Opponent formation · read only" : "Exhibition formation")}</p>}
 
-            <button
-              className="secondary-btn"
-              type="button"
-              onClick={onBack}
-              aria-label="Home"
-              title="Home"
-              style={{
-                minWidth: "46px",
-                width: "46px",
-                height: "46px",
-                padding: 0,
-                display: "inline-flex",
-                alignItems: "center",
-                justifyContent: "center",
-                fontSize: "1.05rem",
-                flexShrink: 0,
-              }}
-            >
-              🏠
-            </button>
-          </div>
-        </header>
-      </div>
 
       <header className="header" style={{ marginBottom: isEmpty ? undefined : "0.35rem" }}>
-        <div className="header-top-row">
-          <button
-            className="secondary-btn"
-            type="button"
-            onClick={onGoToSquads}
-            style={{
-              background:
-                "linear-gradient(180deg, rgba(20, 35, 63, 0.98), rgba(11, 23, 48, 0.98))",
-              color: "#f8fafc",
-              border: "1px solid rgba(148, 163, 184, 0.28)",
-              boxShadow: "0 10px 24px rgba(2, 6, 23, 0.35)",
-            }}
-          >
-            Manage Squads
-          </button>
-        </div>
         <p className="muted small" style={{ marginTop: "0.65rem" }}>
-          Match day format: <strong>{isFriendlyMatch ? `Friendly ${getGameTypeLabel(gameType)}` : `League ${getGameTypeLabel(gameType)}`}</strong>
+          Match day format: <strong>{exhibitionScope ? `Exhibition ${getGameTypeLabel(gameType)}` : isFriendlyMatch ? `Friendly ${getGameTypeLabel(gameType)}` : `League ${getGameTypeLabel(gameType)}`}</strong>
         </p>
       </header>
     </>
@@ -2138,7 +2103,9 @@ export function FormationsPage({
 
     return (
       <span className="fanm-inline-team-identity">
-        {identity?.type === "national" && identity.flag ? (
+        {exhibitionScope && team?.logoUrl ? (
+          <img src={team.logoUrl} alt="" className="fanm-inline-team-logo exhibition-formation-crest" />
+        ) : identity?.type === "national" && identity.flag ? (
           <span className="fanm-inline-team-flag">
             {identity.flag}
           </span>
@@ -2153,6 +2120,13 @@ export function FormationsPage({
       </span>
     );
   };
+
+  if (exhibitionCalendarLoading) {
+    return <div className="page lineups-page">
+      <ClubPageRibbon title={<>Lineups &amp; Formations</>} onHome={onBack} showLogo/>
+      <p role="status">Checking the Club match calendar…</p>
+    </div>;
+  }
 
   if (!selectedTeamCanonical) {
     return (
@@ -2172,6 +2146,7 @@ export function FormationsPage({
       <section
         ref={exportRef}
         className="card lineups-card"
+        data-practice-guide="club-lineups-review"
         onDoubleClick={saveFormationImage}
         onTouchStart={startLongPressSave}
         onTouchEnd={clearLongPress}
@@ -2186,36 +2161,15 @@ export function FormationsPage({
       >
         <div className="lineups-controls">
           <div className="field-row inline-field">
-            <label>Game type</label>
-            <div className="segmented-toggle">
-              {visibleGameTypeOptions.map((type) => (
-                <button
-                  key={`game-type-${type}`}
-                  type="button"
-                  className={`segmented-option ${gameType === type ? "active" : ""}`}
-                  onClick={() => handleGameTypeClick(type)}
-                >
-                  {getGameTypeLabel(type)}
-                </button>
-              ))}
-            </div>
+            <label>Match format</label>
+            <strong>{getGameTypeLabel(gameType)}</strong>
           </div>
 
-          {isSmallSidedGameType(gameType) ? (
+          {usesTeamLineups ? (
             <div className="field-row inline-field">
               <label>Team ({getGameTypeLabel(gameType)})</label>
-              <div className="team-pill-row">
-                {canonicalTeams.map((t) => (
-                  <button
-                    key={`team-pill-${gameFormat}-${t.id}`}
-                    type="button"
-                    className={`team-pill-btn ${t.id === selectedTeamCanonical.id ? "active" : ""}`}
-                    onClick={() => handleTeamClick(t.id)}
-                  >
-                    {renderTeamIdentityLabel(t, t.label)}
-                  </button>
-                ))}
-              </div>
+              <FormationTeamSelector teams={canonicalTeams} selectedId={selectedTeamCanonical.id}
+                onSelect={handleTeamClick} renderLabel={team => renderTeamIdentityLabel(team, team.label)} />
             </div>
           ) : (
             <div className="field-row inline-field">
@@ -2226,9 +2180,195 @@ export function FormationsPage({
             </div>
           )}
 
+          {canManageHandInjury && (
+            <section
+              aria-label="Hand injury goalkeeper restrictions"
+              style={{
+                flex: "0 0 100%",
+                width: "100%",
+                maxWidth: "100%",
+                boxSizing: "border-box",
+                alignSelf: "stretch",
+                margin: "0 0 0.7rem",
+                padding: "0.7rem",
+                borderRadius: 16,
+                border:
+                  "1px solid rgba(245, 158, 11, 0.34)",
+                background:
+                  "linear-gradient(145deg, rgba(15,23,42,0.96), rgba(69,38,8,0.72))",
+                boxShadow:
+                  "0 12px 28px rgba(2,6,23,0.2)",
+              }}
+            >
+              <button
+                type="button"
+                onClick={() =>
+                  setShowHandInjuryManager((visible) => !visible)
+                }
+                aria-expanded={showHandInjuryManager}
+                style={{
+                  width: "100%",
+                  border: 0,
+                  padding: 0,
+                  background: "transparent",
+                  color: "inherit",
+                  display: "flex",
+                  alignItems: "center",
+                  justifyContent: "space-between",
+                  gap: 10,
+                  cursor: "pointer",
+                  textAlign: "left",
+                }}
+              >
+                <span
+                  style={{
+                    display: "flex",
+                    alignItems: "center",
+                    gap: 9,
+                  }}
+                >
+                  <span
+                    aria-hidden="true"
+                    style={{
+                      width: 34,
+                      height: 34,
+                      borderRadius: 11,
+                      display: "grid",
+                      placeItems: "center",
+                      background:
+                        "rgba(245,158,11,0.16)",
+                      border:
+                        "1px solid rgba(245,158,11,0.32)",
+                      fontSize: 17,
+                    }}
+                  >
+                    💪
+                  </span>
+
+                  <span>
+                    <strong
+                      style={{
+                        display: "block",
+                        fontSize: 13,
+                      }}
+                    >
+                      Hand injury
+                    </strong>
+                    <small
+                      style={{
+                        display: "block",
+                        marginTop: 2,
+                        color: "rgba(226,232,240,0.76)",
+                      }}
+                    >
+                      Available outfield, never assigned goalkeeper
+                    </small>
+                  </span>
+                </span>
+
+                <span
+                  style={{
+                    minWidth: 27,
+                    height: 27,
+                    borderRadius: 999,
+                    display: "grid",
+                    placeItems: "center",
+                    background:
+                      selectedTeamRestrictedPlayers.length > 0
+                        ? "rgba(245,158,11,0.2)"
+                        : "rgba(148,163,184,0.12)",
+                    color:
+                      selectedTeamRestrictedPlayers.length > 0
+                        ? "#fbbf24"
+                        : "#cbd5e1",
+                    fontWeight: 800,
+                    fontSize: 12,
+                  }}
+                >
+                  {selectedTeamRestrictedPlayers.length}
+                </span>
+              </button>
+
+              {selectedTeamRestrictedPlayers.length > 0 && (
+                <div
+                  style={{
+                    display: "flex",
+                    flexWrap: "wrap",
+                    gap: 6,
+                    marginTop: 9,
+                  }}
+                >
+                  {selectedTeamRestrictedPlayers.map((name) => (
+                    <span
+                      key={`restricted-summary-${normKey(name)}`}
+                      style={{
+                        padding: "4px 8px",
+                        borderRadius: 999,
+                        background:
+                          "rgba(245,158,11,0.12)",
+                        border:
+                          "1px solid rgba(245,158,11,0.24)",
+                        color: "#fde68a",
+                        fontSize: 11,
+                        fontWeight: 700,
+                      }}
+                    >
+                      💪 {withCaptainTag(name)}
+                    </span>
+                  ))}
+                </div>
+              )}
+
+              {showHandInjuryManager && (
+                <div
+                  style={{
+                    display: "grid",
+                    gridTemplateColumns:
+                      "repeat(auto-fit, minmax(125px, 1fr))",
+                    gap: 7,
+                    marginTop: 10,
+                    paddingTop: 10,
+                    borderTop:
+                      "1px solid rgba(148,163,184,0.16)",
+                  }}
+                >
+                  {handInjuryPlayerOptions.map((name) => {
+                    const selected =
+                      selectedTeamRestrictedKeys.has(normKey(name));
+
+                    return (
+                      <button
+                        key={`hand-injury-${normKey(name)}`}
+                        type="button"
+                        className={
+                          selected
+                            ? "primary-btn"
+                            : "secondary-btn"
+                        }
+                        disabled={handInjurySaving}
+                        onClick={() =>
+                          toggleHandInjuryRestriction(name)
+                        }
+                        aria-pressed={selected}
+                        style={{
+                          minHeight: 36,
+                          padding: "0.4rem 0.55rem",
+                          fontSize: 12,
+                        }}
+                      >
+                        {selected ? "💪 " : ""}
+                        {withCaptainTag(name)}
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
+            </section>
+          )}
+
           <div className="field-row inline-field">
             <label>Formation</label>
-            <select
+            <PremiumSelect
               value={formation.id}
               onChange={handleFormationChange}
               className="lineups-select"
@@ -2239,7 +2379,7 @@ export function FormationsPage({
                   {getFormationDisplayLabel(f, gameType)}
                 </option>
               ))}
-            </select>
+            </PremiumSelect>
           </div>
         </div>
 
@@ -2248,6 +2388,7 @@ export function FormationsPage({
             {saveMetaText}
           </p>
         ) : null}
+
 
         <div className="lineups-layout" style={{ gap: "0.55rem" }}>
           <div className="pitch-wrapper" style={{ marginBottom: 0 }}>
@@ -2277,7 +2418,7 @@ export function FormationsPage({
                   boxShadow: "0 6px 14px rgba(2, 6, 23, 0.18)",
                 }}
               >
-                {isSmallSidedGameType(gameType) ? renderTeamIdentityLabel(selectedTeamCanonical, getGameTypeLabel(gameType)) : activeClubName}
+                {usesTeamLineups ? renderTeamIdentityLabel(selectedTeamCanonical, getGameTypeLabel(gameType)) : activeClubName}
               </div>
 
               {formation.positions.map((pos) => {
@@ -2328,7 +2469,7 @@ export function FormationsPage({
                     }}
                   >
                     <div className="player-token" style={{ position: "relative", overflow: "visible" }}>
-                      {decor?.rating != null && isSmallSidedGameType(gameType) ? (
+                      {decor?.rating != null && usesTeamLineups ? (
                         <div
                           style={{
                             position: "absolute",
@@ -2430,7 +2571,8 @@ export function FormationsPage({
                           touchAction: "manipulation",
                         }}
                       >
-                        <div
+
+                      <div
                           className={`player-shirt ${photoData ? "with-photo" : ""}`}
                           style={photoData ? { backgroundImage: `url(${photoData})` } : {}}
                         />
@@ -2440,7 +2582,7 @@ export function FormationsPage({
 
 
                       <div className="player-label">
-                        <span className="player-name">{name ? withCaptainTag(name) : "Empty"}</span>
+                        <span className="player-name">{name?<>{`${withCaptainTag(name).replace(/^\((?:\d+|-)\)\s*/,"")} ${labelWithNumber(formationKitTeams,name,"",selectedTeamId||"").match(/^\((?:\d+|-)\)/)?.[0]||""}`}</>:"Empty"}</span>
                         <span className="position-tag">{pos.label}</span>
                       </div>
                     </div>
@@ -2545,7 +2687,7 @@ export function FormationsPage({
                 {isTemporaryOpponentTeam ? (
                   <div className="field-row">
                     <label>Guest player</label>
-                    <select
+                    <PremiumSelect
                       className="lineups-select"
                       value={selectedPhotoPlayerName}
                       onChange={(e) => {
@@ -2559,11 +2701,11 @@ export function FormationsPage({
                       ) : (
                         teamPhotoUploadPlayers.map((name) => (
                           <option key={`guest-photo-${name}`} value={name}>
-                            {displayCompactName(name)}
+                            {withCaptainTag(name)}
                           </option>
                         ))
                       )}
-                    </select>
+                    </PremiumSelect>
                     <p className="muted small">
                       Guest photos are saved for this temporary opponent list only. They do not create permanent Turf Kings player records.
                     </p>
@@ -2599,6 +2741,32 @@ export function FormationsPage({
           </div>
         </div>
       </section>
+
+      <HandInjuryConfirmationModal
+        pending={pendingHandInjuryConfirmation}
+        saving={handInjurySaving}
+        onCancel={() => {
+          if (!handInjurySaving) {
+            setPendingHandInjuryConfirmation(null);
+          }
+        }}
+        onConfirm={() => {
+          const pending = pendingHandInjuryConfirmation;
+          if (!pending) return;
+
+          /*
+           * Return to the formation immediately while Firebase
+           * completes the persistent update in the background.
+           */
+          setPendingHandInjuryConfirmation(null);
+          setShowHandInjuryManager(false);
+
+          void toggleHandInjuryRestriction(
+            pending.playerName,
+            true
+          );
+        }}
+      />
     </div>
   );
 }
