@@ -8089,38 +8089,17 @@ export function VenueLeagueLiveMatchPage({
                         </strong>
                       </div>
 
-                      <div className="live-player-choice-grid live-scorer-choice-grid">
-                        {assistOptions.map((entry) => {
-                          const rawName =
-                            typeof entry === "string"
-                              ? entry
-                              : entry?.name || "";
-
-                          const roleTag =
-                            typeof entry === "string"
-                              ? ""
-                              : String(entry?.roleTag || "");
-
-                          const photoData = getPlayerPhoto(rawName);
-
-                          return (
-                            <PlayerBenchChip
-                              numberBelow
-                              key={rawName}
-                              name={displayCompactPlayerName(rawName)}
-                              isSelected={assistName === rawName}
-                              onClick={() =>
-                                handleGoalAssistSelection(
-                                  rawName,
-                                  entry
-                                )
-                              }
-                              photoData={photoData}
-                              roleTag={roleTag}
-                            />
-                          );
-                        })}
-                      </div>
+                      <PlayerChoiceGrid
+                        title="Assist"
+                        players={assistOptions}
+                        team={scoringTeamId === teamAId ? (effectiveTeamA || teamA) : (effectiveTeamB || teamB)}
+                        selectedName={assistName}
+                        onSelect={(name, entry) => handleGoalAssistSelection(name, entry)}
+                        displayCompactPlayerName={name => displayCompactPlayerName(name, scoringTeamId)}
+                        getPlayerPhoto={getPlayerPhoto}
+                        guestSnapshotChecker={name => isGuestPlayerInSnapshot(scoringTeamId === teamAId ? verifiedLineupA : verifiedLineupB, name)}
+                        disabled={!hasVerifiedLineups}
+                      />
                     </div>
 
                     <div className="actions-row live-goal-recorder-actions">

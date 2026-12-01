@@ -197,10 +197,10 @@ async function operate({db, user, body, now = Date.now()}) {
       return {ack: body.seq};
     }
     if (op === 'cancel') {
-      if (!operator || !live.awaitingKitVerification || live.currentEvents?.length) throw denied('Only an official can cancel before the match starts.');
+      if (!operator) throw denied('Only the Field official controlling this match can cancel it.');
       const liveMatches = {...season.liveMatches}; delete liveMatches[live.fixtureId];
       tx.update(venueRef, {'league.activeSeason.liveMatches':liveMatches,updatedAt:FieldValue.serverTimestamp()});
-      tx.delete(liveRef);log('match_cancelled','The referee cancelled the start before kit confirmation. No result was recorded.');
+      tx.delete(liveRef);log('match_cancelled','The controlling Field official discarded the match and its events. No result was recorded.');
       return {cancelled:true};
     }
     if (op === 'finish') {
