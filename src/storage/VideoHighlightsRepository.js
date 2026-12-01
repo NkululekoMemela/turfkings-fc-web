@@ -1,3 +1,4 @@
+import {deleteHighlightRequest} from "./highlightDeletionGateway.js";
 import {mapConcurrent} from "../core/highlightFeedPolicy.mjs";
 import {captureHighlightPoster} from "../core/highlightPoster.js";
 // src/storage/VideoHighlightsRepository.js
@@ -1591,10 +1592,7 @@ export async function deleteRawHighlightFromFirebase({
   storagePath,
   clubId = "",
 }) {
-  const user=auth.currentUser;if(!user?.uid||!user.emailVerified)throw Error('Sign in with your verified account.');
-  const {getActiveFirebaseFunctionsBaseUrl}=await import('../firebaseConfig.js');
-  const response=await fetch(`${getActiveFirebaseFunctionsBaseUrl()}/permanentlyDeleteHighlight`,{method:'POST',headers:{'Content-Type':'application/json',Authorization:`Bearer ${await user.getIdToken()}`},body:JSON.stringify({kind:'club',ownerId:clubId || String(storagePath||'').match(/^clubs\/([^/]+)\//)?.[1] || DEFAULT_CLUB_ID,matchId,clipId}),signal:AbortSignal.timeout(45000)});
-  const result=await response.json();if(!response.ok||result.error)throw Error(result.error||'Could not permanently delete this clip.');return result;
+  return deleteHighlightRequest({kind:'club',ownerId:clubId || String(storagePath||'').match(/^clubs\/([^/]+)\//)?.[1] || DEFAULT_CLUB_ID,matchId,clipId});
 }
 
 // ============================
