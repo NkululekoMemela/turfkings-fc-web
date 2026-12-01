@@ -2210,22 +2210,21 @@ export function VideoHighlightsPage({
     setLoadingHighlights(true);setLoadError("");
     const dedupe=clips=>[...new Map(clips.map(c=>[`${c.matchId||resolvedMatchId}:${c.clipId||c.id||c.videoUrl}`,c])).values()];
     // Current-match metadata can paint while older clips load in the background.
-    let activeClips = [];
+    let activeClips = [], recentClips = [];
+    const publish=()=>setFirebaseHighlights(dedupe([...activeClips,...recentClips.filter(c=>!c.archivedClubFeed)]));
     const current=(resolvedMatchId ? VideoHighlightsRepository.loadRawHighlightsFromFirebase(resolvedMatchId,activeClubId) : Promise.resolve([])).then(clips=>{
       if(generation!==feedGeneration.current)return;
       activeClips = Array.isArray(clips) ? clips : [];
-      setFirebaseHighlights(dedupe(activeClips));setLoadingHighlights(false);
+      publish();setLoadingHighlights(false);
     }).catch(()=>{});
     try{
       const clips=await VideoHighlightsRepository.loadRecentClubHighlightsFromFirebase(activeClubId);
       if(generation!==feedGeneration.current)return;
-      await current;
-      if(generation!==feedGeneration.current)return;
       const list=Array.isArray(clips)?clips:[];
-      setFirebaseHighlights(dedupe([...activeClips,...list.filter(c=>!c.archivedClubFeed)]));
+      recentClips=list;publish();setLoadingHighlights(false);
       setArchivedHighlights(dedupe(list.filter(c=>c.archivedClubFeed)));
     }catch(error){if(generation===feedGeneration.current)setLoadError(error.message||"Could not load clips.");}
-    finally{await current;if(generation===feedGeneration.current)setLoadingHighlights(false);}
+    finally{if(generation===feedGeneration.current)setLoadingHighlights(false);}
   };
 
   useEffect(() => {
