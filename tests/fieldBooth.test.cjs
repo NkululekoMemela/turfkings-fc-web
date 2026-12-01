@@ -117,3 +117,28 @@ test('separate fixtures keep controllers, clocks and results independent', async
  assert.deepEqual(next.results.map(r=>[r.fixtureId,r.matchNo]),[[otherId,2],[fixtureId,1]]);
  assert.equal(next.currentMatchNo,3);
 });
+
+test('the same official reopens unplayed lineups on a different phone without takeover',async()=>{
+ const db=database(),live=db.docs.get(livePath);
+ Object.assign(live,{awaitingKitVerification:true,running:false,clockPhase:'first_half',
+  confirmedLineupSnapshot:{a:{positions:{p1:'Alice'}}}});
+ const context=await call(db,'context',{},'referee','new-phone');
+ assert.equal(context.live.liveMatchController.deviceId,'new-phone');
+ assert.notEqual(context.live.boothEpoch,'epoch-one');
+ assert.equal(context.live.secondsLeft,300);
+ assert.deepEqual(context.live.confirmedLineupSnapshot,{a:{positions:{p1:'Alice'}}});
+ assert.equal(context.live.liveMatchTakeoverRequest,undefined);
+ await assert.rejects(call(db,'sync',{seq:1,patch:{secondsLeft:200}}),/no longer controls/);
+});
+test('a second official cannot acquire unplayed lineups through context',async()=>{
+ const db=database();Object.assign(db.docs.get(livePath),{awaitingKitVerification:true,running:false});
+ const context=await call(db,'context',{},'other','phone-two');
+ assert.equal(context.live.liveMatchController.uid,'referee');
+ assert.equal(db.docs.get(livePath).boothEpoch,'epoch-one');
+});
+test('a clock already started still requires takeover even for the same account on another phone',async()=>{
+ const db=database();Object.assign(db.docs.get(livePath),{awaitingKitVerification:false,running:true});
+ const context=await call(db,'context',{},'referee','new-phone');
+ assert.equal(context.live.liveMatchController.deviceId,'phone-one');
+ assert.equal(context.live.boothEpoch,'epoch-one');
+});

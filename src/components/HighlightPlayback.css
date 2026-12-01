@@ -62,3 +62,33 @@
 @media(max-width:640px) {
   .fanm-highlight-player[data-docked="true"] {width:min(360px,calc(100vw - 20px))}
 }
+
+/* Playback action footer */
+.fanm-highlight-player>.fanm-highlight-player-actions{
+  display:flex;flex-wrap:wrap;gap:8px;padding:10px;
+  background:#0b2530;border-top:1px solid #9bcec533;
+}
+.fanm-highlight-player>.fanm-highlight-player-actions:empty{display:none}
+.fanm-highlight-player>.fanm-highlight-player-actions button{
+  flex:1 1 auto;min-height:42px;padding:8px 12px;
+  border:1px solid #a8d8d266;border-radius:12px;
+  background:#164340;color:#fff;font:inherit;font-size:.8rem;
+  font-weight:700;cursor:pointer;
+}
+.fanm-highlight-player>.fanm-highlight-player-actions [aria-pressed="true"]{
+  background:#6b2742;color:#ffe1e5;
+}
+.fanm-highlight-player.is-minimized>.fanm-highlight-player-actions{display:none}
+
+/* Game-by-game highlight navigation */
+.fanm-game-navigator{margin:14px 0;padding:14px;border:1px solid #8dc8b644;border-radius:18px;background:linear-gradient(135deg,#12383a,#101d30);color:#edf8f4;min-width:0}
+.fanm-game-navigator-heading{display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap}
+.fanm-game-navigator-heading span{font-size:.75rem;color:#b7d6ca}
+.fanm-game-navigator-controls{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:12px}
+.fanm-game-navigator-controls label{grid-column:1/-1;grid-row:1;display:grid;gap:6px;min-width:0;font-size:.75rem}
+.fanm-game-navigator-controls select{width:100%;min-width:0;box-sizing:border-box;padding:12px;border:1px solid #9bcec566;border-radius:12px;background:#0c202d;color:#fff}
+.fanm-game-navigator-controls button{min-height:42px;padding:9px;border:1px solid #9bcec555;border-radius:12px;background:#17413f;color:#fff;font-weight:700;cursor:pointer}
+.fanm-game-navigator-controls button:disabled{opacity:.4;cursor:default}
+.fanm-game-navigator-caption{font-size:.75rem;line-height:1.5;overflow-wrap:anywhere;margin:12px 0 0}
+.fanm-game-folder-browser{margin:10px 0 16px}
+.fanm-game-folder-browser>summary{cursor:pointer;color:#b7d6ca;font-size:.8rem;padding:8px}

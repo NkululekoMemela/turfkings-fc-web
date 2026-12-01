@@ -99,6 +99,16 @@ async function operate({db, user, body, now = Date.now()}) {
     }
     if (op === 'context') {
       if (!operator && !guest) throw denied('The referee has not approved this account, or this match has ended.');
+      if(operator && (!controls || live.boothVersion!==1)){
+        const {resumeOwnFieldLineups}=await import('./fieldBoothPresentation.mjs');
+        const next=resumeOwnFieldLineups(live,user.uid,deviceId,randomBytes(16).toString('hex'));
+        if(next){
+          write({liveMatchController:next.liveMatchController,boothVersion:1,
+            boothEpoch:next.boothEpoch,boothLastSeq:0});
+          log('lineup_session_resumed','Same official reopened unplayed lineups on their current device.');
+          return context(next);
+        }
+      }
       if (operator && live.status === 'live' && (!live.liveMatchController?.deviceId || controls) && live.boothVersion !== 1) {
         const next = {...live, liveMatchController: live.liveMatchController?.deviceId ? live.liveMatchController : profile,
           boothVersion: 1, boothEpoch: randomBytes(16).toString('hex'), boothLastSeq: 0};

@@ -1,3 +1,4 @@
+import {compactBoothJournal,boothStorageQuota,reclaimBoothStorage} from "../core/fieldBoothStorage.mjs";
 import {auth, activeFirebaseProjectId, getActiveFirebaseFunctionsBaseUrl} from '../firebaseConfig.js';
 import {getVenueRefereeDeviceId} from '../core/venueRefereeController.js';
 import {applyPendingBooth, sameBooth, recoverFieldClock} from '../core/fieldBoothRecovery.mjs';
@@ -10,10 +11,23 @@ export function readBooth(scope) {
 export function savedBooth() {
   try { const scope = JSON.parse(localStorage.getItem(lastKey()) || 'null'); return scope ? readBooth(scope) : null; } catch { return null; }
 }
+function storeText(id,text){
+  try{localStorage.setItem(id,text);}
+  catch(error){
+    if(!boothStorageQuota(error))throw error;
+    reclaimBoothStorage(localStorage,`fanm-field-booth:${activeFirebaseProjectId}:${auth.currentUser?.uid}:`,id);
+    try{localStorage.setItem(id,text);}
+    catch(retryError){
+      if(!boothStorageQuota(retryError))throw retryError;
+      throw Error("Match storage is full. Unsent match actions have been kept. Return to the Field and retry. Do not clear app data.");
+    }
+  }
+}
 function write(scope, value) {
-  // A storage error must stop an action being reported as saved.
-  localStorage.setItem(key(scope), JSON.stringify(value));
-  for (const cb of listeners.get(key(scope)) || []) cb(value);
+  const compact=compactBoothJournal(value);
+  // Report success only after the exact pending actions are stored durably.
+  storeText(key(scope), JSON.stringify(compact));
+  for (const cb of listeners.get(key(scope)) || []) cb(compact);
   window.dispatchEvent(new Event('fanm:booth-save'));
 }
 export function watchBooth(scope, callback) {
@@ -44,7 +58,7 @@ export function rememberBoothContext(scope, context) {
   // Never replace unsent work from a previous referee session.
   if (old?.pending?.length && !sameBooth(live, old.state)) {
     if (live.liveMatchController?.uid === auth.currentUser?.uid && live.liveMatchController?.deviceId === getVenueRefereeDeviceId()) {
-      localStorage.setItem(`${key(scope)}:review:${old.state.fixtureId}:${old.state.boothEpoch}`,JSON.stringify({...old,conflict:true}));
+      storeText(`${key(scope)}:review:${old.state.fixtureId}:${old.state.boothEpoch}`,JSON.stringify(compactBoothJournal({...old,conflict:true})));
       old = null;
     } else {
       write(scope, {...old, conflict: true, error: 'Another referee has control. Your local record is kept for review.'});
@@ -57,7 +71,7 @@ export function rememberBoothContext(scope, context) {
   if (controls) {
     write(scope, {...old, scope, context: {...context, live: undefined}, state,
       pending: (old?.pending || []).filter(p => p.seq > Number(live.boothLastSeq || 0)), conflict: false});
-    localStorage.setItem(lastKey(), JSON.stringify(scope));
+    storeText(lastKey(), JSON.stringify(scope));
   } else if (old && !old.pending?.length) {
     write(scope,{...old,state:{...old.state,status:live.status==='live'?'handed_over':live.status,running:false}});
   }

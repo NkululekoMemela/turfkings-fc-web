@@ -1,3 +1,5 @@
+import "../components/FieldBoothPolish.css";
+import {flushSync} from "react-dom";
 import FieldTakeoverRequestButton from "../components/FieldTakeoverRequestButton.jsx";
 import RefereeEventList from "../components/RefereeEventList.jsx";
 import RefereeReplacementAlert from "../components/RefereeReplacementAlert.jsx";
@@ -2284,11 +2286,11 @@ function LineupBoard({
                       <div className="live-lineup-number-pin"><InlineLineupNumber raw={name} teamId={team?.id}/></div>
                       <div
                         className={`player-shirt ${photoData ? "with-photo" : ""}`}
-                        style={
-                          photoData
-                            ? { backgroundImage: `url(${photoData})` }
-                            : {}
-                        }
+                        style={{
+                          backgroundColor:getTeamAccent(team || {}).dot,
+                          backgroundImage:photoData ? `url(${photoData})` :
+                            "linear-gradient(145deg,rgba(255,255,255,.18),rgba(0,0,0,.16))"
+                        }}
                       />
                       <div className="live-player-meta">
                         <span className="player-name">
@@ -2885,6 +2887,9 @@ export function VenueLeagueLiveMatchPage({
   activeClubId = "turf-kings",
   fieldPaidSquads = null,
   awaitingKitVerification = false,
+  lineupPreviewOnly = false,
+  lineupDraftEditable = false,
+  onPreviewLineupsChange = null,
   dataScope = null,
   activeClub = null,
   onConfirmPreMatchLineups,
@@ -3574,7 +3579,7 @@ export function VenueLeagueLiveMatchPage({
   const [undoPassword, setUndoPassword] = useState("");
   const [undoError, setUndoError] = useState("");
 
-  const [showVerifyModal, setShowVerifyModal] = useState(false);
+  const [showVerifyModal, setShowVerifyModal] = useState(lineupPreviewOnly || (canControlMatch && awaitingKitVerification));
   const [
     goalkeeperRestrictionsByTeam,
     setGoalkeeperRestrictionsByTeam,
@@ -3626,7 +3631,7 @@ export function VenueLeagueLiveMatchPage({
     const isPractice =
       dataScope?.environment === "practice";
 
-    if (externallyManaged || isPractice || !activeClubId) {
+    if (dataScope?.kind === "venueLeague" || externallyManaged || isPractice || !activeClubId) {
       setGoalkeeperRestrictionsByTeam({});
       setGoalkeeperRestrictionsReady(true);
       return undefined;
@@ -3700,7 +3705,7 @@ export function VenueLeagueLiveMatchPage({
      * First appearance:
      * Formation-page/master lineup remains untouched.
      */
-    if (!previous?.found || !previous?.snapshot) {
+    if (dataScope?.kind === "venueLeague" || !previous?.found || !previous?.snapshot) {
       return {
         ...masterLineup,
         latePlayers: [],
@@ -3860,7 +3865,7 @@ export function VenueLeagueLiveMatchPage({
           effectiveConfirmedLineupsByMatchNo,
       });
 
-    if (!previous?.found || !previous?.snapshot) {
+    if (dataScope?.kind === "venueLeague" || !previous?.found || !previous?.snapshot) {
       return {
         ...masterLineup,
         latePlayers: [],
@@ -3986,6 +3991,10 @@ export function VenueLeagueLiveMatchPage({
     useState(defaultTeamALineup);
   const [verifyTeamBLineup, setVerifyTeamBLineup] =
     useState(defaultTeamBLineup);
+  useEffect(()=>{
+    if(lineupPreviewOnly && lineupDraftEditable && playersReady && typeof onPreviewLineupsChange==="function")
+      onPreviewLineupsChange({[teamAId]:verifyTeamALineup,[teamBId]:verifyTeamBLineup});
+  },[lineupPreviewOnly,lineupDraftEditable,playersReady,teamAId,teamBId,verifyTeamALineup,verifyTeamBLineup,onPreviewLineupsChange]);
   const [localConfirmedSnapshots, setLocalConfirmedSnapshots] = useState(null);
   const [localConfirmedMatchKey, setLocalConfirmedMatchKey] = useState("");
   const [lineupErrorModal, setLineupErrorModal] = useState(null);
@@ -4018,7 +4027,7 @@ export function VenueLeagueLiveMatchPage({
 
   const canManageLiveHandInjury =
     canControlMatch && !externallyManaged &&
-    dataScope?.environment !== "practice";
+    dataScope?.kind !== "venueLeague" && dataScope?.environment !== "practice";
 
   const isGoalkeeperRestricted = (
     teamId,
@@ -4239,7 +4248,7 @@ export function VenueLeagueLiveMatchPage({
       return;
     }
 
-    const nextSeedKey = currentLineupMatchKey;
+    const nextSeedKey = currentLineupMatchKey + (lineupPreviewOnly ? "|"+paidSquadKey : "");
 
     if (lineupSeedKey === nextSeedKey) {
       return;
@@ -4273,13 +4282,14 @@ export function VenueLeagueLiveMatchPage({
     teamBId,
     currentLineupMatchKey,
     lineupSeedKey,
+    lineupPreviewOnly, paidSquadKey,
     sanitizedConfirmedSnapshots,
     localConfirmedSnapshots,
     defaultTeamALineup,
     defaultTeamBLineup,
   ]);
 
-  const mustVerifyBeforePlay = externallyManaged ? canControlMatch && awaitingKitVerification : isControllerSession;
+  const mustVerifyBeforePlay = lineupPreviewOnly || (externallyManaged ? canControlMatch && awaitingKitVerification : isControllerSession);
 
   useEffect(() => {
     if (mustVerifyBeforePlay && !hasVerifiedLineups) {
@@ -5553,6 +5563,18 @@ export function VenueLeagueLiveMatchPage({
     const decision=futsalCardDecision(cardType,status.yellowEvents.length,status.redEvents.length>0);
     if(!decision)return;
     const normalizedType=decision.type;
+    flushSync(()=>{
+      setDigitalCard({
+        type:normalizedType,
+        name:displayCompactPlayerName(player.name,player.teamId),
+        secondCaution:decision.secondCaution
+      });
+      setSelectedDisciplinePlayer(null);
+    });
+    // Let the browser paint the card before recording the decision.
+    await new Promise(resolve=>requestAnimationFrame(
+      ()=>requestAnimationFrame(resolve)
+    ));
 
     let dismissalDetails = {
       removedPositionId: null,
@@ -5615,13 +5637,17 @@ export function VenueLeagueLiveMatchPage({
       activeClubId
     );
 
-    setDigitalCard({type:event.type,name:displayCompactPlayerName(player.name,player.teamId),secondCaution:event.secondCaution});
+
     if(event.requiresAbandonment){
       await onFutsalAbandonment?.(true);
       await fieldAlert("Fewer than three players. Stop play and abandon the match.");
     }
     setSelectedDisciplinePlayer(null);
-    }catch(error){await fieldAlert(error.message||"Could not record this card.");}
+    }catch(error){
+      setDigitalCard(null);
+      await fieldAlert("Card recording failed. Check the match event list before retrying. "+
+        (error.message||"Could not record this card."));
+    }
     finally{disciplineWritePending.current=false;}
   };
 
@@ -6918,13 +6944,13 @@ export function VenueLeagueLiveMatchPage({
             <strong>🎮 Match Referee:</strong> {controllerName}
           </div>
 
-          {!canControlCurrentLiveMatch ? (
+          {!canControlCurrentLiveMatch && !lineupPreviewOnly && !awaitingKitVerification && liveMatchController?.deviceId ? (
             <FieldTakeoverRequestButton request={liveMatchTakeoverRequest}
               deviceId={refereeDeviceId} onRequest={onRequestTakeOverLiveMatch}
               recoveryError={takeoverRecoveryError} />
           ) : (
             <span className="muted small">
-              You control this live match
+              {lineupPreviewOnly ? "Preparing match control…" : canControlCurrentLiveMatch ? "You control this live match" : `Lineups are being prepared by ${controllerName}.`}
             </span>
           )}
         </div>
@@ -8231,7 +8257,7 @@ export function VenueLeagueLiveMatchPage({
 
       {showVerifyModal && (
         <div className="modal-backdrop" style={{ zIndex: 12000 }}>
-          <div className="modal live-verify-modal">
+          <div className="modal live-verify-modal field-booth-lineups">
             <h3 className="live-lineups-title">Edit lineup positions</h3>
 
             {canManageLiveHandInjury &&
@@ -8554,7 +8580,7 @@ export function VenueLeagueLiveMatchPage({
                 <div>
                   <span aria-hidden="true">🎨</span>
                   <div>
-                    <strong>Match Colours</strong>
+                    <strong>Match colours</strong>
                     <small>
                       Override squad colours for this match only
                     </small>
@@ -8570,11 +8596,11 @@ export function VenueLeagueLiveMatchPage({
                     onClick={resetMatchTeamColourOverrides}
                     disabled={!canControlMatch}
                   >
-                    Reset to squad colours
+                    Reset match colours
                   </button>
                 ) : (
                   <span className="fanm-match-colours-default">
-                    Using squad defaults
+                    Assigned playing colours
                   </span>
                 )}
               </div>
@@ -8643,7 +8669,7 @@ export function VenueLeagueLiveMatchPage({
                         </div>
 
                         <TeamIdentityEditor
-                          kitKind={externallyManaged ? "jersey" : "bib"}
+                          kitKind="bib"
                           team={effectiveTeam || team}
                           colourName={
                             effectiveTeam?.teamColorName ||
@@ -8701,7 +8727,7 @@ export function VenueLeagueLiveMatchPage({
                     displayCompactPlayerName={name=>displayCompactPlayerName(name,teamAId)}
                     playerKeyFor={playerKeyFor}
                     getPlayerPhoto={getPlayerPhoto}
-                    disabled={!canControlMatch}
+                    disabled={!canControlMatch && !(lineupPreviewOnly && lineupDraftEditable)}
                     formationMap={liveFormationsMap}
                     defaultFormationId={liveDefaultFormationId}
                   />
@@ -8727,7 +8753,7 @@ export function VenueLeagueLiveMatchPage({
                     displayCompactPlayerName={name=>displayCompactPlayerName(name,teamBId)}
                     playerKeyFor={playerKeyFor}
                     getPlayerPhoto={getPlayerPhoto}
-                    disabled={!canControlMatch}
+                    disabled={!canControlMatch && !(lineupPreviewOnly && lineupDraftEditable)}
                     formationMap={liveFormationsMap}
                     defaultFormationId={liveDefaultFormationId}
                   />
@@ -8736,7 +8762,7 @@ export function VenueLeagueLiveMatchPage({
             </div>
 
             <div className="actions-row">
-              <button
+              {!lineupPreviewOnly && <button
                 className="secondary-btn"
                 type="button"
                 onClick={() => {
@@ -8747,10 +8773,10 @@ export function VenueLeagueLiveMatchPage({
                   setShowVerifyModal(false);
                 }}
               >
-                {mustVerifyBeforePlay && !hasVerifiedLineups
+                {lineupPreviewOnly ? "Preparing approved lineups…" : mustVerifyBeforePlay && !hasVerifiedLineups
                   ? "Cancel match start"
                   : "Close"}
-              </button>
+              </button>}
 
               {canControlMatch && (
                 <button

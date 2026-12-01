@@ -3,7 +3,7 @@ const admin = require("firebase-admin");
 const {getFirestore, Timestamp, FieldValue, FieldPath} = require("firebase-admin/firestore");
 const {clubsAlreadyPlaying} = require("./fieldMatchDocuments.cjs");
 const {cacheFieldReads} = require("./fieldReadCache.cjs");
-const {randomUUID} = require("node:crypto");
+const {randomUUID, randomBytes} = require("node:crypto");
 
 exports.approvalHandler = async (req, res, dependencies = {}) => {
     if (req.method !== "POST") {
@@ -110,7 +110,21 @@ exports.approvalHandler = async (req, res, dependencies = {}) => {
           const summary = recoveredFieldMatchSummary({season,fixture,match:savedMatch,approval:savedApproval,liveDocumentId:savedMatchRef.id});
           transaction.update(venueRef, new FieldPath("league","activeSeason","liveMatches",fixtureId),summary,
             "updatedAt",FieldValue.serverTimestamp());
-          startedMatch={...summary,startedAt:null};
+          const {resumeOwnFieldLineups} = await import("./fieldBoothPresentation.mjs");
+          const resumed=resumeOwnFieldLineups(savedMatch,user.uid,String(req.body?.deviceId||""),randomBytes(16).toString("hex"));
+          if(resumed){
+            transaction.update(savedMatchRef,{liveMatchController:resumed.liveMatchController,
+              boothVersion:1,boothEpoch:resumed.boothEpoch,boothLastSeq:0,updatedAt:FieldValue.serverTimestamp()});
+            transaction.create(venueRef.collection("actionLog").doc(),{
+              venueId,seasonId,fixtureId,action:"lineup_session_resumed",label:"Lineup check resumed",
+              actorUid:user.uid,details:"Same official reopened unplayed lineups on their current device.",at:FieldValue.serverTimestamp()
+            });
+          }
+          const initial=resumed || (savedMatch.boothVersion===1 && savedMatch.liveMatchController?.uid===user.uid &&
+            savedMatch.liveMatchController?.deviceId===req.body?.deviceId ? savedMatch : null);
+          startedMatch={...summary,startedAt:null,...(initial?{
+            initialBoothState:{...initial,startedAt:null,updatedAt:null}
+          }:{})};
           return;
         }
         const replacing = ["replace-unstarted", "replace-reversed"].includes(recovery.kind);
@@ -175,7 +189,7 @@ exports.approvalHandler = async (req, res, dependencies = {}) => {
         ]);
         const serverClubs = Object.fromEntries(clubSnapshots.map(snapshot => [snapshot.id, snapshot.data()]));
         const stockConfig = stockSnapshot.data() || {};
-        const {squads, bookingVersions, squadVersions, squadFingerprints} = roster;
+        const {squads, bookingVersions, squadVersions, squadFingerprints, matchColours} = roster;
         const {startingLineups, sourceFormations} =
           await require("./fieldStartingFormation").build({season, fixture, squads, squadFingerprints});
         if (commitStart) {
@@ -185,7 +199,9 @@ exports.approvalHandler = async (req, res, dependencies = {}) => {
             controller:match.controller, matchSeconds:Number(season.matchSeconds)||2400,
             currentMatchNo:match.matchNo, startedByUid:user.uid, timestamp:()=>FieldValue.serverTimestamp()});
           const live = {...data, startApprovalId:approvalId, startRequestId:requestId, paidSquads:squads,
+            boothVersion:1, boothEpoch:randomBytes(16).toString("hex"), boothLastSeq:0,
             confirmedLineupSnapshot:startingLineups, running:false, awaitingKitVerification:true,
+            matchTeamColorDefaults:matchColours,
             clockVersion:1, clockPhase:"first_half",
             halftimeSeconds:Number(season.scheduleSettings?.halftimeMinutes??5)*60, halftimeEndsAtMs:0,
             fixtureIndex:season.fixtures.findIndex(item=>item.id===fixtureId),
@@ -213,7 +229,9 @@ exports.approvalHandler = async (req, res, dependencies = {}) => {
             actorUid:user.uid,actorEmail:user.email||"",actorName:String(user.name||user.email||user.uid).slice(0,100),
             at:FieldValue.serverTimestamp(),
           });
-          startedMatch={...summary,startedAt:null};
+          startedMatch={...summary,startedAt:null,
+            initialBoothState:{...live,startedAt:null,updatedAt:null}
+          };
         }
         transaction.set(approvalRef, {
           venueId, seasonId, fixtureId, matchDayId: day.id,

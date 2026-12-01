@@ -2,6 +2,7 @@ import RefereeEventList from "../components/RefereeEventList.jsx";
 import RefereeReplacementAlert from "../components/RefereeReplacementAlert.jsx";
 import RefereePlayerLabel from "../components/RefereePlayerLabel.jsx";
 import {confirmsRefereeAction} from "../core/refereeActions.mjs";
+import {flushSync} from "react-dom";
 import DigitalRefereeCard from "../components/DigitalRefereeCard.jsx";
 import {futsalCardDecision} from "../core/fieldFutsalDiscipline.mjs";
 import {resolvePlayerPortrait,indexPlayerPortraits} from "../core/playerPortrait.mjs";
@@ -3685,6 +3686,14 @@ export function FriendlyLiveMatchPage({
     const decision=futsalCardDecision(cardType,status.yellowEvents.length,status.redEvents.length>0);
     if(!decision)return;
     const normalizedType=decision.type;
+    flushSync(()=>{
+      setDigitalCard({
+        type:normalizedType,
+        name:displayCompactPlayerName(player.name,player.teamId),
+        secondCaution:decision.secondCaution
+      });
+      setSelectedDisciplinePlayer(null);
+    });
 
     const cardTeam =
       player.teamId === teamAId
@@ -3746,7 +3755,7 @@ export function FriendlyLiveMatchPage({
     };
 
     onAddEvent?.(event);
-    setDigitalCard({type:event.type,name:displayCompactPlayerName(player.name,player.teamId),secondCaution:event.secondCaution});
+
     setSelectedDisciplinePlayer(null);
   };
 

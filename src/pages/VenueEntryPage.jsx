@@ -1,3 +1,5 @@
+import {flushSync} from "react-dom";
+import FieldStartingBooth from "../components/FieldStartingBooth.jsx";
 import FieldSeasonCelebration from "../components/FieldSeasonCelebration.jsx";
 import VenuePlayerCardsPage from './VenuePlayerCardsPage.jsx';
 import {FIELD_BOOTH_RETURN_MS} from "../core/fieldBoothRecovery.mjs";
@@ -801,6 +803,12 @@ export default function VenueEntryPage({
   const [fieldPracticeSession, setFieldPracticeSession] = useState(null);
   const [practiceStartRequest, setPracticeStartRequest] = useState(0);
   const fieldStartPendingRef = useRef(false);
+  const fieldStartRequestRef = useRef(0);
+  const [fieldStartPreview,setFieldStartPreview]=useState(null);
+  const fieldLineupDraftRef=useRef(null);
+  const keepFieldLineupDraft=React.useCallback(draft=>{
+    fieldLineupDraftRef.current={...draft,uid:auth.currentUser?.uid};
+  },[]);
   const [practicePage, setPracticePage] = useState("landing");
   const [formationChatDraft,setFormationChatDraft]=useState(null);
   const [videoFixtureFocus,setVideoFixtureFocus]=useState('');
@@ -813,6 +821,12 @@ export default function VenueEntryPage({
   }, [venue?.id, enteredIdentity?.uid, Boolean(enteredIdentity)]);
 
   const [venueSeason, setVenueSeason] = useState(null);
+  useEffect(()=>{
+    fieldStartRequestRef.current++;
+    fieldStartPendingRef.current=false;
+    setFieldStartPreview(null);
+    fieldLineupDraftRef.current=null;
+  },[venue?.id,venueSeason?.id,currentUser?.uid]);
   useEffect(()=>{
     if(venueSeason && !Object.values(venueSeason.liveMatches||{}).some(match=>match.status==="live"))handleBoothControl(false);
   },[venueSeason]);
@@ -5735,6 +5749,13 @@ export default function VenueEntryPage({
 
     if (venuePage === "live" && !canOperateFieldMatch) return <VenueLeagueSpectatorPage venue={venue} season={venueSeason||{}} teams={teams} onBack={()=>setVenuePage("landing")}/>;
 
+    if(venuePage === "live" && fieldStartPreview?.venueId===venue.id &&
+      fieldStartPreview?.seasonId===venueSeason?.id){
+      return <FieldStartingBooth venue={venue} season={venueSeason}
+        fixture={fieldStartPreview.fixture} teams={teams}
+        identity={enteredIdentity} activeRole={effectiveRole} onDraftChange={keepFieldLineupDraft}/>;
+    }
+
     if (venuePage === "live") {
       const selected = officialFixture?.venueId === venue.id &&
         officialFixture?.seasonId === venueSeason?.id ? officialFixture : null;
@@ -5747,6 +5768,9 @@ export default function VenueEntryPage({
             seasonId:venueSeason?.id, fixtureId:fixture?.fixtureId, liveDocumentId}}
           venue={venue}
           season={venueSeason}
+          initialBoothState={selected?.initialBoothState || null}
+          initialLineupDraft={fieldLineupDraftRef.current}
+          onLineupDraftChange={keepFieldLineupDraft}
           teams={teams}
           identity={enteredIdentity}
           activeRole={effectiveRole}
@@ -5927,6 +5951,8 @@ export default function VenueEntryPage({
           }
           if (fieldStartPendingRef.current) return;
           fieldStartPendingRef.current = true;
+          const startRequest=++fieldStartRequestRef.current;
+          const startUserId=auth.currentUser?.uid;
           let startStep = "Prepare Field season";
           try {
             if (liveMatch && !startableFixtures.length) {
@@ -5953,6 +5979,14 @@ export default function VenueEntryPage({
               if(earlyStartConfirmed){earlyStartReason=String(await fieldPrompt("Why are you starting Official play outside its scheduled time?")||'').trim();if(earlyStartReason.length<5)return;}
             }
             startStep = "Start Field fixture";
+            fieldLineupDraftRef.current=null;
+            // Position edits stay local until the server grants match control.
+            flushSync(()=>{
+              setFieldStartPreview({venueId:venue.id,seasonId:venueSeason.id,fixture});
+              setVenuePage("live");
+            });
+            await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));
+            if(startRequest!==fieldStartRequestRef.current || auth.currentUser?.uid!==startUserId)return;
             const started = await startVenueFixture({
               seasonId: venueSeason.id,
               venueId: venue?.id,
@@ -5965,14 +5999,19 @@ export default function VenueEntryPage({
               }),
             });
 
+            if(startRequest!==fieldStartRequestRef.current || auth.currentUser?.uid!==startUserId)return;
             setOfficialFixture({...started, venueId:venue.id, seasonId:venueSeason.id});
+            setFieldStartPreview(null);
             setVenuePage("live");
           } catch (error) {
+            if(startRequest!==fieldStartRequestRef.current || auth.currentUser?.uid!==startUserId)return;
+            setFieldStartPreview(null);
+            setVenuePage("landing");
             console.error("[Field Start Match]", startStep, error);
             (await fieldAlert(`${startStep}: ${error?.message || "The Field match could not be started."}`
             ));
           } finally {
-            fieldStartPendingRef.current = false;
+            if(startRequest===fieldStartRequestRef.current)fieldStartPendingRef.current = false;
           }
         }}
         onGoToLiveAsSpectator={async () => {
