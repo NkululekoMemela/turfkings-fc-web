@@ -2234,7 +2234,7 @@ export function VideoHighlightsPage({
         console.warn('[Highlights] Feed unavailable:',source,error);
         return [];
       });
-      const [loaded, archived, recentClubClips, legacyTurfKingsRaw] =
+      const [loaded, archived, recentClubClips, legacyTurfKingsRaw, discovered] =
         await Promise.all([
           settled('current',VideoHighlightsRepository.loadRawHighlightsFromFirebase(resolvedMatchId,activeClubId)),
           settled('archive',VideoHighlightsRepository.loadClubArchivedHighlightsFromFirebase(activeClubId)),
@@ -2242,10 +2242,12 @@ export function VideoHighlightsPage({
           settled('legacy',activeClubId === 'turf-kings'
             ? VideoHighlightsRepository.loadRawHighlightsFromFirebase(legacyTurfKingsMatchId,activeClubId)
             : Promise.resolve([])),
+          settled('discovery',VideoHighlightsRepository.loadRecentClubHighlightsFromFirebase(activeClubId)),
         ]);
       if(generation!==feedGeneration.current)return;
 
       const combinedRaw = [
+        ...(Array.isArray(discovered) ? discovered : []),
         ...(Array.isArray(loaded) ? loaded : []),
         ...(Array.isArray(recentClubClips)
           ? recentClubClips
