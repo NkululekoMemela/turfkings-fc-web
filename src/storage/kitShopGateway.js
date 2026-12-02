@@ -1,7 +1,10 @@
 import {Capacitor} from "@capacitor/core";
 import {openShopPaymentWindow} from "../core/shopPaymentWindow.mjs";
 import {auth,getActiveFirebaseFunctionsBaseUrl} from "../firebaseConfig.js";
+let shopClubScope=null;
+export function bindShopClub(clubId,userId){const scope={clubId,userId};shopClubScope=scope;return()=>{if(shopClubScope===scope)shopClubScope=null;};}
 async function performShopRequest(body){
+ if(!body.clubId&&shopClubScope?.userId===auth.currentUser?.uid)body={...body,clubId:shopClubScope.clubId};
  const user=auth.currentUser;if(!user?.uid||!user.emailVerified)throw new Error("Sign in with your verified Google account.");
  let response;
  try{response=await fetch(`${getActiveFirebaseFunctionsBaseUrl()}/kitShop`,{method:"POST",headers:{"Content-Type":"application/json",Authorization:`Bearer ${await user.getIdToken()}`},body:JSON.stringify(body),signal:AbortSignal.timeout(15000)});}

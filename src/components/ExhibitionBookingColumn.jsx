@@ -57,7 +57,7 @@ export function ExhibitionDetailsBubble({fixture, canManage, clubId, refresh}) {
       <p><strong>{fixture.instigated ? "FANM exhibition" : "Club challenge"}</strong> · {fixture.format} · {fixture.count}/{fixture.capacity} signed</p>
       <p>{fixture.proposedDate} · {fixture.proposedKickoff} SAST · {fixture.venue}</p>
       {fixture.cancellationPending && <p role="status">A captain has requested cancellation. The match is still scheduled until a decision is made.</p>}
-      <p>{fixture.cashPaid ? "Cash payment recorded" : fixture.priceCents ? `${rand(fixture.priceCents)} · Pay your captain directly` : "Free to play"}</p>
+      <p>{fixture.cashPaid ? "Cash payment recorded" : fixture.priceCents ? `${rand(fixture.priceCents)} total · ${rand(fixture.clubShareCents ?? fixture.priceCents)} club contribution + ${rand(fixture.platformFeeCents || 0)} platform fee · Pay your captain/admin` : "Free to play"}</p>
       {fixture.postponementPending && <p role="status">A new kickoff has been proposed. The date above still applies until both captains agree.</p>}
       {fixture.bookingOpen === false && <p>Signups closed. Existing bookings stay visible here.</p>}
       {canManage && fixture.bookingOpen !== false && !roster && <button type="button" className="primary-btn exhibition-select-players" disabled={busy} onClick={load}>
@@ -75,7 +75,7 @@ export function ExhibitionDetailsBubble({fixture, canManage, clubId, refresh}) {
             {player.name}{player.cashPaid ? " · Cash paid" : player.signed ? " · Signed" : ""}
           </label>)}
         </fieldset>
-        {fixture.priceCents > 0 && <label><input type="checkbox" checked={cashPaid} onChange={(event) => setCashPaid(event.target.checked)} /> Cash received from selected players</label>}
+        {fixture.priceCents > 0 && <label><input type="checkbox" checked={cashPaid} onChange={(event) => setCashPaid(event.target.checked)} /> Full amount received from selected players, including the platform fee</label>}
         <button type="submit" className="primary-btn" disabled={busy || !selected.length || selected.length > fixture.capacity}>Save selected players</button>
         <button type="button" className="secondary-btn" disabled={busy} onClick={() => {setRoster(null); setSelected([]); setCashPaid(false);}}>Close</button>
       </form>}
@@ -84,26 +84,28 @@ export function ExhibitionDetailsBubble({fixture, canManage, clubId, refresh}) {
   </details>;
 }
 
-export function ExhibitionBookingCell({fixture, player, ownRow, clubId, refresh}) {
+export function ExhibitionBookingCell({fixture, player, ownRow, clubId, refresh, onPayment}) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   if (!ownRow) return <div className="matrix-view-cell exhibition-cell">
     {fixture.signedMemberIds.includes(player.id) ? <span aria-label={fixture.cashPaidMemberIds?.includes(player.id) ? "Cash paid" : "Signed up"}>✓</span> : <span aria-hidden="true">·</span>}
   </div>;
   return <div className="matrix-view-cell exhibition-cell">
-    {fixture.signed ? <span aria-label={fixture.cashPaid ? "Cash paid" : "Signed up"} title={fixture.cashPaid ? "Cash paid" : "Signed up"}>✓</span> :
-      fixture.canBook ? <button type="button" disabled={busy} onClick={async () => {
-        if (busy) return;
-        setBusy(true);
-        setError("");
-        try {
-          await clubChallengeRequest("bookExhibition", {clubId, fixtureId: fixture.fixtureId, expectedPriceCents: fixture.priceCents});
-          await refresh();
-        } catch (failure) {
-          setError(failure.message);
-          void refresh().catch(() => {});
-        } finally { setBusy(false); }
-      }}>{busy ? "…" : "Join"}</button> : <span>{fixture.bookingOpen === false ? "Closed" : fixture.count >= fixture.capacity ? "Full" : "·"}</span>}
+    {fixture.signed ? <button type="button" disabled={busy||fixture.bookingOpen===false} aria-label={fixture.cashPaid?'Withdraw and receive an exhibition Match Ticket':'Remove this unpaid signup'} onClick={async()=>{
+      if(fixture.paymentSubmitted&&!fixture.cashPaid){onPayment?.(fixture);return;}
+      if(!window.confirm(fixture.cashPaid?'Pull out and release your place? Your confirmed amount will become an exhibition Match Ticket for this Club.':'Remove your unpaid exhibition signup?'))return;
+      setBusy(true);setError('');try{
+        const result=await clubChallengeRequest('exhibitionBooking',{clubId,fixtureId:fixture.fixtureId,operation:'leave'});
+        if(result.ticketCents>0)window.alert(`Your place was released. Exhibition Match Ticket: ${rand(result.ticketCents)}. Use it on a future exhibition payment page for this Club.`);
+        await refresh();
+      }catch(failure){setError(failure.message);}finally{setBusy(false);}
+    }}>{busy?'…':fixture.cashPaid?'✓ Paid · Pull out':fixture.paymentSubmitted?'Pending payment · Review':'✓ Joined · Remove'}</button>:
+      fixture.canBook?<button type="button" disabled={busy} onClick={async()=>{
+        if(busy)return;setBusy(true);setError('');try{
+          await clubChallengeRequest('bookExhibition',{clubId,fixtureId:fixture.fixtureId,expectedPriceCents:fixture.priceCents});await refresh();
+        }catch(failure){setError(failure.message);void refresh().catch(()=>{});}finally{setBusy(false);}
+      }}>{busy?'…':'Join'}</button>:<span>{fixture.bookingOpen===false?'Closed':fixture.count>=fixture.capacity?'Full':'·'}</span>}
+
     {error && <small role="alert">{error}</small>}
   </div>;
 }

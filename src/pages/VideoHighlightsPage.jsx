@@ -1,3 +1,4 @@
+import {loadProgressiveHighlights} from "../storage/progressiveHighlightFeed.js";
 import HighlightMatchCleanup from "../components/HighlightMatchCleanup.jsx";
 import HighlightGameNavigator from "../components/HighlightGameNavigator.jsx";
 import { partitionMatchHighlights, highlightMatchDay, highlightClipKey, UNASSIGNED_HIGHLIGHT_FIXTURE } from "../core/highlightFixtures.mjs";
@@ -2231,17 +2232,21 @@ export function VideoHighlightsPage({
       };
       const settled=(source,request)=>request.then(clips=>publish(source,clips)).catch(error=>{
         console.warn('[Highlights] Feed unavailable:',source,error);
-        return [];
+        return partial.get(source)||[];
+      });
+      const progressive=loadProgressiveHighlights('clubs',activeClubId,{
+        isCancelled:()=>generation!==feedGeneration.current,
+        onBatch:clips=>{publish('discovery',clips.filter(clip=>!clip.archivedClubFeed));publish('archive',clips.filter(clip=>clip.archivedClubFeed));},
       });
       const [loaded, archived, recentClubClips, legacyTurfKingsRaw, discovered] =
         await Promise.all([
           settled('current',VideoHighlightsRepository.loadRawHighlightsFromFirebase(resolvedMatchId,activeClubId)),
-          settled('archive',VideoHighlightsRepository.loadClubArchivedHighlightsFromFirebase(activeClubId)),
-          settled('recent',VideoHighlightsRepository.loadAllClubHighlightsForAudit(activeClubId)),
+          settled('archive',progressive.then(clips=>clips.filter(clip=>clip.archivedClubFeed))),
+          settled('recent',progressive.then(()=>VideoHighlightsRepository.loadAllClubHighlightsForAudit(activeClubId))),
           settled('legacy',activeClubId === 'turf-kings'
             ? VideoHighlightsRepository.loadRawHighlightsFromFirebase(legacyTurfKingsMatchId,activeClubId)
             : Promise.resolve([])),
-          settled('discovery',VideoHighlightsRepository.loadRecentClubHighlightsFromFirebase(activeClubId)),
+          settled('discovery',progressive.then(clips=>clips.filter(clip=>!clip.archivedClubFeed))),
         ]);
       if(generation!==feedGeneration.current)return;
 
@@ -2295,19 +2300,7 @@ export function VideoHighlightsPage({
         ),
       ];
 
-      const directArchiveResults =
-        typeof VideoHighlightsRepository
-          .loadArchivedHighlightsFromFirebase === "function"
-          ? await Promise.allSettled(
-              clubMatchIds.map((clubMatchId) =>
-                VideoHighlightsRepository
-                  .loadArchivedHighlightsFromFirebase(
-                    clubMatchId,
-                    activeClubId
-                  )
-              )
-            )
-          : [];
+      const directArchiveResults = [];
 
       const directlyLoadedArchives =
         directArchiveResults.flatMap((result) =>

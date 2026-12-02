@@ -353,12 +353,12 @@ service cloud.firestore {
     match /clubStateOperators/{document=**} { allow read, write: if false; }
 
     match /clubs/{clubId}/{collectionName}/{document=**} {
-      allow read: if !(collectionName in ["members", "players", "playerPhotos", "humanMembers", "pendingSignups", "matchSignups", "numberReservations", "numberOffers", "numberQuotes", "playerDebuts"]);
+      allow read: if !(collectionName in ["members", "players", "playerPhotos", "humanMembers", "pendingSignups", "matchSignups", "numberReservations", "numberOffers", "numberQuotes", "playerDebuts", "exhibitionTickets", "exhibitionWithdrawals"]);
       allow write: if isSignedIn() && !isCameraSession()
         && request.auth.token.get("email_verified", false) == true
         && (clubStateOperator(clubId) || clubDataParticipant(clubId))
         && !(collectionName in ["state", "members", "players", "playerPhotos", "humanMembers", "pendingSignups", "matchSignups",
-          "publicMembers", "publicPlayers", "publicPlayerPhotos", "publicPendingSignups", "publicMatchSignups", "numberReservations", "numberOffers", "numberQuotes", "playerDebuts"]);
+          "publicMembers", "publicPlayers", "publicPlayerPhotos", "publicPendingSignups", "publicMatchSignups", "numberReservations", "numberOffers", "numberQuotes", "playerDebuts", "exhibitionTickets", "exhibitionWithdrawals"]);
     }
 
     // ---------------------------------------------------------

@@ -8,47 +8,7 @@ export default function SignupHeroHeader({
   subtext = "Select the remaining current games, next month games, and any special Challenge fixture.",
 }) {
   return (
-      <section className="card signup-hero-card">
-        <div className="signup-hero-compact">
-          <div className="signup-hero-left">
-            <div className="signup-player-avatar signup-player-avatar-hero">
-              {photoData ? (
-                <img
-                  src={photoData}
-                  alt={beneficiary.fullName}
-                  className="signup-player-avatar-img"
-                  loading="eager"
-                />
-              ) : (
-                <span className="signup-player-avatar-fallback">
-                  {String(beneficiary.shortName || "P")
-                    .charAt(0)
-                    .toUpperCase()}
-                </span>
-              )}
-            </div>
-
-            <div className="signup-hero-copy">
-              <div className="signup-hero-title-row">
-                <h2>{title}</h2>
-              </div>
-
-              <p className="muted signup-hero-subtext">
-                {subtext}
-              </p>
-
-              {attendanceBadgeText && <div className="signup-top-meta">
-                <div className="signup-attendance-badge">
-                  <span className="signup-attendance-badge-label">
-                    Attendance Badge 🛡️
-                  </span>
-                  <strong>{attendanceBadgeText}</strong>
-                  {attendanceSubtext ? <small>{attendanceSubtext}</small> : null}
-                </div>
-              </div>}
-            </div>
-          </div>
-
+      <nav aria-label="Signup actions" className="signup-actions-toolbar" style={{display:"flex",flexWrap:"wrap",gap:10,alignItems:"center",margin:"12px 0"}}>
           <div
             className="signup-hero-actions"
             style={{
@@ -143,7 +103,6 @@ export default function SignupHeroHeader({
               </svg>
             </button>
           </div>
-        </div>
-      </section>
+      </nav>
   );
 }

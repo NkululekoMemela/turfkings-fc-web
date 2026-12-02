@@ -1,3 +1,4 @@
+const exhibitionPolicy=require("./exhibitionBookingPolicy.cjs");
 "use strict";
 const {challengeClubPoint, challengeDistanceKm, FANM_CHALLENGE_ORGANISERS} = require("./clubChallengeLocation.mjs");
 
@@ -64,7 +65,7 @@ async function isClubChallengeCaptain(db, id, user) {
   }
 }
 
-const EXHIBITION_CAPACITY = 15;
+const EXHIBITION_CAPACITY = 15; // Legacy default for exported pricing callers only.
 const SQUAD_READY_COUNT = 12;
 const MAX_CLUB_TOTAL_CENTS = 100000000;
 const isClubAdmin = (club, user) =>
@@ -92,8 +93,8 @@ async function verifiedMember(tx, db, id, user) {
   return name ? {memberId: doc.id, name: name.slice(0, 60)} : null;
 }
 
-function exhibitionShareCents(total, seat) {
-  return Math.floor(total / EXHIBITION_CAPACITY) + (seat < total % EXHIBITION_CAPACITY ? 1 : 0);
+function exhibitionShareCents(total, seat, format="11v11") {
+  return exhibitionPolicy.share(total,seat,format);
 }
 
 const KIT_LABELS = Object.freeze({
@@ -546,10 +547,11 @@ async function exhibitionOverview({db, user, data, now = Date.now()}) {
         venue: match.venue, home: match.home, away: match.away, homeColour: match.homeColour || null,
         awayColour: match.awayColour || null, instigated: Boolean(match.instigated), cashPaid: Boolean(own?.cashPaidAtMs),
         kickoffMs: match.kickoffMs, proposedDate: match.proposedDate, proposedKickoff: match.proposedKickoff,
-        capacity: EXHIBITION_CAPACITY, count, readyCount: SQUAD_READY_COUNT,
+        capacity: exhibitionPolicy.capacity(match.format), count, readyCount: match.format==="11v11"?SQUAD_READY_COUNT:exhibitionPolicy.capacity(match.format),
         signed: Boolean(own), status: match.status, bookingOpen,
-        canBook: bookingOpen && Boolean(member) && count < EXHIBITION_CAPACITY && !own,
-        priceCents: own?.priceCents ?? exhibitionShareCents(match.clubTotalCents, count),
+        canBook: bookingOpen && Boolean(member) && count < exhibitionPolicy.capacity(match.format) && !own,
+        ...exhibitionPolicy.quote(match,own?(own.seat??Math.max(0,Object.values(bookings).indexOf(own))):exhibitionPolicy.nextSeat(bookings,match.format),own),
+        paymentSubmitted:Boolean(own?.paymentSubmittedAtMs),
         squadPublished: Boolean(match.teams?.[side]),
         cancellationPending: match.cancellation?.outcome === "pending",
         postponementPending: match.postponement?.status === "pending",
@@ -696,6 +698,72 @@ async function listExhibitionClips({db, user, data}) {
   return {clips: [...new Map(buckets.flat().map((clip) => [data.chat === true ? `${clip.sourceClubId}:${clip.bucket}:${clip.clipId}` : clip.clipId, clip])).values()]};
 }
 
+async function exhibitionBookingAction({db,user,data,now=Date.now()}){
+ requireVerifiedUser(user);
+ const id=clubId(data?.clubId),fixtureId=text(data?.fixtureId),operation=data.operation||'view';
+ if(!/^[a-f0-9]{64}$/.test(fixtureId))throw invalid('Choose an exhibition match.');
+ return db.runTransaction(async tx=>{
+  const club=await getClub(tx,db,id),member=await verifiedMember(tx,db,id,user);
+  if(!member)throw forbidden('Your active Club membership is required.');
+  const ref=db.doc(`${COLLECTION}/${fixtureId}`),match=(await tx.get(ref)).data();
+  if(!match?.participatingClubIds?.includes(id))throw forbidden('This match belongs to another Club.');
+  const side=match.home.id===id?'home':'away',bookings={...(match.bookings?.[side]||{})};
+  const key=Object.keys(bookings).find(key=>bookings[key].memberId===member.memberId),own=key?bookings[key]:null;
+  const tickets=await tx.get(db.collection(`clubs/${id}/exhibitionTickets`).where('ownerUid','==',user.uid));
+  const wallet=tickets.docs.map(doc=>({id:doc.id,...doc.data()})).filter(ticket=>ticket.memberId===member.memberId&&ticket.balanceCents>0);
+  const slot=own?.seat??Math.max(0,Object.keys(bookings).indexOf(key));
+  const quote=own?exhibitionPolicy.quote(match,slot,own):null;
+  const details={fixtureId,format:match.format,opponentName:(side==='home'?match.away:match.home).name,
+   proposedDate:match.proposedDate,proposedKickoff:match.proposedKickoff,venue:match.venue,
+   booking:own?{...quote,paid:Boolean(own.cashPaidAtMs),creditAppliedCents:own.creditAppliedCents||0,
+    amountDueCents:own.cashPaidAtMs?0:Math.max(0,quote.priceCents-(own.creditAppliedCents||0)),
+    paymentSubmitted:Boolean(own.paymentSubmittedAtMs)}:null,
+   tickets:wallet.map(ticket=>({id:ticket.id,balanceCents:ticket.balanceCents})),
+   recipientName:club.banking?.accountName||club.banking?.accountHolder||club.name||'Your captain',
+   bank:{bankName:club.banking?.bankName||'',accountName:club.banking?.accountName||club.banking?.accountHolder||'',
+    accountNumber:club.banking?.accountNumber||'',branchCode:club.banking?.branchCode||'',
+    instructions:club.paymentSettings?.paymentInstructions||club.banking?.paymentInstructions||''}};
+  if(operation==='view')return details;
+  if(match.status!=='accepted'||match.kickoffMs<=now)throw invalid('This exhibition has already started or is no longer open.');
+  if(!own){if(operation==='leave')return {left:true};throw invalid('Join this exhibition before arranging payment.');}
+  if(operation==='submitPayment'){
+   if(own.cashPaidAtMs)return {paid:true};
+   const reference=text(data.reference).slice(0,120);
+   if(!reference)throw invalid('Enter your payment reference.');
+   if(data.expectedPriceCents!==quote.priceCents)throw invalid('The price changed. Review your payment before continuing.');
+   tx.update(ref,{[`bookings.${side}.${key}`]:{...own,...quote,paymentSubmittedAtMs:now,paymentReference:reference},updatedAtMs:now});
+   return {submitted:true};
+  }
+  if(operation==='useTicket'){
+   if(own.cashPaidAtMs)return {paid:true};
+   const ticket=wallet.find(ticket=>ticket.id===data.ticketId);
+   if(!ticket)throw invalid('This ticket is unavailable. Refresh your wallet.');
+   const due=Math.max(0,quote.priceCents-(own.creditAppliedCents||0)),used=Math.min(due,ticket.balanceCents);
+   if(!used)throw invalid('This booking has no outstanding balance.');
+   tx.update(db.doc(`clubs/${id}/exhibitionTickets/${ticket.id}`),{balanceCents:ticket.balanceCents-used,updatedAtMs:now});
+   const covered=used===due;
+   tx.update(ref,{[`bookings.${side}.${key}`]:{...own,...quote,creditAppliedCents:(own.creditAppliedCents||0)+used,
+    ...(covered?{cashPaidAtMs:now,paymentMethod:'exhibition_ticket'}:{})},updatedAtMs:now});
+   return {usedCents:used,paid:covered};
+  }
+  if(operation!=='leave')throw invalid('Unknown exhibition booking action.');
+  if(own.paymentSubmittedAtMs&&!own.cashPaidAtMs)throw invalid('Your payment reference is awaiting captain confirmation. Ask your captain to confirm receipt before withdrawing for a ticket.');
+  const value=own.cashPaidAtMs?own.priceCents:Number(own.creditAppliedCents||0);
+  const entitlement=own.bookingId||`${key}:${own.cashPaidAtMs||0}`;
+  const ticketId=createHash('sha256').update(`${fixtureId}|${side}|${entitlement}`).digest('hex');
+  const ticketRef=db.doc(`clubs/${id}/exhibitionTickets/${ticketId}`);
+  const existing=value>0?(await tx.get(ticketRef)).data():null;
+  delete bookings[key];
+  if(value>0&&!existing)tx.set(ticketRef,{ownerUid:user.uid,memberId:member.memberId,playerName:member.name,
+   clubId:id,sourceFixtureId:fixtureId,sourceBookingId:entitlement,balanceCents:value,originalValueCents:value,
+   scope:'exhibition',createdAtMs:now,updatedAtMs:now});
+  tx.set(db.doc(`clubs/${id}/exhibitionWithdrawals/${ticketId}`),{fixtureId,memberId:member.memberId,ownerUid:user.uid,
+   booking:own,ticketId:value>0?ticketId:null,atMs:now});
+  tx.update(ref,{[`bookings.${side}`]:bookings,[`teams.${side}`]:null,[`lineups.${side}`]:null,updatedAtMs:now});
+  return {left:true,ticketCents:value};
+ });
+}
+
 async function bookExhibition({db, user, data, now = Date.now()}) {
   requireVerifiedUser(user);
   const id = clubId(data?.clubId);
@@ -716,11 +784,13 @@ async function bookExhibition({db, user, data, now = Date.now()}) {
       throw new ChallengeError("failed-precondition", "Signups are not open for this match.");
     }
     const count = Object.keys(bookings).length;
-    if (count >= EXHIBITION_CAPACITY) throw new ChallengeError("failed-precondition", "All 15 places are taken.");
-    const priceCents = exhibitionShareCents(match.clubTotalCents, count);
+    if (count >= exhibitionPolicy.capacity(match.format)) throw new ChallengeError("failed-precondition", "All places are taken for this match format.");
+    const seat=exhibitionPolicy.nextSeat(bookings,match.format);
+    const bookingQuote=exhibitionPolicy.quote(match,seat);
+    const priceCents = bookingQuote.priceCents;
     // A displayed quote may shift by one cent when another player takes a spot.
     if (priceCents !== data.expectedPriceCents) throw new ChallengeError("failed-precondition", "The price has changed. Check the updated amount and try again.");
-    tx.update(ref, {[`bookings.${side}`]: {...bookings, [user.uid]: {...member, priceCents}}, updatedAtMs: now});
+    tx.update(ref, {[`bookings.${side}`]: {...bookings, [user.uid]: {...member,...bookingQuote,bookingId:require("node:crypto").randomUUID(),seat}}, updatedAtMs: now});
     return {fixtureId, priceCents};
   });
 }
@@ -753,19 +823,19 @@ async function manageExhibitionBookings({db, user, data, now = Date.now()}) {
       })).sort((a,b) => a.name.localeCompare(b.name))};
     }
     const ids = data.memberIds;
-    if (!Array.isArray(ids) || !ids.length || ids.length > EXHIBITION_CAPACITY || new Set(ids).size !== ids.length ||
-      ids.some((memberId) => typeof memberId !== "string" || !ID_PATTERN.test(memberId))) throw invalid("Choose up to 15 Club players.");
+    if (!Array.isArray(ids) || !ids.length || ids.length > exhibitionPolicy.capacity(match.format) || new Set(ids).size !== ids.length ||
+      ids.some((memberId) => typeof memberId !== "string" || !ID_PATTERN.test(memberId))) throw invalid(`Choose up to ${exhibitionPolicy.capacity(match.format)} Club players.`);
     const members = await Promise.all(ids.map(async (memberId) => player(await tx.get(db.doc(`clubs/${id}/members/${memberId}`)))));
     if (members.some((member) => !member)) throw invalid("Only active players from this Club can be added.");
     const byMember = new Map(Object.entries(bookings).map(([key, entry]) => [entry.memberId, key]));
     let count = byMember.size;
-    if (count + ids.filter((memberId) => !byMember.has(memberId)).length > EXHIBITION_CAPACITY) throw invalid("The selection exceeds the remaining places.");
+    if (count + ids.filter((memberId) => !byMember.has(memberId)).length > exhibitionPolicy.capacity(match.format)) throw invalid("The selection exceeds the remaining places.");
     for (const member of members) {
       const key = byMember.get(member.memberId) || `member:${member.memberId}`;
       const saved = bookings[key];
-      if (!saved) bookings[key] = {...member, priceCents: exhibitionShareCents(match.clubTotalCents, count++)};
+      if (!saved) {const seat=exhibitionPolicy.nextSeat(bookings,match.format);bookings[key] = {...member,...exhibitionPolicy.quote(match,seat),seat,bookingId:require("node:crypto").randomUUID()};count++;}
       if (data.cashPaid === true && !bookings[key].cashPaidAtMs) {
-        bookings[key] = {...bookings[key], cashPaidAtMs: now, cashRecordedBy: user.uid};
+        bookings[key] = {...bookings[key],...exhibitionPolicy.quote(match,bookings[key].seat??Math.max(0,Object.keys(bookings).indexOf(key)),bookings[key]), cashPaidAtMs: now, cashRecordedBy: user.uid};
       }
     }
     tx.update(ref, {[`bookings.${side}`]: bookings, updatedAtMs: now});
@@ -792,7 +862,7 @@ async function updateChallengeTeam({db, user, data, now = Date.now()}) {
     if (Number.isSafeInteger(match.clubTotalCents)) {
       memberIds = data?.memberIds;
       const signed = new Map(Object.values(match.bookings?.[side] || {}).map((entry) => [entry.memberId, entry.name]));
-      if (!Array.isArray(memberIds) || memberIds.length > EXHIBITION_CAPACITY ||
+      if (!Array.isArray(memberIds) || memberIds.length > exhibitionPolicy.capacity(match.format) ||
           new Set(memberIds).size !== memberIds.length || memberIds.some((id) => !signed.has(id))) {
         throw invalid("Only signed-up players from your Club can be selected.");
       }
@@ -1159,4 +1229,4 @@ const instigateClubChallenge = (args) => sendClubChallenge(args, true);
 
 module.exports = {
   listAssignedFanmFixtures,COLLECTION, ChallengeError, sendClubChallenge, instigateClubChallenge, respondToClubChallenge,
-  listClubChallenges, updateChallengeTeam, challengeChat, operateChallenge, exhibitionOverview, bookExhibition, exhibitionShareCents, reviseClubChallenge, manageExhibitionBookings, getExhibitionMatchday, saveExhibitionLineup, listExhibitionClips, changeExhibitionKit, expireExhibitionCancellations, watchExhibition, isClubChallengeCaptain, listChallengeClubs};
+  exhibitionBookingAction, listClubChallenges, updateChallengeTeam, challengeChat, operateChallenge, exhibitionOverview, bookExhibition, exhibitionShareCents, reviseClubChallenge, manageExhibitionBookings, getExhibitionMatchday, saveExhibitionLineup, listExhibitionClips, changeExhibitionKit, expireExhibitionCancellations, watchExhibition, isClubChallengeCaptain, listChallengeClubs};

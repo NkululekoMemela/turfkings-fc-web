@@ -1,18 +1,22 @@
+import {auth} from "../firebaseConfig.js";
+import {bindShopClub} from "../storage/kitShopGateway.js";
 import ClubPageRibbon from '../components/ClubPageRibbon.jsx';
 import ClubBibOrders from "../components/ClubBibOrders.jsx";
-import React,{useEffect,useState} from "react";
+import React,{useEffect,useLayoutEffect,useState} from "react";
 import ShopShowcase from "../components/ShopShowcase.jsx";
 import ShopOrderWorkspace from "./ShopOrderWorkspace.jsx";
 import "./KitShopPage.css";
 import "../components/ShopShowcase.css";
 
-export default function KitShopPage({onBack,preferredColor="",isPracticeMode=false,club=null,canCreatePoll=false,onCreatePoll,clubId=""}) {
+export default function KitShopPage({onBack,preferredColor="",isPracticeMode=false,club=null,canCreatePoll=false,onCreatePoll,clubId="",canManageShop=false}) {
+  useLayoutEffect(()=>canManageShop?bindShopClub(clubId,auth.currentUser?.uid):undefined,[clubId,canManageShop]);
   const [ordersOpen,setOrdersOpen]=useState(()=>typeof window!=="undefined"&&new URLSearchParams(window.location.search).has("shopOrder"));
   const [initialOrder,setInitialOrder]=useState(null);
   const [workspaceTab,setWorkspaceTab]=useState("orders");
   const [orderColour,setOrderColour]=useState(preferredColor);
   const [scrolled,setScrolled]=useState(false);
   useEffect(()=>{const scroll=()=>setScrolled(window.scrollY>6);scroll();window.addEventListener("scroll",scroll,{passive:true});return()=>window.removeEventListener("scroll",scroll);},[]);
+  if(!canManageShop)return <main className="page"><section className="card"><h2>Club bulk orders</h2><p>Only Club captains and admins can open the shop. Ask your captain about an assigned Club bib.</p><button type="button" className="secondary-btn" onClick={onBack}>Back to Club</button></section></main>;
   return <main className="page kit-shop-page shop-preview-page">
     <ClubPageRibbon title={<>FANM Shop</>} onHome={onBack} meta={<><div className="shop-header-context">Kit &amp; merchandise</div></>}/>
     <div className="shop-opening-corner" role="status"><strong>Club bulk orders</strong></div>

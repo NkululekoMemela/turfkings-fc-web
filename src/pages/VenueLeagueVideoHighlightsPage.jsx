@@ -1,3 +1,4 @@
+import {loadProgressiveHighlights} from "../storage/progressiveHighlightFeed.js";
 import HighlightMatchCleanup from "../components/HighlightMatchCleanup.jsx";
 import HighlightGameNavigator from "../components/HighlightGameNavigator.jsx";
 import { partitionMatchHighlights, highlightMatchDay, highlightClipKey, UNASSIGNED_HIGHLIGHT_FIXTURE } from "../core/highlightFixtures.mjs";
@@ -2217,7 +2218,10 @@ export function VideoHighlightsPage({
       publish();setLoadingHighlights(false);
     }).catch(()=>{});
     try{
-      const clips=await VideoHighlightsRepository.loadRecentClubHighlightsFromFirebase(activeClubId);
+      const clips=await loadProgressiveHighlights('leagueVenues',activeClubId,{
+        isCancelled:()=>generation!==feedGeneration.current,
+        onBatch:list=>{if(generation!==feedGeneration.current)return;recentClips=list;publish();setArchivedHighlights(dedupe(list.filter(c=>c.archivedClubFeed)));setLoadingHighlights(false);},
+      });
       if(generation!==feedGeneration.current)return;
       const list=Array.isArray(clips)?clips:[];
       recentClips=list;publish();setLoadingHighlights(false);
