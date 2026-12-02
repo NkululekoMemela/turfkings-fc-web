@@ -24,6 +24,7 @@ const items = [
 
 export default function BottomNav({
   currentPage,
+  canAccessShop=false,
   exhibitionSignupHint = "",
   exhibitionSquadsHint = "",
   ticketClubId="", ticketMemberId="", ticketEnabled=false,
@@ -97,6 +98,7 @@ export default function BottomNav({
   }, [currentPage,persistent]);
 
   const visible = items.filter((item) => {
+    if(item.key==="shop"&&!canAccessShop)return false;
     if(item.key === "player-profile" && !canAccessProfile)return false;
     if (
       item.key === "match-signup" &&

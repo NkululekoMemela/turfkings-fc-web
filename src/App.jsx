@@ -1,3 +1,4 @@
+import ExhibitionPaymentPage from "./components/ExhibitionPaymentPage.jsx";
 import {warmCachedCarouselLogos} from "./core/carouselLogoWarmup.mjs";
 import CompanyWeeklySignup from "./components/CompanyWeeklySignup.jsx";
 import ExhibitionPlayerNotice, {markExhibitionPushOpened} from "./components/ExhibitionPlayerNotice.jsx";
@@ -10334,7 +10335,10 @@ function MainApp() {
         />
       )}
 
-      {page === PAGE_PAYMENT && (!isCompanyClub || isPracticeMode) && (
+      {page===PAGE_PAYMENT&&paymentContext?.purpose==="exhibition"&&!isPracticeMode&&<ExhibitionPaymentPage
+        key={`${activeClubId}:${authUser?.uid}:${paymentContext.fixtureId}`} clubId={activeClubId} fixtureId={paymentContext.fixtureId}
+        onBack={handleBackFromPayment} onDone={()=>{exhibition.refresh().catch(()=>{});setPage(PAGE_MATCH_SIGNUP);}}/>}
+      {page === PAGE_PAYMENT && paymentContext?.purpose!=="exhibition" && (!isCompanyClub || isPracticeMode) && (
         <PaymentPage
           identity={pageIdentity}
           activeRole={activeRole}
@@ -10544,7 +10548,7 @@ function MainApp() {
       )}
 
       {isCompanyClub&&page === PAGE_SHOP&&<main className="page"><section className="card"><h2>Company-funded football</h2><p>Your company covers approved games and merchandise. Players and captains do not pay personally.</p><p>Company merchandise ordering is not available yet. You can accept your Field season invitation and confirm availability now.</p><button className="secondary-btn" onClick={handleBackToLanding}>Back to Club</button></section></main>}
-      {page === PAGE_SHOP && !isCompanyClub && <KitShopPage clubId={activeClubId} key={`shop:${activeClubId}:${authUser?.uid || "guest"}`} preferredColor={shopPreference} canCreatePoll={Boolean(authUser && !authUser.isAnonymous && pageIdentity && ["admin","captain"].includes(String(pageIdentity.role||"").toLowerCase()))} onCreatePoll={(merchandiseId)=>{setShopPollDraft({clubId:activeClubId,merchandiseId,requestId:Date.now()});setPage(PAGE_NEWS);window.scrollTo(0,0);}} club={{...activeClubIdentity?.raw,name:activeClubName,logoUrl:activeClubIdentity?.logoUrl}} isPracticeMode={isPracticeMode} onBack={handleBackToLanding}/>}
+      {page === PAGE_SHOP && !isCompanyClub && <KitShopPage canManageShop={Boolean(authUser?.emailVerified&&["admin","captain"].includes(String(pageIdentity?.role||activeRole||"").toLowerCase()))} clubId={activeClubId} key={`shop:${activeClubId}:${authUser?.uid || "guest"}`} preferredColor={shopPreference} canCreatePoll={Boolean(authUser && !authUser.isAnonymous && pageIdentity && ["admin","captain"].includes(String(pageIdentity.role||"").toLowerCase()))} onCreatePoll={(merchandiseId)=>{setShopPollDraft({clubId:activeClubId,merchandiseId,requestId:Date.now()});setPage(PAGE_NEWS);window.scrollTo(0,0);}} club={{...activeClubIdentity?.raw,name:activeClubName,logoUrl:activeClubIdentity?.logoUrl}} isPracticeMode={isPracticeMode} onBack={handleBackToLanding}/>}
       {page === PAGE_PLAYER_PROFILE && !canAccessPlayerFeatures && <main className="page"><section className="card"><h1>Player Profile</h1><p>Enter your club as a verified player to open your profile. Spectator mode does not use player details.</p><button type="button" className="primary-btn" onClick={()=>setPage(PAGE_ENTRY)}>Go to club sign-in</button><button type="button" className="secondary-btn" onClick={handleBackToLanding}>Back to Home</button></section></main>}
       {page === PAGE_PLAYER_PROFILE && canAccessPlayerFeatures && (
         <PlayerProfilePage
@@ -10558,7 +10562,7 @@ function MainApp() {
           user={authUser}
           isPracticeMode={isPracticeMode}
           onBack={handleBackToLanding}
-          onOpenShop={color=>{setShopPreference(color||"");setPage(PAGE_SHOP);}}
+          onOpenShop={authUser?.emailVerified&&["admin","captain"].includes(String(pageIdentity?.role||activeRole||"").toLowerCase())?color=>{setShopPreference(color||"");setPage(PAGE_SHOP);}:undefined}
           onProfileUpdated={patch => {
             if(patch.photoUrl)setNavPlayerPortrait({key:navPortraitKey,photo:patch.photoUrl});
             setIdentity(previous =>
@@ -11973,6 +11977,7 @@ function MainApp() {
           canAccessLive={Boolean(canStartMatch || hasLiveMatch || running)}
           canManageSquads={canManageSquads}
           canAccessProfile={canAccessPlayerFeatures}
+          canAccessShop={Boolean(authUser?.emailVerified&&["admin","captain"].includes(String(pageIdentity?.role||activeRole||"").toLowerCase()))}
           canAccessPayments={canAccessMatchSignup}
           companyBookings={isCompanyClub}
           canAccessPeerReview={activeRole !== "spectator"}

@@ -16,43 +16,14 @@ async function context(db,user,clubId,tx){
 const publicRequest=(d,id)=>({id,memberId:d.memberId,side:d.side,productId:d.productId,number:d.number,status:d.status,paymentStatus:d.paymentStatus,amountMinor:d.amountMinor,orderId:d.orderId||"",revision:d.revision||1,updatedAtMs:d.updatedAtMs});
 async function handle({db,user,body}){
  if(body.isPracticeMode||body.environment==="practice")throw Error("Switch to Official for bib orders.");
+ if(body.action!=="bibView")throw Error("Individual bib requests and contributions are closed. Your captain orders Club-owned bibs.");
  const clubId=body.clubId;
- if(body.action==="bibView"){
-  const ctx=await context(db,user,clubId),[requests,products]=await Promise.all([db.collection(`${root(clubId)}/requests`).get(),db.collection("kitShopProducts").get()]);
-  return {payerModel:ctx.club.clubType==="company"?"company":"individual",captain:ctx.captain,memberId:ctx.member.id,clubName:ctx.club.name||ctx.club.clubName||"Your Club",onlinePayments:clubId==="turf-kings",members:(ctx.captain?ctx.members:[ctx.member]).map(m=>({id:m.id,name:m.shortName||m.fullName||"Player",number:m.jerseyNumber??null})),requests:requests.docs.filter(d=>ctx.captain||d.data().memberId===ctx.member.id).map(d=>publicRequest(d.data(),d.id)),products:products.docs.filter(d=>d.data().active).map(d=>({id:d.id,title:d.data().title,size:d.data().size,color:d.data().color,priceMinor:d.data().priceMinor,stock:d.data().stock,madeToOrder:d.data().madeToOrder===true}))};
- }
- return db.runTransaction(async tx=>{
-  const ctx=await context(db,user,clubId,tx);
-  if(body.action==="confirmBibContribution"){
-   if(ctx.club.clubType==="company")throw Error("Company merchandise is billed to the company, not to players.");
-   if(!ctx.captain||!valid(body.requestId)||!clean(body.reference))throw Error("Captain access and a verified payment reference are required.");
-   const ref=db.doc(`${root(clubId)}/requests/${body.requestId}`),saved=(await tx.get(ref)).data();
-   if(!saved||saved.revision!==body.expectedRevision||saved.status!=="requested"||saved.paymentStatus==="pending")throw Error("Refresh this request before confirming payment.");
-   tx.set(ref,{...saved,paymentStatus:"paid",paymentReference:clean(body.reference),paymentConfirmedBy:user.uid,revision:saved.revision+1,updatedAtMs:Date.now()});return {saved:true};
-  }
-  if(body.action==="cancelBib"){
-   if(!["home","away"].includes(body.side))throw Error("Choose a bib request.");
-   const ref=db.doc(root(clubId)+"/requests/"+requestId(ctx.member.id,body.side));
-   const row=(await tx.get(ref)).data();
-   if(!row||row.revision!==body.expectedRevision||row.status!=="requested"||row.paymentStatus!=="unpaid"||row.orderId)throw Error("This request can no longer be cancelled. Refresh to check its status.");
-   tx.set(ref,{...row,status:"cancelled",revision:row.revision+1,updatedAtMs:Date.now()});return {saved:true};
-  }
-  if(body.action!=="requestBib")throw Error("Unknown bib operation.");
-  if(!["home","away"].includes(body.side)||!valid(body.productId))throw Error("Choose a home or away bib and size.");
-  const ref=db.doc(`${root(clubId)}/requests/${requestId(ctx.member.id,body.side)}`);
-  const [old,product,counter,all]=await Promise.all([tx.get(ref),tx.get(db.doc(`kitShopProducts/${body.productId}`)),tx.get(db.doc(root(clubId))),tx.get(db.collection(`${root(clubId)}/requests`))]);
-  const previous=old.data(),p=product.data();
-  if(!p?.active)throw Error("This bib is unavailable.");
-  if(previous&&(!["requested","cancelled"].includes(previous.status)||["paid","pending"].includes(previous.paymentStatus)))throw Error("Ask your captain to review your existing bib order.");
-  if((previous?.revision||0)!==(body.expectedRevision||0))throw Error("This request changed. Refresh before saving.");
-  const row={memberId:ctx.member.id,ownerUid:user.uid,side:body.side,productId:body.productId,number:number(body.number),amountMinor:p.priceMinor,status:"requested",paymentStatus:"unpaid",revision:(previous?.revision||0)+1,updatedAtMs:Date.now()};
-  const total=all.docs.filter(d=>d.id!==ref.id&&d.data().side===body.side&&d.data().status==="requested").length+1;
-  const cycle=counter.data()?.[`${body.side}Cycle`]||0;
-  const alerts=[];for(const threshold of [6,12])if(total>=threshold){const ref=db.doc(`${root(clubId)}/alerts/${body.side}_${cycle}_${threshold}`);if(!(await tx.get(ref)).exists)alerts.push({ref,threshold});}
-  for(const alert of alerts)tx.set(alert.ref,{clubId,side:body.side,threshold:alert.threshold,createdAtMs:Date.now()});
-  tx.set(ref,row);return {saved:true};
- });
+
+  const ctx=await context(db,user,clubId);if(!ctx.captain)throw Error("Only Club admins and captains can access bulk bib orders.");const [requests,products]=await Promise.all([db.collection(`${root(clubId)}/requests`).get(),db.collection("kitShopProducts").get()]);
+  return {payerModel:ctx.club.clubType==="company"?"company":"club",captain:ctx.captain,memberId:ctx.member.id,clubName:ctx.club.name||ctx.club.clubName||"Your Club",onlinePayments:clubId==="turf-kings",members:(ctx.captain?ctx.members:[ctx.member]).map(m=>({id:m.id,name:m.shortName||m.fullName||"Player",number:m.jerseyNumber??null})),requests:requests.docs.filter(d=>ctx.captain||d.data().memberId===ctx.member.id).map(d=>publicRequest(d.data(),d.id)),products:products.docs.filter(d=>d.data().active).map(d=>({id:d.id,title:d.data().title,size:d.data().size,color:d.data().color,priceMinor:d.data().priceMinor,stock:d.data().stock,madeToOrder:d.data().madeToOrder===true}))};
+
 }
+
 async function prepare({db,tx,user,body,orderId}){
  const ctx=await context(db,user,body.clubId,tx);if(ctx.club.clubType==="company")throw Error("Company merchandise ordering opens with company invoicing. No personal payment is required.");if(!ctx.captain)throw Error("Your captain places the bulk order.");
  if(!Array.isArray(body.allocations)||![6,12,18,24].includes(body.allocations.length))throw Error("Select a pack of 6 or 12 players per home or away colour.");
@@ -82,7 +53,7 @@ async function prepare({db,tx,user,body,orderId}){
  return {clubId:body.clubId,counts,allocations,cycles:Object.fromEntries(Object.keys(counts).map(side=>[`${side}Cycle`,(counter[`${side}Cycle`]||0)+1]))};
 }
 function write({db,tx,plan,order}){
- for(const a of plan.allocations){const ref=db.doc(`${root(plan.clubId)}/requests/${requestId(a.memberId,a.side)}`),old=a.previous||{};tx.set(ref,{...old,memberId:a.memberId,ownerUid:a.ownerUid,side:a.side,productId:a.productId,number:a.number,amountMinor:old.amountMinor||order.items.find(p=>p.productId===a.productId).unitPriceMinor,status:"ordered",orderId:order.id,paymentStatus:old.paymentStatus==="paid"?"paid":"captain_covered",revision:(old.revision||0)+1,updatedAtMs:Date.now()});}
+ for(const a of plan.allocations){const ref=db.doc(`${root(plan.clubId)}/requests/${requestId(a.memberId,a.side)}`),old=a.previous||{};tx.set(ref,{...old,memberId:a.memberId,ownerUid:a.ownerUid,side:a.side,productId:a.productId,number:a.number,amountMinor:old.amountMinor||order.items.find(p=>p.productId===a.productId).unitPriceMinor,ownership:"club",assignmentType:"club_bib",status:"ordered",orderId:order.id,paymentStatus:old.paymentStatus==="paid"?"paid":"captain_covered",revision:(old.revision||0)+1,updatedAtMs:Date.now()});}
  tx.set(db.doc(root(plan.clubId)),plan.cycles,{merge:true});
 }
 module.exports={handle,context,prepare,write,root,number,publicRequest};

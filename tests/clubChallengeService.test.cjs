@@ -3,7 +3,7 @@
 const {test} = require("node:test");
 const assert = require("node:assert/strict");
 const {COLLECTION, sendClubChallenge, instigateClubChallenge, respondToClubChallenge,
-  updateChallengeTeam, operateChallenge, exhibitionOverview, bookExhibition, reviseClubChallenge, manageExhibitionBookings, saveExhibitionLineup, getExhibitionMatchday, challengeChat, changeExhibitionKit, expireExhibitionCancellations, watchExhibition, isClubChallengeCaptain, listChallengeClubs} =
+  exhibitionBookingAction, updateChallengeTeam, operateChallenge, exhibitionOverview, bookExhibition, reviseClubChallenge, manageExhibitionBookings, saveExhibitionLineup, getExhibitionMatchday, challengeChat, changeExhibitionKit, expireExhibitionCancellations, watchExhibition, isClubChallengeCaptain, listChallengeClubs} =
   require("../functions/clubChallengeService.cjs");
 
 const captain = (uid) => ({uid, email: `${uid}@example.test`, email_verified: true});
@@ -49,6 +49,7 @@ function setup() {
         if (direction) docs.sort((a,b)=>(records.get(a)[field]-records.get(b)[field])*(direction==="desc"?-1:1));
         return {docs:docs.slice(0,count ?? docs.length).map(snapshot)};
       },
+      set(path,data){records.set(path,data);},
       create(path, data) {
         assert.equal(records.has(path), false);
         records.set(path, data);
@@ -57,9 +58,9 @@ function setup() {
         const record = structuredClone(records.get(path));
         for (const [key, value] of Object.entries(patch)) {
           if (key.includes(".")) {
-            const [parent, child] = key.split(".");
-            record[parent] ||= {};
-            record[parent][child] = value;
+            const keys=key.split(".");let target=record;
+            for(const field of keys.slice(0,-1))target=target[field]||=( {} );
+            target[keys.at(-1)]=value;
           } else record[key] = value;
         }
         records.set(path, record);
@@ -164,7 +165,7 @@ test("two phones share one match and only its current controller can change the 
   assert.equal(read().live.away, 0);
 });
 
-test("exhibition booking is members-only, capped at 15, and sums to the Club total", async () => {
+test("exhibition booking is members-only, format-capped, with the Club total and platform fees itemised", async () => {
   const {db, records, send, respond} = setup();
   const {fixtureId} = await send();
   const signup = (user, clubId, expectedPriceCents) => bookExhibition({
@@ -182,7 +183,7 @@ test("exhibition booking is members-only, capped at 15, and sums to the Club tot
   await assert.rejects(getOverview(captain("outsider")), {code: "permission-denied"});
   await assert.rejects(signup(players[0], "away", 14667), {code: "permission-denied"});
   let sum = 0;
-  for (const player of players.slice(0, 15)) {
+  for (const player of players.slice(0, 8)) {
     const {fixtures: [view], canManage} = await getOverview(player);
     assert.equal(canManage, false);
     assert.deepEqual(view.signedMemberIds, []);
@@ -190,12 +191,12 @@ test("exhibition booking is members-only, capped at 15, and sums to the Club tot
     assert.equal((await signup(player, "home", view.priceCents)).priceCents, booking.priceCents);
     sum += booking.priceCents;
   }
-  assert.equal(sum, 220000);
-  await assert.rejects(signup(players[15], "home", 14666), {code: "failed-precondition"});
+  assert.equal(sum, 220000+8*990);
+  await assert.rejects(signup(players[8], "home", 14666), {code: "failed-precondition"});
   const {fixtures: [manager]} = await getOverview(home);
-  assert.equal(manager.count, 15);
-  assert.equal(manager.signedMemberIds.length, 15);
-  assert.equal(manager.readyCount, 12);
+  assert.equal(manager.count, 8);
+  assert.equal(manager.signedMemberIds.length, 8);
+  assert.equal(manager.readyCount, 8);
   assert.equal((await getOverview(away, "away")).fixtures[0].count, 0);
 });
 
@@ -574,4 +575,47 @@ test("challenges enforce both roster sizes for each format and recheck at accept
     records.delete("clubs/home/members/replacement");
     await assert.rejects(respond(away, fixtureId, "accepted"), new RegExp(`requires at least ${size}`));
   }
+});
+
+async function exhibitionFlow(){
+ const f=setup(),{fixtureId}=await f.send(home,{...terms,format:'5v5',clubTotalCents:40000});
+ await f.respond(away,fixtureId,'accepted');
+ const user=captain('home-roster-0');
+ const action=(operation,extra={},who=user)=>exhibitionBookingAction({db:f.db,user:who,data:{clubId:'home',fixtureId,operation,...extra},now});
+ const join=async(who=user)=>{const {fixtures}=await exhibitionOverview({db:f.db,user:who,data:{clubId:'home'},now});return bookExhibition({db:f.db,user:who,data:{clubId:'home',fixtureId,expectedPriceCents:fixtures[0].priceCents},now});};
+ return {...f,user,fixtureId,action,join};
+}
+test('unpaid exhibition withdrawal releases a place and never mints a ticket',async()=>{
+ const f=await exhibitionFlow();await f.join();
+ assert.equal((await f.action('view')).booking.paid,false);
+ await f.action('leave');await f.action('leave');
+ assert.equal([...f.records.keys()].filter(key=>key.includes('/exhibitionTickets/')).length,0);
+ const {fixtures:[view]}=await exhibitionOverview({db:f.db,user:f.user,data:{clubId:'home'},now});assert.equal(view.count,0);assert.equal(view.capacity,6);assert.equal(view.priceCents,7657);
+});
+test('captain-confirmed exhibition payment returns one reusable value-capped ticket',async()=>{
+ const f=await exhibitionFlow();await f.join();
+ await manageExhibitionBookings({db:f.db,user:home,data:{clubId:'home',fixtureId:f.fixtureId,memberIds:['roster-0'],cashPaid:true},now});
+ const result=await f.action('leave');assert.equal(result.ticketCents,7657);await f.action('leave');
+ let view=await f.action('view');assert.equal(view.tickets.length,1);assert.equal(view.tickets[0].balanceCents,7657);
+ await f.join();await f.action('useTicket',{ticketId:view.tickets[0].id});await f.action('useTicket',{ticketId:view.tickets[0].id});
+ assert.equal((await f.action('view')).booking.paid,true);assert.equal((await f.action('view')).tickets.length,0);
+ await f.action('leave');view=await f.action('view');assert.equal(view.tickets.reduce((sum,ticket)=>sum+ticket.balanceCents,0),7657);
+});
+test('a player cannot self-confirm payment, forge a price or use another player’s ticket',async()=>{
+ const f=await exhibitionFlow();await f.join();await assert.rejects(f.action('submitPayment',{reference:'BANK',expectedPriceCents:1}),/price changed/);
+ await assert.rejects(f.action('confirmPayment'),/Unknown/);
+ await f.action('submitPayment',{reference:'BANK-TEST',expectedPriceCents:7657});await assert.rejects(f.action('leave'),/awaiting captain confirmation/);
+ f.records.set('clubs/home/exhibitionTickets/private',{ownerUid:'home-roster-1',memberId:'roster-1',balanceCents:99999});
+ await assert.rejects(f.action('useTicket',{ticketId:'private'}),/unavailable/);
+ assert.equal(f.records.get('clubs/home/exhibitionTickets/private').balanceCents,99999);
+});
+test('format-based contributions sum exactly and a released rounding seat is reused',()=>{
+ const policy=require('../functions/exhibitionBookingPolicy.cjs');
+ for(const [format,n]of [['5v5',6],['6v6',7],['7v7',8],['11v11',15]]){
+  assert.equal(policy.capacity(format),n);
+  const quotes=Array.from({length:n},(_,seat)=>policy.quote({format,clubTotalCents:40000},seat));
+  assert.equal(quotes.reduce((sum,q)=>sum+q.clubShareCents,0),40000);assert.equal(quotes.reduce((sum,q)=>sum+q.priceCents,0),40000+n*990);
+ }
+ assert.equal(policy.nextSeat({one:{seat:0},three:{seat:2}},'5v5'),1);
+ assert.equal(policy.quote({format:'5v5',clubTotalCents:40000},0,{cashPaidAtMs:1,priceCents:2667}).priceCents,2667);
 });

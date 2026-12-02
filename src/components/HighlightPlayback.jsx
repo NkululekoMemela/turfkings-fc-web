@@ -9,14 +9,17 @@ export function HighlightPlaybackProvider({children}){
  const [status,setStatus]=useState('loading'),[actionSlot,setActionSlot]=useState(null);
  const [revision,setRevision]=useState(0);
  const registry=useRef(new Map()),decks=useRef([]),selectedRef=useRef(null),activeRef=useRef(0),slotsRef=useRef(slots);
- const dialog=useRef(null),gesture=useRef(null);
+ const dialog=useRef(null),gesture=useRef(null),watched=useRef(new Map());
  const ordered=()=>[...registry.current.values()].map(read=>read()).filter(entry=>entry?.anchor?.isConnected)
   .sort((a,b)=>a.anchor===b.anchor?0:a.anchor.compareDocumentPosition(b.anchor)&4?-1:1);
- const notify=entry=>{if(entry?.played)entry.onPlayed?.();entry?.onFinish?.();};
  const finish=useCallback(()=>{
   decks.current.forEach(node=>node?.pause());
   const entry=selectedRef.current;selectedRef.current=null;setSelected(null);setMinimized(false);
-  notify(entry);if(entry?.anchor?.isConnected)entry.anchor.focus({preventScroll:true});
+  if(entry?.played)watched.current.set(entry.anchor,entry);
+  entry?.onFinish?.();
+  const completed=[...watched.current.values()];watched.current.clear();
+  completed.forEach(item=>item.onPlayed?.());
+  if(entry?.anchor?.isConnected)entry.anchor.focus({preventScroll:true});
  },[]);
  const register=useCallback((anchor,read)=>{
   registry.current.set(anchor,read);setRevision(value=>value+1);
@@ -41,7 +44,10 @@ export function HighlightPlaybackProvider({children}){
   flushSync(()=>{setSlots(nextSlots);setActive(index);setSelected(entry);setMinimized(false);setStatus('loading');});
   const node=decks.current[index];
   if(node?.readyState>=3)setStatus('ready');
-  play();notify(previous);
+  play();
+  // Keep watched-filter rows mounted until the viewer closes, so Previous stays available.
+  if(previous?.played)watched.current.set(previous.anchor,previous);
+  previous?.onFinish?.();
  },[]);
  const move=direction=>{
   const next=adjacentClip(ordered(),selectedRef.current?.anchor,direction);
@@ -122,7 +128,7 @@ export function HighlightPlaybackProvider({children}){
    <div className="fanm-highlight-player-actions" ref={setActionSlot}/>
    <nav className="fanm-reel-navigation" aria-label="Browse clips">
     <button type="button" disabled={index<=0} onClick={()=>move(-1)}>↑ Previous</button>
-    <span>Swipe up for next clip</span>
+    <span>Swipe ↑ next · ↓ previous</span>
     <button type="button" disabled={index<0||index>=list.length-1} onClick={()=>move(1)}>Next ↓</button>
    </nav>
   </aside>,document.body)}

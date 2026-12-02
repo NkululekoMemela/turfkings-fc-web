@@ -2498,6 +2498,11 @@ export default function MatchSignupPage({
     [weeks, weekSelectionsAll, gameFormat]
   );
 
+  const signupColumns = useMemo(()=>[
+    ...weekMeta.map(week=>({week,date:String(week.id).slice(0,10),key:`week:${week.id}`})),
+    ...exhibitionFixtures.map(fixture=>({fixture,date:fixture.proposedDate,key:`exhibition:${fixture.fixtureId}`})),
+  ].sort((a,b)=>a.date.localeCompare(b.date)||a.key.localeCompare(b.key)),[weekMeta,exhibitionFixtures]);
+
   const matchTicketUseWeeks = useMemo(() => {
     return weekMeta.filter((week) => {
       const kickoff = buildMatchKickoffDate(
@@ -6880,6 +6885,7 @@ const getSpecialColumnStyle = (week, base = {}, edge = "middle") => {
           </div>
         </div>
 
+
         {exhibitionFixtures.map((fixture) => <ExhibitionDetailsBubble key={fixture.fixtureId}
           fixture={fixture} canManage={exhibition.canManage} clubId={activeClubId} refresh={exhibition.refresh} />)}
 
@@ -6913,9 +6919,8 @@ const getSpecialColumnStyle = (week, base = {}, edge = "middle") => {
             }}
           >
             <div className="matrix-corner-cell">Players</div>
-            {exhibitionFixtures.map((fixture) => <ExhibitionColumnHead key={fixture.fixtureId} fixture={fixture} />)}
 
-            {weekMeta.map((week) => (
+            {signupColumns.map(({week,fixture}) => fixture ? <ExhibitionColumnHead key={fixture.fixtureId} fixture={fixture}/> : (
               <div
                 key={`head-${week.id}`}
                 className={`matrix-week-head status-${week.status.key} ${week.isChallenge ? "is-challenge-week" : ""}`}
@@ -7018,11 +7023,10 @@ const getSpecialColumnStyle = (week, base = {}, edge = "middle") => {
                     )}
                   </div>
 
-                  {exhibitionFixtures.map((fixture) => <ExhibitionBookingCell
-                    key={fixture.fixtureId} fixture={fixture} player={player}
-                    ownRow={player.isCurrent && !player.isEmpty && signupForMode === "self"}
-                    clubId={activeClubId} refresh={exhibition.refresh} />)}
-                  {weekMeta.map((week) => {
+                  {signupColumns.map(({week,fixture}) => {
+                    if(fixture)return <ExhibitionBookingCell key={fixture.fixtureId} fixture={fixture} player={player}
+                      ownRow={player.isCurrent && !player.isEmpty && signupForMode === "self"}
+                      clubId={activeClubId} refresh={exhibition.refresh} onPayment={fixture=>onProceedToPayment?.({purpose:"exhibition",clubId:activeClubId,fixtureId:fixture.fixtureId})}/>;
                     const signed = weekSelections[week.id]?.has(player.id);
                     const isPaid = player.isCurrent
                       ? effectivePaidWeekSet.has(week.id)
@@ -7304,6 +7308,11 @@ const getSpecialColumnStyle = (week, base = {}, edge = "middle") => {
 
         </section>
       ) : null}
+        {exhibitionFixtures.filter(fixture=>fixture.signed&&!fixture.cashPaid).map(fixture=><div className="payment-total-block" key={fixture.fixtureId} style={{marginTop:16}}>
+          <span className="payment-total-label">Exhibition · vs {fixture.opponentName}</span>
+          <strong className="payment-total-value">R{(fixture.priceCents/100).toFixed(2)}</strong>
+          <button type="button" className="primary-btn payment-action-btn" style={{width:"100%",whiteSpace:"normal"}} onClick={()=>onProceedToPayment?.({purpose:"exhibition",clubId:activeClubId,fixtureId:fixture.fixtureId})}>Continue to payment</button>
+        </div>)}
     </div></FieldPageFrame>
   );
 }
