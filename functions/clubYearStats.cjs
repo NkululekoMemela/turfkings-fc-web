@@ -17,17 +17,15 @@ async function handle({db,user,body}){
   const stored=stateSnap.data()||{};
   const state=stored.state||stored;
   const members=membersSnap.docs.map(doc=>({...doc.data(),id:doc.id}));
-  let report=buildClubYearStats({state,members,year});
-  if(!report.recordedDays){
+  {
     const seasons=await root.collection("seasons").get();
     const batches=await Promise.all(seasons.docs
       .filter(doc=>!doc.data().isPracticeSeason&&!/^practice/i.test(doc.id))
       .map(async doc=>{
         const rows=await doc.ref.collection("attendance").get();
-        return rows.docs.map(row=>({...row.data(),seasonId:doc.id}));
+        return rows.docs.map(row=>({...row.data(),id:row.id,seasonId:doc.id}));
       }));
-    report=buildClubYearStats({state,members,year,fallbackRows:batches.flat()});
+    return buildClubYearStats({state,members,year,fallbackRows:batches.flat()});
   }
-  return report;
 }
 module.exports={handle};
