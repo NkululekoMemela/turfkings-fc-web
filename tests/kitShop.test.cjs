@@ -5,7 +5,7 @@ const config={bulkOnly:false,enabled:true,currency:'ZAR',countryCode:'ZA',collec
 const bib={title:'Training bib',description:'Mesh',kind:'bib',color:'#2563eb',size:'Adult M',priceMinor:10000,stock:15,active:true,currency:'ZAR',revision:1};
 function setup(extra={}){
  const members=Object.fromEntries(Array.from({length:36},(_,i)=>['clubs/team/members/p'+(i+1),{uid:'p'+(i+1),fullName:'Player '+(i+1),status:'active',jerseyNumber:i+1}]));
- const f=fixture({...members,'clubs/team':{ownerUid:'buyer'},'clubs/team/members/buyer':{uid:'buyer',status:'active',role:'captain'},'kitShopConfig/store':config,'kitShopConfig/operators':{uids:['operator']},'kitShopProducts/blue':bib,...extra});
+ const f=fixture({...members,'clubs/team':{ownerUid:'buyer'},'clubs/team/members/buyer':{uid:'buyer',status:'active',role:'captain'},'kitShopConfig/release':{released:true,revision:1},'kitShopConfig/store':config,'kitShopConfig/operators':{uids:['operator']},'kitShopProducts/blue':bib,...extra});
  const original=f.db.collection;
  function wrap(q,options={}){return new Proxy(q,{get(target,key){
   if(key==='orderBy')return(field,direction)=>wrap(q,{...options,field,direction});
@@ -94,4 +94,13 @@ test('price editing preserves the existing colour, stock and variant details',as
  assert.equal(updatedByUid,staff.uid);
  assert.ok(updatedAtMs);
  await assert.rejects(f.call(body,staff),/changed/);
+});
+
+test('unreleased shop rejects a new pack without stock changes; explicit release allows it',async()=>{
+ const f=setup();f.records.delete('kitShopConfig/release');
+ await assert.rejects(f.call(request()),/not released/);
+ assert.equal(f.records.get('kitShopProducts/blue').stock,15);
+ assert.equal([...f.records.keys()].filter(key=>key.startsWith('kitShopOrders/')).length,0);
+ await f.call({action:'setRelease',released:true,expectedRevision:0},staff);
+ const result=await f.call(request());assert.equal(result.order.status,'awaiting_payment');
 });

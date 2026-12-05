@@ -1,3 +1,4 @@
+import useClubShopRelease from "./hooks/useClubShopRelease.js";
 import ExhibitionPaymentPage from "./components/ExhibitionPaymentPage.jsx";
 import {warmCachedCarouselLogos} from "./core/carouselLogoWarmup.mjs";
 import CompanyWeeklySignup from "./components/CompanyWeeklySignup.jsx";
@@ -2616,6 +2617,7 @@ const FANM_ENVIRONMENT_BADGE = FANM_DEVELOPMENT_DEPLOYMENT
     : null;
 
 export default function App() {
+  const shopReleased=useClubShopRelease();
   useEffect(()=>{warmCachedCarouselLogos(activeFirebaseProjectId);},[]);
   return <FieldRecoveryGate><MainApp /></FieldRecoveryGate>;
 }
@@ -10562,7 +10564,7 @@ function MainApp() {
           user={authUser}
           isPracticeMode={isPracticeMode}
           onBack={handleBackToLanding}
-          onOpenShop={authUser?.emailVerified&&["admin","captain"].includes(String(pageIdentity?.role||activeRole||"").toLowerCase())?color=>{setShopPreference(color||"");setPage(PAGE_SHOP);}:undefined}
+          onOpenShop={shopReleased&&authUser?.emailVerified&&["admin","captain"].includes(String(pageIdentity?.role||activeRole||"").toLowerCase())?color=>{setShopPreference(color||"");setPage(PAGE_SHOP);}:undefined}
           onProfileUpdated={patch => {
             if(patch.photoUrl)setNavPlayerPortrait({key:navPortraitKey,photo:patch.photoUrl});
             setIdentity(previous =>
@@ -11977,7 +11979,7 @@ function MainApp() {
           canAccessLive={Boolean(canStartMatch || hasLiveMatch || running)}
           canManageSquads={canManageSquads}
           canAccessProfile={canAccessPlayerFeatures}
-          canAccessShop={Boolean(authUser?.emailVerified&&["admin","captain"].includes(String(pageIdentity?.role||activeRole||"").toLowerCase()))}
+          canAccessShop={Boolean(shopReleased&&authUser?.emailVerified&&["admin","captain"].includes(String(pageIdentity?.role||activeRole||"").toLowerCase()))}
           canAccessPayments={canAccessMatchSignup}
           companyBookings={isCompanyClub}
           canAccessPeerReview={activeRole !== "spectator"}
