@@ -71,7 +71,6 @@ import VideoHighlightsRepository from "./storage/VideoHighlightsRepository.js";
 import PlayerProfilePage from "./pages/PlayerProfilePage.jsx";
 import BottomNav from "./components/BottomNav.jsx";
 import FieldBottomNav from "./components/FieldBottomNav.jsx";
-import LegalAcceptanceGate from "./components/LegalAcceptanceGate.jsx";
 import { buildClubIdentity, DEFAULT_CLUB_ID } from "./core/clubIdentity.js";
 import {
   MATCH_MODE as MATCH_TYPE,
@@ -11915,13 +11914,6 @@ function MainApp() {
         />
       ) : null}
 
-      {!authLoading && authUser?.uid && page !== PAGE_WELCOME &&
-        page !== PAGE_LEAGUE_VENUES && (
-        <LegalAcceptanceGate
-          user={authUser}
-          scope={page === PAGE_VENUE_ENTRY ? "field" : "club"}
-        />
-      )}
 
       {page === PAGE_VENUE_ENTRY &&
         fieldNav.ready &&
