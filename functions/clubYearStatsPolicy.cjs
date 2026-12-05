@@ -150,8 +150,11 @@ function millis(value) {
   return Number.isFinite(ms) ? ms : null;
 }
 function dateOf(record = {}) {
-  for (const field of ["playedAt", "endedAtISO", "startedAtISO", "date", "kickoffAt", "createdAt", "timestamp", "matchDayId", "id"]) {
-    const ms = millis(record[field]);
+  for (const field of ["playedAt", "endedAtISO", "startedAtISO", "date", "kickoffAt", "matchDayId", "createdAtISO", "createdAt", "timestamp", "id"]) {
+    const value = record[field];
+    const dateId = ["matchDayId", "id"].includes(field);
+    const embedded = dateId ? text(value).match(/20\d{2}-\d{2}-\d{2}/)?.[0] : null;
+    const ms = dateId ? millis(embedded) : millis(value);
     if (ms !== null) return new Intl.DateTimeFormat("en-CA", {
       timeZone: "Africa/Johannesburg",
       year: "numeric",
@@ -176,6 +179,7 @@ function buildClubYearStats({ state = {}, members = [], year, fallbackRows = [] 
   }]));
   const events = [], seenEvents = /* @__PURE__ */ new Set(), attendance = /* @__PURE__ */ new Map(), years = /* @__PURE__ */ new Set([year]);
   let undated = 0;
+  const unmatched = /* @__PURE__ */ new Map();
   const belongs = (date) => {
     if (date) years.add(Number(date.slice(0, 4)));
     return date && Number(date.slice(0, 4)) === year;
@@ -230,14 +234,21 @@ function buildClubYearStats({ state = {}, members = [], year, fallbackRows = [] 
         entry.playerName || entry.fullName || entry.shortName || entry.name,
         entry.memberId || entry.sourceMemberId || entry.playerId || entry.id || entry.uid
       );
-      if (!rows.has(id)) continue;
       const raw = entry.matchesPlayed ?? entry.gamesPlayed;
       const count = Math.max(0, Number(raw) || 0);
       const recorded = entry.attended ?? entry.isPresent ?? entry.present;
       const present = recorded == null ? count > 0 : /^(true|1|yes)$/i.test(String(recorded));
+      if (!rows.has(id)) {
+        const name = text(entry.playerName || entry.fullName || entry.shortName || entry.name) || "Unnamed player";
+        if (present) {
+          if (!unmatched.has(name)) unmatched.set(name, /* @__PURE__ */ new Set());
+          unmatched.get(name).add(date);
+        }
+        continue;
+      }
       const key = JSON.stringify([id, mode, text(day.id || day.matchDayId), text(entry.teamId || entry.teamName)]);
       const old = entries.get(key);
-      entries.set(key, { id, count: Math.max(count, old?.count || 0), present: present || old?.present });
+      entries.set(key, { id, mode, count: Math.max(count, old?.count || 0), present: present || old?.present });
     }
   }
   for (const season of list2(state.seasons)) {
@@ -264,21 +275,36 @@ function buildClubYearStats({ state = {}, members = [], year, fallbackRows = [] 
       }
     }
   }
-  if (!attendance.size) {
+  const historyKeys = /* @__PURE__ */ new Set(), historyPlayerDates = /* @__PURE__ */ new Set();
+  for (const [date, entries] of attendance) for (const entry of entries.values()) {
+    historyKeys.add(JSON.stringify([date, entry.id, entry.mode]));
+    historyPlayerDates.add(JSON.stringify([date, entry.id]));
+  }
+  {
     for (const row of fallbackRows) {
+      const mode = text(row.matchType).toUpperCase() || "LEAGUE";
+      const memberId = resolve(
+        row.playerName || row.fullName || row.shortName || row.name,
+        row.memberId || row.sourceMemberId || row.playerId || row.uid
+      );
+      if (historyKeys.has(JSON.stringify([dateOf(row), memberId, mode])) || !row.matchType && historyPlayerDates.has(JSON.stringify([dateOf(row), memberId]))) continue;
       addAttendance(
         { ...row, id: row.matchDayId, playerAppearances: [row] },
         text(row.matchType).toUpperCase() || "LEAGUE"
       );
     }
   }
-  for (const entries of attendance.values()) {
+  for (const [date, entries] of attendance) {
     const present = /* @__PURE__ */ new Set();
     for (const entry of entries.values()) {
       rows.get(entry.id).gamesPlayed += entry.count;
       if (entry.present) present.add(entry.id);
     }
-    for (const id of present) rows.get(id).attended++;
+    for (const id of present) {
+      const row = rows.get(id);
+      row.attended++;
+      (row.dates ??= []).push(date);
+    }
   }
   for (const stats of buildPlayerEventStats({ events })) {
     const row = rows.get(stats.name);
@@ -298,7 +324,8 @@ function buildClubYearStats({ state = {}, members = [], year, fallbackRows = [] 
     assists: top("assists"),
     cleanSheets: top("cleanSheets"),
     recordedDays: attendance.size,
-    undated
+    undated,
+    unmatchedAttendance: [...unmatched].map(([name, dates]) => ({ name, dates: [...dates].sort() }))
   };
 }
 // Annotate the CommonJS export names for ESM import in node:

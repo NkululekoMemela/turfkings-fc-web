@@ -7,6 +7,7 @@ export default function ClubYearStats({clubId,userId}){
   }).format(new Date()));
   const [open,setOpen]=useState(false),[year,setYear]=useState(currentYear);
   const [loaded,setLoaded]=useState(null),[error,setError]=useState(""),[busy,setBusy]=useState(false);
+  const [search,setSearch]=useState("");
   const key=JSON.stringify([clubId,userId,year]);
   useEffect(()=>{
     if(!open)return;
@@ -39,16 +40,21 @@ export default function ClubYearStats({clubId,userId}){
           {leaders("Top 5 goalscorers",report.goals)}
           {leaders("Top 5 assisters",report.assists)}
           {leaders("Top 5 clean sheets",report.cleanSheets)}
+          {leaders("Top 5 attendance",report.attendance.filter(row=>row.attended>0).slice(0,5).map(row=>({...row,total:row.attended+" dates"})))}
         </div>
-        <h3>Player attendance</h3>
-        <p className="muted">Recorded playing dates attended, with games played. A date counts once across both formats. Percentages use the Club's recorded dates.</p>
-        <div className="club-year-table"><table>
-          <thead><tr><th>Player</th><th>Dates</th><th>Games</th><th>Attendance</th></tr></thead>
-          <tbody>{report.attendance.map(row=><tr key={row.id}>
-            <th scope="row">{row.name}</th><td>{row.attended} / {row.totalDays}</td>
-            <td>{row.gamesPlayed}</td><td>{row.percent===null?"—":row.percent+"%"}</td>
-          </tr>)}</tbody>
-        </table></div>
+        <p className="muted">Attendance ranks recorded playing dates, not the number of individual games. Each date counts once across both formats.</p>
+        <details className="club-year-attendance-all">
+          <summary>View all attendance rankings</summary>
+          <label>Find a player<input type="search" placeholder="Search a player, e.g. Mark" value={search} onChange={event=>setSearch(event.target.value)}/></label>
+          <ol className="club-year-attendance-list">{report.attendance.map(row=>({...row,rank:1+report.attendance.filter(other=>other.attended>row.attended).length})).filter(row=>row.name.toLowerCase().includes(search.trim().toLowerCase())).map(row=><li key={row.id}>
+            <details><summary><span className="club-year-attendance-rank">{row.rank}</span><span>{row.name}<small>{row.gamesPlayed} games · {row.percent===null?"No dated records":row.percent+"% of recorded Club dates"}</small></span><strong>{row.attended} / {row.totalDays}<small>dates</small></strong></summary>
+            <p className="muted">Recorded dates attended</p>
+            {row.dates?.length?<ul className="club-year-attendance-dates">{[...row.dates].sort().reverse().map(date=><li key={date}>{new Date(date+"T12:00:00+02:00").toLocaleDateString("en-ZA",{day:"numeric",month:"short",year:"numeric",timeZone:"Africa/Johannesburg"})}</li>)}</ul>:<p className="muted">No confirmed attendance recorded for this player in {year}.</p>}
+            </details>
+          </li>)}</ol>
+          {!report.attendance.some(row=>row.name.toLowerCase().includes(search.trim().toLowerCase()))&&<p className="muted">No matching player.</p>}
+        </details>
+        {report.unmatchedAttendance?.length>0&&<details className="club-year-attendance-all"><summary>Historical names needing a member link ({report.unmatchedAttendance.length})</summary><p className="muted">These confirmed appearances could not be safely linked to a current member. They are excluded from player rankings until the name or member link is corrected.</p><ul>{report.unmatchedAttendance.map(row=><li key={row.name}>{row.name} · {row.dates.length} recorded dates</li>)}</ul></details>}
         {!report.recordedDays&&<p className="muted">No dated attendance records for this year.</p>}
         {report.undated>0&&<p className="muted">Some historical records have no usable date and are excluded from yearly totals.</p>}
       </>}
