@@ -40,7 +40,7 @@ export default function ClubYearStats({clubId,userId}){
           {leaders("Top 5 goalscorers",report.goals)}
           {leaders("Top 5 assisters",report.assists)}
           {leaders("Top 5 clean sheets",report.cleanSheets)}
-          {leaders("Top 5 attendance",report.attendance.filter(row=>row.attended>0).slice(0,5).map(row=>({...row,total:row.attended+" dates"})))}
+          {leaders("Top 5 attendance",report.attendance.filter(row=>row.attended>0).slice(0,5).map(row=>({...row,total:row.attended+" / "+row.totalDays+" · "+(row.percent===null?"—":row.percent+"%")})))}
         </div>
         <p className="muted">Attendance ranks recorded playing dates, not the number of individual games. Each date counts once across both formats.</p>
         <details className="club-year-attendance-all">
