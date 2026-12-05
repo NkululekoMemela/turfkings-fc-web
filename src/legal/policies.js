@@ -15,7 +15,7 @@ const privacy = [
 
 export const LEGAL = {
   club: {
-    version: "club-2026-11-13-1",
+    version: "club-2026-12-05-2",
     title: "Club Terms of Service and Privacy Notice",
     sections: [
       ["Operator and agreement", `Your Club agreement is with ${OPERATOR.name}. Contact: ${OPERATOR.email}. By signing, you accept the Club terms for your account and acknowledge this Privacy Notice. The Field agreement is presented separately when you enter a Field.`],
@@ -30,7 +30,7 @@ export const LEGAL = {
     ],
   },
   field: {
-    version: "field-2026-11-13-1",
+    version: "field-2026-12-05-2",
     title: "Field Terms of Service and Privacy Notice",
     sections: [
       ["Operator and agreement", `Your Field agreement is with ${OPERATOR.name}. Contact: ${OPERATOR.email}. By signing, you accept the Field terms for your role and acknowledge this Privacy Notice. Club terms remain separate.`],

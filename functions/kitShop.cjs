@@ -43,6 +43,23 @@ async function handle({db,user,body}){
  const configRef=db.doc("kitShopConfig/store"),accessRef=db.doc("kitShopConfig/operators");
  const access=(await accessRef.get()).data(),isOperator=operator(user,access);
  if(!isOperator&&["catalogue","bibView","placeOrder"].includes(action))await require("./clubShopAccess.cjs").requireClubShopLeader({db,user,clubId:body.clubId});
+ if(action==="releaseView"){
+  const release=await require("./clubShopRelease.cjs").readRelease(db);
+  return {release:{released:release.released===true,revision:release.revision||0},isOperator};
+ }
+ if(action==="setRelease"){
+  if(!isOperator)throw Error("Only the shop operator can release the Club Shop.");
+  if(typeof body.released!=="boolean")throw Error("Choose open or closed.");
+  return db.runTransaction(async tx=>{
+   if(!operator(user,(await tx.get(accessRef)).data()))throw Error("Shop operator access changed.");
+   const ref=require("./clubShopRelease.cjs").releaseRef(db),current=(await tx.get(ref)).data()||{};
+   const config=(await tx.get(configRef)).data()||{};
+   if((current.revision||0)!==body.expectedRevision)throw Error("The release changed. Refresh before saving.");
+   if(body.released){if(!config.enabled)throw Error("Configure and enable shop checkout in Shop setup before release.");settings(config);}
+   const release={released:body.released,revision:(current.revision||0)+1,updatedAtMs:Date.now(),updatedByUid:user.uid};
+   tx.set(ref,release);return {release:{released:release.released,revision:release.revision}};
+  });
+ }
  if(action==="activateLaunchShop")return require("./kitShopLaunchProfile.cjs").activateLaunchShop({db,user,isOperator});
  if(action==="bibView"){
   const [view,snapshot]=await Promise.all([require("./kitBulk.cjs").handle({db,user,body}),configRef.get()]);
@@ -87,6 +104,7 @@ async function handle({db,user,body}){
   return db.runTransaction(async tx=>{
    const plan=body.clubId?await require("./kitBulk.cjs").prepare({db,tx,user,body,orderId}):null;
    const existing=(await tx.get(orderRef)).data();if(existing){if(existing.ownerUid!==user.uid||existing.requestHash!==requestHash)throw new Error("That submission reference was already used for another order.");return {order:{...existing,id:orderId}};}
+   await require("./clubShopRelease.cjs").requireRelease(db,tx);
    const config={...DEFAULT,...(await tx.get(configRef)).data()};if(!config.enabled)throw new Error("The shop is not accepting orders yet.");
    if(!plan)throw new Error("Only a Club bulk order can be placed. Individual purchases are closed.");
    const delivery=data.fulfilment.method==="delivery";if(delivery&&!config.deliveryEnabled||!delivery&&!config.collectionEnabled)throw new Error("This fulfilment option is unavailable.");

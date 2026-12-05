@@ -2,6 +2,15 @@ const {onRequest} = require("firebase-functions/v2/https");
 
 exports.kitShop = onRequest({region: "us-central1", cors: true, invoker: "public"}, async (req, res) => {
   res.set("Cache-Control", "no-store");
+  if (req.method === "GET") {
+    try {
+      const {getApps, initializeApp, getApp} = require("firebase-admin/app");
+      const app = getApps().length ? getApp() : initializeApp();
+      const {getFirestore} = require("firebase-admin/firestore");
+      res.json(await require("./clubShopRelease.cjs").publicRelease(getFirestore(app)));
+    } catch (_) {res.status(503).json({released:false});}
+    return;
+  }
   if (req.method !== "POST") {
     res.status(405).json({error: "Use POST."});
     return;
