@@ -1,5 +1,5 @@
 // vite.config.js
-import { publicTermsPage } from "./scripts/publicTerms.mjs";
+import { publicTermsPage } from "./scripts/payfastPublicTerms.mjs";
 import { defineConfig } from "vite";
 import react from "@vitejs/plugin-react";
 import { VitePWA } from "vite-plugin-pwa";
