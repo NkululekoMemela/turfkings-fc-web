@@ -228,6 +228,78 @@ public final class FanmNotificationPresenter {
         builder.setStyle(new NotificationCompat.DecoratedCustomViewStyle()).setCustomBigContentView(view);
     }
 
+    // Render roster columns locally: available immediately, even without image downloads.
+    private static Bitmap squadCard(org.json.JSONObject data) {
+        try {
+            org.json.JSONArray squads = new org.json.JSONArray(data.optString("squadColumns", "[]"));
+            int count = Math.min(2, squads.length());
+            if (count == 0) return null;
+            int rows = (count + 1) / 2;
+            Bitmap bitmap = Bitmap.createBitmap(1000, 140 + rows * 340, Bitmap.Config.ARGB_8888);
+            Canvas canvas = new Canvas(bitmap);
+            canvas.drawColor(android.graphics.Color.rgb(9, 20, 35));
+            Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
+            paint.setColor(android.graphics.Color.rgb(167, 243, 208));
+            paint.setTypeface(android.graphics.Typeface.create("sans-serif-medium", android.graphics.Typeface.BOLD));
+            paint.setTextSize(32);
+            canvas.drawText("MATCH-DAY SQUADS", 32, 48, paint);
+            for (int i = 0; i < count; i++) {
+                org.json.JSONObject squad = squads.optJSONObject(i);
+                if (squad == null) continue;
+                float left = 32 + (i % 2) * 490, top = 100 + (i / 2) * 340;
+                paint.setColor(android.graphics.Color.rgb(25, 43, 61));
+                canvas.drawRoundRect(left - 12, top - 30, left + 456, top + 285, 18, 18, paint);
+                paint.setColor(android.graphics.Color.rgb(167, 243, 208));
+                paint.setTextSize(29);
+                paint.setTypeface(android.graphics.Typeface.create("sans-serif-medium", android.graphics.Typeface.BOLD));
+                canvas.drawText(android.text.TextUtils.ellipsize(squad.optString("name", "Team"), new android.text.TextPaint(paint), 435, android.text.TextUtils.TruncateAt.END).toString(), left, top + 5, paint);
+                org.json.JSONArray players = squad.optJSONArray("players");
+                paint.setTypeface(android.graphics.Typeface.create("sans-serif", android.graphics.Typeface.NORMAL));
+                paint.setColor(android.graphics.Color.rgb(241, 245, 249));
+                paint.setTextSize(27);
+                for (int j = 0; players != null && j < Math.min(8, players.length()); j++) {
+                    String name = (j + 1) + ". " + players.optString(j);
+                    canvas.drawText(android.text.TextUtils.ellipsize(name, new android.text.TextPaint(paint), 435, android.text.TextUtils.TruncateAt.END).toString(), left, top + 44 + j * 32, paint);
+                }
+            }
+            paint.setTextSize(24);
+            paint.setColor(android.graphics.Color.rgb(167, 243, 208));
+            canvas.drawText(squads.length() > count ? "+" + (squads.length() - count) + " more teams · Tap for full squads" : "Tap to open the full squads", 32, bitmap.getHeight() - 20, paint);
+            return bitmap;
+        } catch (Exception ignored) { return null; }
+    }
+
+    private static CharSequence squadList(org.json.JSONObject squad) {
+        android.text.SpannableStringBuilder text = new android.text.SpannableStringBuilder();
+        String name = squad.optString("name", "Team");
+        text.append(name);
+        text.setSpan(new android.text.style.StyleSpan(android.graphics.Typeface.BOLD),
+            0, text.length(), android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+        org.json.JSONArray players = squad.optJSONArray("players");
+        for (int i = 0; players != null && i < Math.min(8, players.length()); i++) {
+            text.append("\n").append(String.valueOf(i + 1)).append(". ").append(players.optString(i));
+        }
+        return text;
+    }
+
+    private static boolean squadPreview(Context context, NotificationCompat.Builder builder,
+            org.json.JSONObject data, String title) {
+        try {
+            org.json.JSONArray squads = new org.json.JSONArray(data.optString("squadColumns", "[]"));
+            if (squads.length() == 0) return false;
+            RemoteViews view = new RemoteViews(context.getPackageName(), R.layout.fanm_squad_notification);
+            view.setTextViewText(R.id.fanm_squad_title, title);
+            view.setTextViewText(R.id.fanm_squad_left, squadList(squads.getJSONObject(0)));
+            view.setViewVisibility(R.id.fanm_squad_right, squads.length() > 1 ? View.VISIBLE : View.GONE);
+            if (squads.length() > 1) view.setTextViewText(R.id.fanm_squad_right, squadList(squads.getJSONObject(1)));
+            view.setTextViewText(R.id.fanm_squad_more, squads.length() > 2
+                ? "+" + (squads.length() - 2) + " more teams · Tap for full squads"
+                : "Tap to open the full squads");
+            builder.setStyle(new NotificationCompat.DecoratedCustomViewStyle()).setCustomBigContentView(view);
+            return true;
+        } catch (Exception ignored) { return false; }
+    }
+
     public static synchronized void show(Context context, int suppliedId, String title, String body, JSObject payload) {
         try {
             NotificationManager manager=(NotificationManager)context.getSystemService(Context.NOTIFICATION_SERVICE);
@@ -266,7 +338,9 @@ public final class FanmNotificationPresenter {
                 .setGroup(GROUP).setGroupAlertBehavior(NotificationCompat.GROUP_ALERT_CHILDREN)
                 .setPriority(NotificationCompat.PRIORITY_HIGH).addExtras(extras);
             if(chat)chatPreview(context,builder,thread,data.optString("sourceName",title),cachedPortrait);
-            else builder.setStyle(new NotificationCompat.BigTextStyle().bigText(body));
+            else builder.setStyle(new NotificationCompat.BigTextStyle().setBigContentTitle(title).bigText(body)
+                .setSummaryText(data.optString("sourceName", "5 Asides Near Me")));
+            final boolean hasSquadPreview = !chat && squadPreview(context, builder, data, title);
             builder.setLargeIcon(sourcePlaceholder(data.optString("sourceName",data.optString("clubName","FANM"))));
             if(chat && cachedPortrait!=null && !teamChat)builder.setLargeIcon(cachedPortrait);
             manager.notify(id,builder.build());summary(context,manager,tap,channelId);
@@ -284,7 +358,7 @@ public final class FanmNotificationPresenter {
                         if(bitmap!=null)builder.setLargeIcon(framedBadge(bitmap));
                     }catch(Exception ignored){}
                     if(chat)chatPreview(context,builder,thread,data.optString("sourceName",title),portrait);
-                    else if(content!=null)builder.setStyle(new NotificationCompat.BigPictureStyle().bigPicture(content).setSummaryText(body));
+                    else if(!hasSquadPreview && content!=null)builder.setStyle(new NotificationCompat.BigPictureStyle().bigPicture(content).setSummaryText(body));
                     if("club_exhibition_invitation".equals(data.optString("type"))){
                         Bitmap home=notificationPicture(data.optString("homeCrestUrl",""),false);
                         Bitmap away=notificationPicture(data.optString("awayCrestUrl",""),false);

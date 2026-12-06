@@ -5,6 +5,8 @@ export default function FieldTravelSplash({
   destination, status, onRetry, onReturn, failed = false, destinationKind = "field",
 }) {
   const [delayed, setDelayed] = useState(false);
+  const welcome=`${destinationKind==="club"
+    ?"Welcome back to":"Welcome to"} ${destination}`;
   const ballId=useId().replace(/:/g, "");
 
   useEffect(() => {
@@ -13,8 +15,35 @@ export default function FieldTravelSplash({
   }, []);
 
   return (
-    <main className="football-travel" aria-busy={!failed}>
+    <main data-travel-kind={destinationKind} className="football-travel" aria-busy={!failed}>
+      <div className="football-travel__stadium" aria-hidden="true">
+        <div className="football-travel__lights">
+          <div className="football-travel__lamp football-travel__lamp--left">
+            <i/><span/>
+          </div>
+          <div className="football-travel__lamp football-travel__lamp--right">
+            <i/><span/>
+          </div>
+        </div>
+        <div className="football-travel__crowd"/>
+        <div className="football-travel__halo"/>
+      </div>
       <div className="football-travel__content">
+        <h1 className="football-travel__welcome" aria-label={welcome}>
+          {welcome.split(" ").map((word,wordIndex)=>
+            <React.Fragment key={wordIndex}>
+              {wordIndex>0?" ":null}
+              <span className="football-travel__welcome-word"
+                aria-hidden="true">
+                {Array.from(word).map((letter,index)=>
+                  <span key={index} style={{
+                    animationDelay:`${Math.min(660,(wordIndex*5+index)*30)}ms`
+                  }}>{letter}</span>
+                )}
+              </span>
+            </React.Fragment>
+          )}
+        </h1>
         <div className="football-travel__scene" aria-hidden="true">
           <div className="football-travel__glow" />
           <div className="football-travel__pitch">

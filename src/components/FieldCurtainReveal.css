@@ -1,0 +1,19 @@
+.field-return-splash{position:fixed;inset:0;z-index:26000}.field-return-splash .football-travel{position:absolute}
+.field-curtain{position:fixed;inset:0;z-index:26000;overflow:hidden;isolation:isolate;background:transparent}
+.field-curtain__panel{position:absolute;top:0;bottom:0;width:50%;overflow:hidden;background:#48091a;will-change:transform;backface-visibility:hidden}
+.field-curtain__panel--left{left:0;transform-origin:left center}.field-curtain__panel--right{right:0;transform-origin:right center}
+.field-curtain__canvas{position:absolute;top:0;bottom:0;width:100vw;z-index:0;isolation:isolate}
+.field-curtain__panel--left .field-curtain__canvas{left:0}.field-curtain__panel--right .field-curtain__canvas{right:0}
+.field-curtain__canvas .football-travel{position:absolute}
+.field-curtain__folds{position:absolute;inset:0;z-index:2;opacity:0;pointer-events:none;background:repeating-linear-gradient(90deg,rgba(12,0,4,.88),rgba(12,0,4,.28) 3%,rgba(255,174,160,.38) 5%,rgba(120,8,35,.15) 8%,rgba(12,0,4,.8) 12%)}
+.field-curtain--opening .field-curtain__panel--left{animation:field-red-left 4500ms cubic-bezier(.4,0,.2,1) both}
+.field-curtain--opening .field-curtain__panel--right{animation:field-red-right 4500ms cubic-bezier(.4,0,.2,1) both}
+.field-curtain--opening .field-curtain__folds{animation:field-red-folds 4500ms ease both}
+.field-curtain--opening .field-curtain__canvas{animation:field-red-artwork 4500ms ease both}
+.field-curtain--opening .football-travel__ball-flight,.field-curtain--opening .football-travel__ball-shadow{animation-play-state:paused}
+@keyframes field-red-left{0%{transform:translateX(0) scaleX(1)}65%{transform:translateX(-5%) scaleX(.35)}100%{transform:translateX(-105%) scaleX(.08)}}
+@keyframes field-red-right{0%{transform:translateX(0) scaleX(1)}65%{transform:translateX(5%) scaleX(.35)}100%{transform:translateX(105%) scaleX(.08)}}
+@keyframes field-red-folds{0%{opacity:0}20%{opacity:.7}60%,100%{opacity:1}}
+@keyframes field-red-artwork{0%,15%{opacity:1}55%{opacity:.25}85%,100%{opacity:0}}
+.football-travel[aria-busy="false"]{z-index:26002}
+@media(prefers-reduced-motion:reduce){.field-curtain--opening .field-curtain__panel{animation:none;opacity:0}.field-curtain--opening .field-curtain__folds,.field-curtain--opening .field-curtain__canvas{animation:none}.field-curtain--opening{pointer-events:none}}

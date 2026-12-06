@@ -844,7 +844,7 @@ export default function VenueEntryPage({
     }
     enterFieldFromNotification(venue,request).then(identity=>{
       if(!active||auth.currentUser?.uid!==identity.uid)return;
-      setEnteredIdentity(identity);setFieldSessionChoice("official");setVenuePage(request.kind==="live_score"?"liveSpectator":"chat");setNotificationEntryStatus("");
+      setEnteredIdentity(identity);setFieldSessionChoice("official");setVenuePage(fieldNavTarget?.page || "landing");setNotificationEntryStatus("");
     }).catch(error=>{if(active)setNotificationEntryStatus(error.message||"Could not open this Field chat. Please retry.");});
     return()=>{active=false;};
   },[fieldNavTarget?.entryRequest?.openedAt,currentUser?.uid,venue?.id,notificationEntryRetry]);
@@ -5351,13 +5351,15 @@ export default function VenueEntryPage({
   };
 
 
-    if(fieldNavTarget?.page==="chat" && fieldNavTarget?.entryRequest && !enteredIdentity){
+    if(fieldNavTarget?.entryRequest && !enteredIdentity){
       return <FieldTravelSplash destination={venue?.name||"your Field"} status={notificationEntryStatus} failed={Boolean(notificationEntryStatus)} onRetry={()=>setNotificationEntryRetry(v=>v+1)} onReturn={onBack}/>;
     }
 
     if(fieldNavTarget?.page==="news" && venuePage==="news" && !enteredIdentity){
       return <VenueLeagueNewsPage matchType="LEAGUE" teams={[]} results={venueSeason?.results||[]} allEvents={venueSeason?.allEvents||[]} currentResults={venueSeason?.results||[]} currentEvents={venueSeason?.allEvents||[]} matchDayHistory={[]} playerPhotosByName={{}} members={[]} identity={null} activeClub={venue} activeClubId={venue?.id} fieldSeason={venueSeason} canManageFieldNews={false} initialPollOpen={fieldNavTarget.publication||null} onBack={onBack} onGoToSignIn={()=>setVenuePage("landing")}/>;
     }
+
+    if (portalClubIdentity && !enteredIdentity && !portalError) return null;
 
     if (portalClubIdentity && !enteredIdentity) {
       return (
@@ -6257,7 +6259,7 @@ export default function VenueEntryPage({
             ? () => setShowStaffApprovalPanel(true)
             : undefined
         }
-        onGoToEntryDev={() => setEnteredIdentity(null)}
+        onGoToEntryDev={() => portalClubIdentity?.clubId ? onBack?.() : setEnteredIdentity(null)}
       />
 
       {showEndMatchDayModal && canEndFieldMatchDay && (
@@ -6574,7 +6576,7 @@ export default function VenueEntryPage({
         <button type="button" aria-pressed={fieldTheme === "dark"}
           onClick={() => setFieldTheme("dark")}>Blue</button>
         <button type="button" aria-pressed={fieldTheme === "pearl"}
-          onClick={() => setFieldTheme("pearl")}>Crimson</button>
+          onClick={() => setFieldTheme("pearl")}>Theatre Red</button>
         <button type="button" aria-pressed={fieldTheme === "sandstone"}
           onClick={() => setFieldTheme("sandstone")}>Emerald</button>
 

@@ -1,6 +1,14 @@
 const valid=value=>typeof value==='string'&&/^[A-Za-z0-9_-]{1,150}$/.test(value);
 export function notificationDestination(data={}){
- if(['club_story','club_poll'].includes(data.type)||['club-story','club-poll'].includes(data.route)){
+ const clubPages={
+  match_day_squads_required:'squads',match_day_squads_urgent:'squads',
+  match_day_player_reminder:'squads',match_day_reminder:'squads',
+  squads_announced:'squads',squad_announcement:'squads',
+  payment_confirmation:'signup',payment_received_admin:'payments',
+ };
+ const page=clubPages[data.type] || ({squads:'squads',formations:'formations',payments:'payments',signup:'signup',highlights:'highlights'})[data.route];
+ if(page && valid(data.clubId))return {kind:'club-page',clubId:data.clubId,page,matchDayId:valid(data.matchDayId)?data.matchDayId:''};
+ if(['club_story' ,'club_poll'].includes(data.type)||['club-story','club-poll'].includes(data.route)){
   const id=data.storyId||data.pollId;
   return valid(data.clubId)&&valid(id)?{kind:'news',clubId:data.clubId,storyId:data.storyId||'',pollId:data.pollId||''}:null;
  }

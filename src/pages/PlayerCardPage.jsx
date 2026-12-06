@@ -3367,9 +3367,9 @@ export function PlayerCardPage({
                         <span className="chip-value">{p.statsScore10.toFixed(1)}/10</span>
                       </div>
                       <div className="fifa-chip">
-                        <span className="chip-label">{fieldCards !== null ? "Source" : "Peer"}</span>
+                        <span className="chip-label">{fieldCards !== null ? "Club baseline" : "Peer"}</span>
                         <span className="chip-value">
-                          {fieldCards !== null ? "Match performance" : p.peerScore10 != null
+                          {p.peerScore10 != null
                             ? `${p.peerScore10.toFixed(1)}/10`
                             : "Not rated yet"}
                         </span>

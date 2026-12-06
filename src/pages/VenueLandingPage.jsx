@@ -1601,7 +1601,7 @@ export default function VenueLandingPage({
               <button
                 type="button"
                 className="secondary-btn"
-                onClick={() => onGoToEntryDev?.()}
+                onClick={() => typeof onReturnToClub === "function" ? onReturnToClub() : onGoToEntryDev?.()}
                 style={{
                   minHeight: "30px",
                   padding: "0.28rem 0.68rem",
@@ -1611,7 +1611,7 @@ export default function VenueLandingPage({
                   whiteSpace: "nowrap",
                 }}
               >
-                👤 Change Profile
+                {typeof onReturnToClub === "function" ? "← Back to Club" : "👤 Change Profile"}
               </button>
             </div>
           </div>
