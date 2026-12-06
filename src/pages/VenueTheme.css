@@ -504,3 +504,48 @@
   0%, 100% { filter: brightness(1); }
   50% { filter: brightness(1.18); }
 }
+
+/* Theatre Red: clearer edges and filters in low-light viewing. */
+.app-root.app-root--field[data-field-theme="pearl"] .field-landing-page .landing-first-card {
+  border: 1px solid rgba(183,192,209,.35) !important;
+  box-shadow: 0 6px 18px #0002 !important;
+}
+.app-root.app-root--field[data-field-theme="pearl"] .field-landing-page .field-camera-tile {
+  border: 1px solid rgba(183,192,209,.45) !important;
+  box-shadow: 0 4px 12px #0002 !important;
+}
+.app-root.app-root--field[data-field-theme="pearl"] .venue-stats-card {
+  border: 1px solid rgba(183,192,209,.3) !important;
+}
+.app-root.app-root--field[data-field-theme="pearl"] .venue-stats-segment.segmented-toggle {
+  border: 1px solid rgba(183,192,209,.3) !important;
+  background: #152b43 !important;
+}
+.app-root.app-root--field[data-field-theme="pearl"] .venue-stats-segment.segmented-toggle > button.segmented-option {
+  background: #152b43 !important;
+  color: #e5efff !important;
+}
+.app-root.app-root--field[data-field-theme="pearl"] .venue-stats-segment.segmented-toggle > button.segmented-option.active {
+  background: linear-gradient(90deg,#22d3ee,#38bdf8,#6366f1) !important;
+  color: #000 !important;
+  font-weight: 800;
+}
+.app-root.app-root--field[data-field-theme="pearl"] .venue-stats-tabs > button.secondary-btn {
+  border: 1px solid rgba(183,192,209,.3) !important;
+  background: #152b43 !important;
+  color: #e5efff !important;
+}
+.app-root.app-root--field[data-field-theme="pearl"] .venue-stats-tabs > button.secondary-btn.active {
+  border-color: #86dfff !important;
+  background: linear-gradient(90deg,#22d3ee,#38bdf8,#6366f1) !important;
+  color: #000 !important;
+  font-weight: 800;
+}
+.app-root.app-root--field[data-field-theme="pearl"] :is(.venue-stats-tabs, .venue-stats-segment) > button:focus-visible,
+.app-root.app-root--field[data-field-theme="pearl"] .field-camera-tile:focus-visible {
+  outline: 2px solid #fff !important;
+  outline-offset: 3px;
+}
+.app-root.app-root--field[data-field-theme="pearl"] .venue-stats-segment > button:disabled {
+  opacity: .5;
+}
