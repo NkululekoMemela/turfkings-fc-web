@@ -5,6 +5,19 @@ import { LocalNotifications } from "@capacitor/local-notifications";
 import { doc, getDoc, serverTimestamp, setDoc } from "firebase/firestore";
 import { auth, db } from "../../firebaseConfig.js";
 
+// Deduplicate the retained native event and the pending launch fallback.
+const openedNotifications = new Map();
+async function routeNotification(notification, callback) {
+  const data=notification?.data||{};
+  if(data.recipientUid && data.recipientUid!==auth.currentUser?.uid)return;
+  const key=String(notification?.id || data.notificationKey || "") + ":" + String(data.type||"");
+  for(const [id,time] of openedNotifications)if(Date.now()-time>5000)openedNotifications.delete(id);
+  if(key!==":" && openedNotifications.has(key))return;
+  if(key!==":")openedNotifications.set(key,Date.now());
+  try {await callback?.(notification);}
+  catch(error){openedNotifications.delete(key);console.error("[NativePush] Notification navigation failed",error);}
+}
+
 const DEVICE_ID_KEY = "fanm_native_push_device_id_v1";
 
 const FieldNotifications = registerPlugin("FieldNotifications");
@@ -71,7 +84,7 @@ export async function initialiseNativePushNotifications({
   if(claims.cameraSession || !claims.email_verified)return () => {};
 
   const listenerHandles = [];
-  const onToastOpen=event=>onNotificationOpened?.(event.detail);
+  const onToastOpen=event=>routeNotification(event.detail,onNotificationOpened);
   window.addEventListener("fanm-notification-open",onToastOpen);
   listenerHandles.push({remove:()=>window.removeEventListener("fanm-notification-open",onToastOpen)});
   const deviceId = getOrCreateDeviceId();
@@ -79,7 +92,7 @@ export async function initialiseNativePushNotifications({
   if (Capacitor.getPlatform() === "android" &&
       Capacitor.isPluginAvailable("FieldNotifications")) {
     listenerHandles.push(await FieldNotifications.addListener(
-      "opened", notification => onNotificationOpened?.(notification)
+      "opened", notification => routeNotification(notification,onNotificationOpened)
     ));
   }
 
@@ -193,7 +206,7 @@ export async function initialiseNativePushNotifications({
           notification
         );
 
-        onNotificationOpened?.(notification);
+        routeNotification(notification,onNotificationOpened);
       }
     )
   );
@@ -208,7 +221,7 @@ export async function initialiseNativePushNotifications({
         );
 
         try {
-          onNotificationOpened?.(action.notification);
+          routeNotification(action.notification,onNotificationOpened);
         } catch (error) {
           console.error(
             "[NativePush] Notification routing failed:",

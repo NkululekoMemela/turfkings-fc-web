@@ -1,3 +1,4 @@
+import FieldCurtainReveal from "./components/FieldCurtainReveal.jsx";
 import useClubShopRelease from "./hooks/useClubShopRelease.js";
 import ExhibitionPaymentPage from "./components/ExhibitionPaymentPage.jsx";
 import {warmCachedCarouselLogos} from "./core/carouselLogoWarmup.mjs";
@@ -2668,6 +2669,12 @@ function MainApp() {
   const [selectedHomeClub, setSelectedHomeClub] = useState(null);
   const [selectedLeagueVenue, setSelectedLeagueVenue] = useState(null);
   const [portalOriginClubId, setPortalOriginClubId] = useState("");
+  const [clubReturnSplash,setClubReturnSplash]=useState(false);
+  const returnFromFieldToClub=()=>{
+    setLandingVisualReady(false);
+    setClubReturnSplash(true);
+    setPage(PAGE_LANDING);
+  };
   const [challengeInvitationOpen, setChallengeInvitationOpen] = useState(null);
   const [fieldNav, setFieldNav] = useState({ ready: false, page: "landing" });
   const fieldRefereeLockedRef=useRef(false);fieldRefereeLockedRef.current=fieldNav.refereeLocked===true;
@@ -2897,6 +2904,8 @@ function MainApp() {
       activeClubId,
       onNotificationOpened: async notification => {
         const data = notification?.data || {};
+        if (data.recipientUid && data.recipientUid !== auth.currentUser?.uid) return;
+
         if(data.type === "facebook_highlight_ready" && /^[a-f0-9]{64}$/.test(data.draftId||"")){
           if(data.recipientUid && data.recipientUid !== auth.currentUser?.uid)return;
           const url=new URL(window.location.href);url.searchParams.set("facebookReview",data.draftId);
@@ -2916,7 +2925,12 @@ function MainApp() {
           setNativeChatOpenRequest(null);
           setSessionMode("official");writeSessionModeIntent("official");setShowSessionSelector(false);
           if(directDestination.clubId!==activeClubId)setSelectedHomeClub(buildClubIdentity({id:directDestination.clubId}));
-          if(directDestination.kind==="challenge-invitation"){
+          if(directDestination.kind==="club-page"){
+            setNativePollOpenRequest(null);setNativeTicketOpenRequest(null);
+            const pages={squads:PAGE_SQUADS,formations:PAGE_FORMATIONS,payments:PAGE_MATCH_SIGNUP,signup:PAGE_MATCH_SIGNUP,highlights:PAGE_VIEW_HIGHLIGHTS};
+            setPage(pages[directDestination.page] || PAGE_LANDING);
+          }else if(directDestination.kind==="challenge-invitation"){
+
             setExhibitionDesk(null);
             setChallengeInvitationOpen({...directDestination,openedAt:Date.now()});
             setPage(PAGE_LANDING);
@@ -3023,8 +3037,8 @@ function MainApp() {
             setFieldNavTarget({
               page: data.type==="field_live_score" ? "liveSpectator" : data.type==="field_audit" ? "actionLog" : data.type==="field_match_day_squads" ? "squads" : ["field_chat","field_club_chat"].includes(data.type) ? "chat" : ["field_story","field_poll","field_winners_story_request"].includes(data.type) ? "news" : data.approvalKind === "banking_activation" ? "signup" : "landing",
               privateChat:data.type==="field_club_chat"?{clubId:String(data.clubId||""),openedAt:Date.now()}:null,
-              entryRequest:["field_live_score","field_chat","field_club_chat"].includes(data.type)?{
-                kind:data.type==="field_live_score"?"live_score":"chat",fixtureId:String(data.fixtureId||""),seasonId:String(data.seasonId||""),
+              entryRequest:!["field_story","field_poll"].includes(data.type)?{
+                kind:data.type==="field_live_score"?"live_score":"destination",fixtureId:String(data.fixtureId||""),seasonId:String(data.seasonId||""),
                 venueId,privateClubId:data.type==="field_club_chat"?String(data.clubId||""):"",
                 preferredClubId:activeClubId,preferredMemberId:identity?.memberId||"",openedAt:Date.now(),
               }:null,
@@ -3070,7 +3084,10 @@ function MainApp() {
           data.clubId || ""
         ).trim();
 
-        if (!notificationClubId) return;
+        if (!/^[A-Za-z0-9_-]{1,150}$/.test(notificationClubId)) return;
+        nativeStartupRoutedRef.current=true;setNativeStartupReady(true);
+        setSessionMode("official");writeSessionModeIntent("official");setShowSessionSelector(false);
+
 
         if (notificationClubId !== activeClubId) {
           setSelectedHomeClub(
@@ -9840,6 +9857,15 @@ function MainApp() {
         }
       `}</style>
 
+      {clubReturnSplash && page===PAGE_LANDING && <FieldCurtainReveal
+        ready={landingVisualReady && footballStateReady}
+        destination={activeClubName || "your Club"}
+        destinationKind="club"
+        onComplete={()=>{
+          setClubReturnSplash(false);
+          setPortalOriginClubId("");
+        }}
+      />}
       {IS_STAGING && <div className="tk-staging-badge">Testing Version</div>}
 
       {isAdminPreviewingAnotherRole && showAdminReclaimNudge && (
@@ -9967,10 +9993,11 @@ function MainApp() {
             } : null}
             onBack={() => fieldNav.refereeLocked
               ? setFieldNavTarget({page:"live",id:Date.now()})
-              : setPage(portalOriginClubId ? PAGE_LANDING : PAGE_LEAGUE_VENUES)}
+              : portalOriginClubId ? returnFromFieldToClub() : setPage(PAGE_LEAGUE_VENUES)}
           />
           </FieldRouteBoundary>
           </FieldPageFrame>
+          {portalOriginClubId && <FieldCurtainReveal key={selectedLeagueVenue?.id} ready={fieldNav.ready} destination={selectedLeagueVenue?.name || "your Field"}/> }
 
         </>
       )}
