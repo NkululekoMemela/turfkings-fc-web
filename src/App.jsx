@@ -1,3 +1,4 @@
+import FieldChatLauncher from "./components/FieldChatLauncher.jsx";
 import FieldCurtainReveal from "./components/FieldCurtainReveal.jsx";
 import useClubShopRelease from "./hooks/useClubShopRelease.js";
 import ExhibitionPaymentPage from "./components/ExhibitionPaymentPage.jsx";
@@ -11955,16 +11956,9 @@ function MainApp() {
               }
             />
             {fieldNav.page !== "chat" && !fieldNav.refereeLocked && (
-              <button
-                type="button"
-                className="field-chat-launcher"
-                aria-label="Open Field chat"
-                onClick={() =>
-                  setFieldNavTarget({ page: "chat", id: Date.now() })
-                }
-              >
-                <span aria-hidden="true">💬</span>
-              </button>
+              <FieldChatLauncher onOpen={() =>
+                setFieldNavTarget({ page: "chat", id: Date.now() })
+              } />
             )}
           </>
         )}
