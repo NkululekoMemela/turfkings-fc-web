@@ -142,7 +142,7 @@ public final class FanmNotificationPresenter {
         return bitmap;
     }
 
-    private static Bitmap sourcePlaceholder(String name) {
+    static Bitmap sourcePlaceholder(String name) {
         Bitmap result = Bitmap.createBitmap(192, 192, Bitmap.Config.ARGB_8888);
         Canvas canvas = new Canvas(result);
         Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
@@ -198,7 +198,7 @@ public final class FanmNotificationPresenter {
         }
         if (count < 2) { manager.cancel(SUMMARY_ID); return; }
         manager.notify(SUMMARY_ID, new NotificationCompat.Builder(context, channelId)
-            .setSmallIcon(context.getApplicationInfo().icon).setContentTitle("5 Asides Near Me")
+            .setSmallIcon(R.drawable.ic_stat_fanm).setContentTitle("5 Asides Near Me")
             .setContentText(count + " conversations and updates").setStyle(lines)
             .setGroup(GROUP).setGroupSummary(true).setGroupAlertBehavior(NotificationCompat.GROUP_ALERT_CHILDREN)
             .setOnlyAlertOnce(true).setSilent(true).setContentIntent(tap).setAutoCancel(true).build());
@@ -289,6 +289,9 @@ public final class FanmNotificationPresenter {
             if (squads.length() == 0) return false;
             RemoteViews view = new RemoteViews(context.getPackageName(), R.layout.fanm_squad_notification);
             view.setTextViewText(R.id.fanm_squad_title, title);
+            String nextMatch = data.optString("nextMatchLabel", "").trim();
+            view.setTextViewText(R.id.fanm_squad_next_match, nextMatch);
+            view.setViewVisibility(R.id.fanm_squad_next_match, nextMatch.isEmpty() ? View.GONE : View.VISIBLE);
             view.setTextViewText(R.id.fanm_squad_left, squadList(squads.getJSONObject(0)));
             view.setViewVisibility(R.id.fanm_squad_right, squads.length() > 1 ? View.VISIBLE : View.GONE);
             if (squads.length() > 1) view.setTextViewText(R.id.fanm_squad_right, squadList(squads.getJSONObject(1)));
@@ -333,7 +336,7 @@ public final class FanmNotificationPresenter {
             PendingIntent tap=PendingIntent.getActivity(context,id,intent,PendingIntent.FLAG_UPDATE_CURRENT|PendingIntent.FLAG_IMMUTABLE);
             Bundle extras=new Bundle();extras.putString(THREAD,thread.toString());extras.putString(EVENT,event);
             NotificationCompat.Builder builder=new NotificationCompat.Builder(context,channelId)
-                .setSmallIcon(context.getApplicationInfo().icon).setContentTitle(title).setContentText(body)
+                .setSmallIcon(R.drawable.ic_stat_fanm).setContentTitle(title).setContentText(body)
                 .setContentIntent(tap).setAutoCancel(true).setOnlyAlertOnce(false)
                 .setGroup(GROUP).setGroupAlertBehavior(NotificationCompat.GROUP_ALERT_CHILDREN)
                 .setPriority(NotificationCompat.PRIORITY_HIGH).addExtras(extras);
@@ -341,15 +344,19 @@ public final class FanmNotificationPresenter {
             else builder.setStyle(new NotificationCompat.BigTextStyle().setBigContentTitle(title).bigText(body)
                 .setSummaryText(data.optString("sourceName", "5 Asides Near Me")));
             final boolean hasSquadPreview = !chat && squadPreview(context, builder, data, title);
+            final boolean hasMatchPreview = !chat && !hasSquadPreview && FanmMatchNotificationLayout.supports(data);
+            final RemoteViews matchSmall = hasMatchPreview ? FanmMatchNotificationLayout.create(context, data, false, null) : null;
+            final RemoteViews matchBig = hasMatchPreview ? FanmMatchNotificationLayout.create(context, data, true, null) : null;
+            if (hasMatchPreview) FanmMatchNotificationLayout.apply(builder, matchSmall, matchBig);
             builder.setLargeIcon(sourcePlaceholder(data.optString("sourceName",data.optString("clubName","FANM"))));
             if(chat && cachedPortrait!=null && !teamChat)builder.setLargeIcon(cachedPortrait);
             manager.notify(id,builder.build());summary(context,manager,tap,channelId);
             PICTURES.execute(()->{
                 try {
-                    Bitmap portrait=notificationPicture(data.optString("senderPhotoUrl",""),true);
-                    Bitmap group=(!chat||teamChat||portrait==null)?notificationPicture(data.optString("groupLogoUrl",""),false):null;
+                    Bitmap portrait=hasMatchPreview?null:notificationPicture(data.optString("senderPhotoUrl",""),true);
+                    Bitmap group=!hasMatchPreview&&(!chat||teamChat||portrait==null)?notificationPicture(data.optString("groupLogoUrl",""),false):null;
                     if(teamChat && group==null)group=flagBadge(data.optString("groupFlag",""));
-                    Bitmap content=chat?null:notificationPicture(data.optString("contentImageUrl",""),false,720);
+                    Bitmap content=chat||hasMatchPreview?null:notificationPicture(data.optString("contentImageUrl",""),false,720);
                     if(teamChat){if(group!=null)builder.setLargeIcon(group);}
                     else if(portrait!=null)builder.setLargeIcon(portrait);else if(group!=null)builder.setLargeIcon(group);
                     String badge=data.optString("badge","");
@@ -358,8 +365,15 @@ public final class FanmNotificationPresenter {
                         if(bitmap!=null)builder.setLargeIcon(framedBadge(bitmap));
                     }catch(Exception ignored){}
                     if(chat)chatPreview(context,builder,thread,data.optString("sourceName",title),portrait);
-                    else if(!hasSquadPreview && content!=null)builder.setStyle(new NotificationCompat.BigPictureStyle().bigPicture(content).setSummaryText(body));
-                    if("club_exhibition_invitation".equals(data.optString("type"))){
+                    else if(!hasSquadPreview && !hasMatchPreview && content!=null)builder.setStyle(new NotificationCompat.BigPictureStyle().bigPicture(content).setSummaryText(body));
+                    if (hasMatchPreview) {
+                        Bitmap home = notificationPicture(FanmMatchNotificationLayout.homeLogo(data), false);
+                        Bitmap away = notificationPicture(FanmMatchNotificationLayout.awayLogo(data), false);
+                        FanmMatchNotificationLayout.logos(matchSmall, home, away);
+                        FanmMatchNotificationLayout.logos(matchBig, home, away);
+                        FanmMatchNotificationLayout.apply(builder, matchSmall, matchBig);
+                    }
+                    if(!hasMatchPreview && "club_exhibition_invitation".equals(data.optString("type"))){
                         Bitmap home=notificationPicture(data.optString("homeCrestUrl",""),false);
                         Bitmap away=notificationPicture(data.optString("awayCrestUrl",""),false);
                         if(home==null)home=sourcePlaceholder(data.optString("homeClubName","Home"));

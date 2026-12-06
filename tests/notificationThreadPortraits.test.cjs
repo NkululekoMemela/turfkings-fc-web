@@ -2,7 +2,7 @@ const test=require('node:test'),assert=require('node:assert/strict');
 const fs=require('node:fs'),path=require('node:path'),os=require('node:os'),{execFileSync}=require('node:child_process');
 test('expanded preview explicitly displays the same player bitmap, without Android initial avatars',()=>{
  const root=path.join(__dirname,'..'),source=fs.readFileSync(path.join(root,'android/app/src/main/java/com/fiveasidesnearme/app/FanmNotificationPresenter.java'),'utf8');
- const start=source.indexOf('    private static CharSequence previewText('),end=source.indexOf('    public static synchronized void show(',start);assert(start>=0&&end>start);
+ const start=source.indexOf('    private static CharSequence previewText('),end=source.indexOf('    private static Bitmap squadCard(',start);assert(start>=0&&end>start);
  assert(!source.includes('new Person.Builder'));assert(!source.includes('MessagingStyle'));
  assert(source.includes('chatPreview(context,builder,thread,data.optString("sourceName",title),portrait)'));
  assert(source.includes('else if(portrait!=null)builder.setLargeIcon(portrait)'));

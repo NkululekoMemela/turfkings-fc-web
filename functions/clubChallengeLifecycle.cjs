@@ -63,6 +63,7 @@ async function deliverInvitations(snapshot) {
         type:"club_exhibition_invitation",clubId:own.id,fixtureId:match.fixtureId,
         messageId:`${match.fixtureId}-invite-${match.revision||1}`,sourceName:own.name,groupLogoUrl:own.image,
         homeCrestUrl:profiles[0].image,awayCrestUrl:profiles[1].image,homeClubName:profiles[0].name,awayClubName:profiles[1].name,
+        kickoffLabel:String(match.proposedKickoff||""),matchDateLabel:String(match.proposedDate||""),venueName:String(match.venueName||""),matchStatusLabel:"Invitation",
       }});
   }
 }
@@ -98,6 +99,7 @@ exports.notifyClubChallengeLifecycle = onDocumentUpdated({region, document: `${C
     await reliableBatch({db, messaging, tokenRecords, title, body, data: {
       type: `club_exhibition_${type}`, clubId: club.id, messageId: `${match.fixtureId}-${at}`,
       fixtureId: match.fixtureId, eventAtMs: at, homeCrestUrl: match.home.logoUrl, awayCrestUrl: match.away.logoUrl,
+      homeClubName:match.home.name,awayClubName:match.away.name,kickoffLabel:String(match.proposedKickoff||""),matchDateLabel:String(match.proposedDate||""),venueName:String(match.venueName||""),matchStatusLabel:title,
       sourceName: club.name, groupLogoUrl: club.logoUrl,
     }});
   }));

@@ -1808,6 +1808,8 @@ export default function VenueLandingPage({
             <button
               type="button"
               onClick={() => onOpenHighlightsCamera?.()}
+              className="field-camera-tile"
+              aria-label="Open match camera"
               style={{
                 gridColumn: "1",
                 ...tileButtonStyle(isMobile, {
@@ -2005,6 +2007,8 @@ export default function VenueLandingPage({
               <button
                 type="button"
                 onClick={() => onOpenHighlightsCamera?.()}
+                className="field-camera-tile"
+                aria-label="Open match camera"
                 style={{
                 gridColumn: "1",
                   ...tileButtonStyle(isMobile, {
