@@ -1,0 +1,7 @@
+.field-chat-launcher { touch-action: none; user-select: none; -webkit-user-select: none; transition: opacity .4s ease; }
+.field-chat-launcher.is-idle { opacity: .35; }
+.field-chat-launcher:focus-visible, .field-chat-launcher.is-dragging { opacity: 1; }
+.field-chat-launcher.is-dragging { cursor: grabbing; transition: none; }
+.field-chat-launcher:focus-visible { outline: 2px solid #fff; outline-offset: 3px; }
+@media (prefers-reduced-motion: reduce) { .field-chat-launcher { transition: none; } }
+@media (hover: hover) { .field-chat-launcher:hover { opacity: 1; } }

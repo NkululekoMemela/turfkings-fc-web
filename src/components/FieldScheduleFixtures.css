@@ -103,3 +103,35 @@
 
 .field-fixtures .field-fixtures-download{display:flex;flex-wrap:wrap;gap:8px;align-items:center;}
 .field-fixtures-export::before{display:inline;font-size:16px;margin:0 6px 0 0;}
+
+/* Match days start expanded. Native summary controls support keyboard use. */
+.field-fixture-day { margin-top: 18px; }
+.field-fixture-day > summary { cursor: pointer; padding: 10px 0; color: #f8fafc; font-weight: 750; }
+.field-fixture-day > summary small { font-weight: 400; font-size: 11px; color: #c8c2cc; margin-left: 10px; }
+.field-fixture-day > summary:focus-visible { outline: 2px solid #7dd3fc; outline-offset: 4px; border-radius: 4px; }
+.field-fixture-card.is-upcoming, .field-fixture-card.is-live { border-color: #6bc8f3; box-shadow: 0 0 0 1px #38bdf826, 0 6px 18px #0003; }
+.field-completed-fixture { margin: 10px 0 14px; perspective: 1000px; }
+.field-completed-fixture__turn { display: grid; transform-style: preserve-3d; transition: transform .65s cubic-bezier(.4,0,.2,1); }
+.field-completed-fixture.is-score .field-completed-fixture__turn { transform: rotateY(180deg); }
+.field-completed-fixture__face { grid-area: 1 / 1; min-width: 0; backface-visibility: hidden; -webkit-backface-visibility: hidden; }
+.field-completed-fixture__front { transform: rotateY(0deg); }
+.field-completed-fixture__front .field-fixture-card { margin: 0; height: 100%; box-sizing: border-box; opacity: .5; box-shadow: none; }
+.field-completed-fixture__back { transform: rotateY(180deg); }
+.field-completed-fixture .field-fixture-result {
+  display: flex; flex-direction: column; justify-content: center; gap: 12px; width: 100%; height: 100%;
+  padding: 14px; margin: 0; border: 1px solid #9a9ba530; border-radius: 16px;
+  background: linear-gradient(145deg,#20232c,#171820); color: #e1e1e7;
+  font: inherit; cursor: pointer; box-shadow: none; text-align: center;
+}
+.field-fixture-result__meta { display: flex; justify-content: space-between; gap: 8px; color: #b4b3be; font-size: 10px; text-transform: uppercase; letter-spacing: .05em; }
+.field-fixture-result__score { display: grid; grid-template-columns: minmax(0,1fr) auto minmax(0,1fr); align-items: center; gap: 12px; }
+.field-fixture-result__score img { width: 42px; height: 42px; object-fit: contain; }
+.field-fixture-result__score strong { font-size: clamp(26px,7vw,38px); line-height: 1.1; font-weight: 800; }
+.field-fixture-result__score small { font-size: .65em; margin: 0 10px; color: #a4a3b0; }
+.field-fixture-result__names { display: grid; grid-template-columns: 1fr 1fr; gap: 20px; font-size: 12px; overflow-wrap: anywhere; }
+.field-fixture-result__hint { color: #b4b3be; font-size: 11px; }
+.field-completed-fixture .field-fixture-flip-toggle { display: block; margin: 3px 0 0 auto; padding: 5px 2px; min-height: 30px; border: 0; background: transparent; color: #b4b3be; font: inherit; font-size: 11px; cursor: pointer; }
+.field-fixture-result:focus-visible, .field-fixture-flip-toggle:focus-visible { outline: 2px solid #7dd3fc; outline-offset: 3px; }
+@media (prefers-reduced-motion: reduce) {
+  .field-completed-fixture__turn { transition: none; }
+}
