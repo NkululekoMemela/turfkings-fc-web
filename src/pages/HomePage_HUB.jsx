@@ -2098,6 +2098,27 @@ export default function HomePage_HUB({
         </div>
       ) : null}
 
+
+      <div
+        aria-label="Public booking policies"
+        style={{
+          padding: "18px 16px",
+          textAlign: "center",
+          background: "transparent",
+          color: "#c8d9e5",
+          fontSize: 13,
+          lineHeight: 1.7,
+        }}
+      >
+        <a href="/terms.html" style={{ color: "#8ce5c1" }}>
+          Terms and Conditions · Refunds · Cancellation · Delivery
+        </a>
+        <br />
+        <a href="mailto:support@5asidesnearme.com"
+          style={{ color: "#c8d9e5" }}>
+          Contact 5 Asides Near Me support
+        </a>
+      </div>
     </main>
   );
 }

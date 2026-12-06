@@ -2616,12 +2616,12 @@ const FANM_ENVIRONMENT_BADGE = FANM_DEVELOPMENT_DEPLOYMENT
     : null;
 
 export default function App() {
-  const shopReleased=useClubShopRelease();
   useEffect(()=>{warmCachedCarouselLogos(activeFirebaseProjectId);},[]);
   return <FieldRecoveryGate><MainApp /></FieldRecoveryGate>;
 }
 
 function MainApp() {
+  const shopReleased=useClubShopRelease();
   const [nearbyClubRequest, setNearbyClubRequest] = useState(false);
 
 
