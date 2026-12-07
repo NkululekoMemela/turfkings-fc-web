@@ -16,13 +16,19 @@ export async function prepareLogoImage(file) {
 
 export async function prepareCarouselLogo(dataUrl) {
  const image = new Image();
+ if(/^https?:\/\//i.test(dataUrl))image.crossOrigin="anonymous";
  image.src = dataUrl;
  await image.decode();
- const scale = Math.min(1, 216 / Math.max(image.width, image.height));
- const canvas = document.createElement("canvas");
- canvas.width = Math.max(1, Math.round(image.width * scale));
- canvas.height = Math.max(1, Math.round(image.height * scale));
- canvas.getContext("2d").drawImage(image, 0, 0, canvas.width, canvas.height);
- const thumbnail = canvas.toDataURL("image/webp", .78);
- return /^data:image\/webp;base64,/.test(thumbnail) && thumbnail.length <= 24000 ? thumbnail : "";
+ // Retain the real artwork even when the first thumbnail exceeds the document budget.
+ for(const limit of [324,270,216,180,144]){
+  const scale=Math.min(1,limit/Math.max(image.width,image.height));
+  const canvas=document.createElement("canvas");
+  canvas.width=Math.max(1,Math.round(image.width*scale));canvas.height=Math.max(1,Math.round(image.height*scale));
+  canvas.getContext("2d").drawImage(image,0,0,canvas.width,canvas.height);
+  for(const quality of [.9,.82,.74]){
+   const thumbnail=canvas.toDataURL("image/webp",quality);
+   if(/^data:image\/webp;base64,/.test(thumbnail)&&thumbnail.length<=24000)return thumbnail;
+  }
+ }
+ return "";
 }

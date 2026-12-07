@@ -1,0 +1,12 @@
+.hub-merchant__eyebrow{font-size:11px;font-weight:800;letter-spacing:.1em;color:#0369a1}
+.hub-merchant__choices{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;margin:18px 0}
+.hub-merchant__choices button{display:grid;align-content:center;gap:7px;min-height:110px;padding:16px;border-radius:16px;border:1px solid #b9cbdc;background:#f1f5f9;color:#0f172a;text-align:left;white-space:normal}
+.hub-merchant__choices button[aria-pressed=true]{background:linear-gradient(135deg,#0ea5e9,#2563eb);border-color:#38bdf8;color:#fff;box-shadow:0 5px 18px #0284c72b}
+.hub-merchant__choices button:focus-visible,.hub-merchant a:focus-visible{outline:3px solid #38bdf8;outline-offset:3px}
+.hub-merchant__choices small{line-height:1.5}
+.hub-merchant__guidance{padding:16px;border:1px solid #cbd5e1;border-radius:16px;background:#f8fafc;color:#172b42;margin-bottom:18px;line-height:1.6}
+.hub-merchant__guidance p{margin:6px 0 12px}.hub-merchant__guidance a{display:inline-block;color:#075985;font-weight:700;margin-right:18px}
+.hub-merchant__consent{display:flex;gap:10px;align-items:flex-start;line-height:1.55}.hub-merchant__consent input{width:19px!important;min-width:19px;height:19px;margin-top:3px;accent-color:#0284c7}
+.hub-merchant__privacy{font-size:12px;line-height:1.65;margin:16px 0}
+.hub-merchant__status{display:grid;gap:6px;padding:15px;border:1px solid #7dd3fc;border-radius:14px;background:#e0f2fe;color:#0c4a6e;line-height:1.5}
+@media(max-width:520px){.hub-merchant__choices{grid-template-columns:1fr}.hub-merchant__choices button{min-height:86px}}

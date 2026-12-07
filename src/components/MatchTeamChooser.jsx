@@ -1,10 +1,10 @@
+import ReadyCrest from "./ReadyCrest.jsx";
 import { FANM_NATIONAL_TEAMS, FANM_PRO_CLUBS } from "../data/fanm/fanmTeamLibrary.js";
-import React, { useState } from "react";
+import React from "react";
 import FriendlyKitShield from "./FriendlyKitShield.jsx";
 import "./MatchTeamChooser.css";
 
 function TeamBadge({ team, ringColour, fallbackTone }) {
-  const [failedUrl, setFailedUrl] = useState("");
   const name = String(team?.name || team?.label || "Team");
   const normalize = value => String(value || "").trim().toLowerCase();
   const library = [...FANM_NATIONAL_TEAMS, ...FANM_PRO_CLUBS];
@@ -18,12 +18,16 @@ function TeamBadge({ team, ringColour, fallbackTone }) {
     identity?.fantasyLogo32, identity?.logo32,
   ].find(value => typeof value === "string" && value.trim());
   const flag = team?.flag || identity?.flag;
+  const kitName = normalize(team?.id || team?.label || team?.name);
+  const kitTone = !logo && !flag && fallbackTone &&
+    (!team || kitName === "dark" || kitName === "light")
+    ? (kitName === "dark" || kitName === "light" ? kitName : fallbackTone) : "";
   const initials = name.split(/\s+/).filter(Boolean)
     .slice(0, 2).map(word => word[0]).join("").toUpperCase();
   return (
     <span className="match-team-chooser__badge" style={ringColour ? {"--fixture-kit-ring": ringColour} : undefined} aria-hidden="true">
-      {!team && fallbackTone ? <FriendlyKitShield tone={fallbackTone}/> : logo && logo !== failedUrl
-        ? <img src={logo} alt="" onError={() => setFailedUrl(logo)} />
+      {kitTone ? <FriendlyKitShield tone={kitTone}/> : logo
+        ? <ReadyCrest src={logo} fallback={initials||'FC'}/>
         : flag
         ? <span className="match-team-chooser__flag">{flag}</span>
         : <svg viewBox="0 0 64 72" fill="none">

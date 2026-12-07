@@ -1,3 +1,5 @@
+import FieldResumeStatus from "../components/FieldResumeStatus.jsx";
+import {warmCrest} from "../core/crestImages.mjs";
 import {flushSync} from "react-dom";
 import FieldStartingBooth from "../components/FieldStartingBooth.jsx";
 import FieldSeasonCelebration from "../components/FieldSeasonCelebration.jsx";
@@ -799,6 +801,17 @@ export default function VenueEntryPage({
     const timer=setTimeout(()=>setVenuePageState("live"),FIELD_BOOTH_RETURN_MS);
     return()=>clearTimeout(timer);
   },[boothControl,venuePage]);
+  const fieldResumeOfficialRef = useRef(false);
+  const fieldResumeAttemptRef = useRef("");
+  const [fieldResumeStatus, setFieldResumeStatus] = useState(() => {
+    const user=auth.currentUser;
+    if(portalClubIdentity||fieldNavTarget?.entryRequest||!user?.uid||!user.emailVerified||!venue?.id)return "";
+    try {
+      const hint=JSON.parse(localStorage.getItem(fieldEntryMemoryKey(activeFirebaseProjectId,venue.id,user.uid))||'null');
+      return hint?.kind==='staff'||hint?.kind==='club'?'loading':'';
+    } catch { return ''; }
+  });
+  const [fieldResumeRetry, setFieldResumeRetry] = useState(0);
   const [fieldSessionChoice, setFieldSessionChoice] = useState(()=>fieldNavTarget?.entryRequest ? "official" : "choose");
   const [fieldPracticeSession, setFieldPracticeSession] = useState(null);
   const [practiceStartRequest, setPracticeStartRequest] = useState(0);
@@ -814,7 +827,7 @@ export default function VenueEntryPage({
   const [videoFixtureFocus,setVideoFixtureFocus]=useState('');
 
   useEffect(() => {
-    setFieldSessionChoice(fieldNavTarget?.entryRequest ? "official" : "choose");
+    setFieldSessionChoice(fieldNavTarget?.entryRequest || fieldResumeOfficialRef.current ? "official" : "choose");
     setFieldPracticeSession(null);
     setVenuePage("landing");
     setPracticePage("landing");
@@ -855,6 +868,43 @@ export default function VenueEntryPage({
     try{localStorage.setItem(fieldEntryMemoryKey(activeFirebaseProjectId,venue.id,currentUser.uid),JSON.stringify(hint));}catch{}
   },[enteredIdentity,currentUser?.uid,venue?.id]);
 
+  // A remembered hint selects a profile; current membership still authorises entry.
+  useEffect(() => {
+    if (portalClubIdentity || fieldNavTarget?.entryRequest || enteredIdentity ||
+        !venue?.id || !currentUser?.uid || !currentUser.emailVerified) return;
+    const attemptKey = `${currentUser.uid}:${venue.id}`;
+    if (fieldResumeAttemptRef.current === attemptKey) return;
+    fieldResumeAttemptRef.current = attemptKey;
+    let hint;
+    try {
+      hint = JSON.parse(localStorage.getItem(
+        fieldEntryMemoryKey(activeFirebaseProjectId, venue.id, currentUser.uid)
+      ) || 'null');
+    } catch { return; }
+    if (hint?.kind !== 'staff' && hint?.kind !== 'club') return;
+    let active = true;
+    setFieldResumeStatus('loading');
+    enterFieldFromNotification(venue, {}).then(identity => {
+      if (!active || auth.currentUser?.uid !== identity.uid) return;
+      fieldResumeOfficialRef.current = true;
+      setEnteredIdentity(identity);
+      setFieldSessionChoice('official');
+      setVenuePage('landing');
+      setFieldResumeStatus('');
+    }).catch(error => {
+      if (active) setFieldResumeStatus(error.message || 'Could not restore your Field access.');
+    });
+    return () => { active = false; };
+  }, [venue?.id, currentUser?.uid, currentUser?.emailVerified, enteredIdentity,
+      portalClubIdentity, fieldNavTarget?.entryRequest, fieldResumeRetry]);
+
+  const returnToFieldEntry = () => {
+    fieldResumeAttemptRef.current = `${currentUser?.uid}:${venue?.id}`;
+    fieldResumeOfficialRef.current = false;
+    setFieldResumeStatus("");
+    setEnteredIdentity(null);
+  };
+
   const [fieldClubProfiles, setFieldClubProfiles] = useState({});
   const fieldClubIdsKey = JSON.stringify([...new Set([
     ...(venueSeason?.clubIds || []),
@@ -877,7 +927,10 @@ export default function VenueEntryPage({
         return [id, buildClubIdentity({ id })];
       }
     })).then(entries => {
-      if (!cancelled) setFieldClubProfiles(Object.fromEntries(entries));
+      if (!cancelled) {
+        for(const [,club] of entries) void warmCrest(club.logoUrl||club.logo||'');
+        setFieldClubProfiles(Object.fromEntries(entries));
+      }
     });
     return () => { cancelled = true; };
   }, [venue?.id, fieldClubIdsKey]);
@@ -5351,8 +5404,14 @@ export default function VenueEntryPage({
   };
 
 
+    if (!portalClubIdentity && !fieldNavTarget?.entryRequest && !enteredIdentity && fieldResumeStatus) {
+      return <FieldResumeStatus
+        error={fieldResumeStatus === 'loading' ? '' : fieldResumeStatus}
+        onRetry={() => { fieldResumeAttemptRef.current = ""; setFieldResumeRetry(value => value + 1); }}
+        onReturn={onBack}/>;
+    }
     if(fieldNavTarget?.entryRequest && !enteredIdentity){
-      return <FieldTravelSplash destination={venue?.name||"your Field"} status={notificationEntryStatus} failed={Boolean(notificationEntryStatus)} onRetry={()=>setNotificationEntryRetry(v=>v+1)} onReturn={onBack}/>;
+      return <FieldResumeStatus error={notificationEntryStatus} onRetry={()=>setNotificationEntryRetry(v=>v+1)} onReturn={onBack}/>;
     }
 
     if(fieldNavTarget?.page==="news" && venuePage==="news" && !enteredIdentity){
@@ -5630,7 +5689,7 @@ export default function VenueEntryPage({
           canManageFieldNews={isFieldAdministrator}
           initialPollOpen={fieldNavTarget?.publication || null}
           onBack={() => setVenuePage("landing")}
-          onGoToSignIn={() => setEnteredIdentity(null)}
+          onGoToSignIn={returnToFieldEntry}
         />
       );
     }
@@ -6259,7 +6318,7 @@ export default function VenueEntryPage({
             ? () => setShowStaffApprovalPanel(true)
             : undefined
         }
-        onGoToEntryDev={() => portalClubIdentity?.clubId ? onBack?.() : setEnteredIdentity(null)}
+        onGoToEntryDev={() => portalClubIdentity?.clubId ? onBack?.() : returnToFieldEntry()}
       />
 
       {showEndMatchDayModal && canEndFieldMatchDay && (

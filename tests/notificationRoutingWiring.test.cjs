@@ -11,3 +11,12 @@ for(const [type,expected]of [['club_story','news'],['club_poll','news'],['match_
  assert.equal(ref.current,true);assert.equal(state.setNativeStartupReady,true);assert.equal(state.setPage,expected);assert.equal(state.setSessionMode,'official');assert.equal(state.setShowSessionSelector,false);assert.equal(state.setSelectedHomeClub.id,'other');
  assert.equal(expected==='news'?state.setNativePollOpenRequest.storyId:state.setNativeTicketOpenRequest.creditId,expected==='news'?'story':'credit');
 });
+
+for(const type of ['club_chat','club_team_chat'])test(`${type} opens the chat page directly rather than visiting landing`,()=>{
+ const begin=app.indexOf('        const opensClubChat ='),finish=app.indexOf('        } finally {',begin);
+ assert(begin>=0&&finish>begin);
+ const state={},context={data:{type,clubId:'club',teamId:'team',messageId:'message'},activeClubId:'club',Date,nativeStartupRoutedRef:{current:false},PAGE_CLUB_CHAT:'chat',PAGE_LANDING:'landing',PAGE_SHOP:'shop'};
+ for(const name of ['setNativeStartupReady','setSessionMode','writeSessionModeIntent','setShowSessionSelector','setNativePollOpenRequest','setPage','setNativeChatOpenRequest'])context[name]=value=>state[name]=value;
+ vm.runInNewContext('(function(){'+app.slice(begin,finish)+'})()',context);
+ assert.equal(state.setPage,'chat');assert.equal(state.setNativeChatOpenRequest.messageId,'message');assert.equal(state.setNativeChatOpenRequest.type,type);
+});

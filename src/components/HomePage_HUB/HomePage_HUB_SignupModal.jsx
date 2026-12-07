@@ -1,6 +1,9 @@
 // src/components/HomePage_HUB/HomePage_HUB_SignupModal.jsx
 
 import React, { useMemo, useState } from "react";
+import HomePage_HUB_MerchantRegistration from "./HomePage_HUB_MerchantRegistration.jsx";
+import {merchantDraftError,merchantSubmission} from "../../core/clubMerchantRegistration.mjs";
+import {submitClubMerchant} from "../../storage/clubMerchantsGateway.js";
 import HomePage_HUB_ClubRegisterForm from "./HomePage_HUB_ClubRegisterForm";
 import HomePage_HUB_LogoGenerator from "./HomePage_HUB_LogoGenerator";
 import HomePage_HUB_CaptainVerification from "./HomePage_HUB_CaptainVerification";
@@ -45,6 +48,8 @@ export default function HomePage_HUB_SignupModal({
 }) {
   const [mode, setMode] = useState("choice");
   const [step, setStep] = useState(1);
+  const [merchantDraft,setMerchantDraft] = useState({mode:"later"});
+  const [createdClubPending,setCreatedClubPending] = useState(null);
   const [clubDraft, setClubDraft] = useState(INITIAL_CLUB_DRAFT);
   const [logoDraft, setLogoDraft] = useState({});
   const [captainVerificationConfirmed, setCaptainVerificationConfirmed] = useState(false);
@@ -106,6 +111,8 @@ export default function HomePage_HUB_SignupModal({
     setCaptainVerificationConfirmed(false);
     setPendingCreatedClubId("");
     setMediaSetupPending(false);
+    setMerchantDraft({mode:"later"});
+    setCreatedClubPending(null);
     onClose?.();
   }
 
@@ -144,11 +151,12 @@ export default function HomePage_HUB_SignupModal({
       }
     }
 
+    if (stepNumber === 4) return merchantDraftError(merchantDraft);
     return "";
   }
 
   function validateBeforeSubmit() {
-    return validateStep(1) || validateStep(3);
+    return validateStep(1) || validateStep(3) || validateStep(4);
   }
 
   function goToStep(nextStep) {
@@ -178,10 +186,11 @@ export default function HomePage_HUB_SignupModal({
 
     if (validationError) {
       setErrorText(validationError);
-      setStep(1);
+      setStep(merchantDraftError(merchantDraft) ? 4 : 1);
       return;
     }
 
+    let savedClub = createdClubPending;
     try {
       setSubmitting(true);
 
@@ -207,25 +216,12 @@ export default function HomePage_HUB_SignupModal({
         paymentCollectionMode: "founder_programme_free",
       };
 
-      if (mediaSetupPending && pendingCreatedClubId) {
-        const completedClub = await updateHomePageHubClub({
-          clubId: pendingCreatedClubId,
-          clubDraft: preparedClubDraft,
-          logoDraft,
-          bankingDraft: preparedBankingDraft,
-        });
-
-        onClubCreated?.(completedClub);
-        resetAndClose();
-        return;
+      let createdClub = savedClub;
+      if (!createdClub) {
+        createdClub = mediaSetupPending && pendingCreatedClubId
+          ? await updateHomePageHubClub({clubId:pendingCreatedClubId,clubDraft:preparedClubDraft,logoDraft,bankingDraft:preparedBankingDraft})
+          : await createHomePageHubClub({clubId,clubDraft:preparedClubDraft,logoDraft,bankingDraft:preparedBankingDraft});
       }
-
-      const createdClub = await createHomePageHubClub({
-        clubId,
-        clubDraft: preparedClubDraft,
-        logoDraft,
-        bankingDraft: preparedBankingDraft,
-      });
 
       if (createdClub?.mediaSetupPending) {
         setPendingCreatedClubId(createdClub.id || clubId);
@@ -237,6 +233,12 @@ export default function HomePage_HUB_SignupModal({
         return;
       }
 
+      savedClub = createdClub;
+      setCreatedClubPending(createdClub);
+      setMediaSetupPending(false);
+      if (merchantDraft.mode === "connect") {
+        await submitClubMerchant(createdClub.id || pendingCreatedClubId || clubId, merchantSubmission(merchantDraft));
+      }
       onClubCreated?.(createdClub);
       resetAndClose();
     } catch (error) {
@@ -248,7 +250,9 @@ export default function HomePage_HUB_SignupModal({
       );
 
       setErrorText(
-        mediaSetupPending
+        savedClub
+          ? "Your Club was created. Its Payfast registration could not be saved: " + (error?.message || "Please retry, or choose Set it up later.")
+          : mediaSetupPending
           ? "Your club is safe, but the badge still could not be saved. Please try again."
           : error?.message ||
               "Failed to create club. Check Firebase permissions and try again."
@@ -311,13 +315,13 @@ export default function HomePage_HUB_SignupModal({
         {mode === "register" ? (
           <>
             <div className="hub-stepper" aria-label="Club registration steps">
-              {[1, 2, 3].map((item) => (
+              {[1, 2, 3, 4].map((item) => (
                 <button
                   key={item}
                   type="button"
                   className={step === item ? "is-active" : ""}
                   onClick={() => goToStep(item)}
-                  disabled={submitting}
+                  disabled={submitting || Boolean(createdClubPending)}
                 >
                   {item}
                 </button>
@@ -349,13 +353,17 @@ export default function HomePage_HUB_SignupModal({
               />
             ) : null}
 
+            {step === 4 ? <HomePage_HUB_MerchantRegistration
+              draft={merchantDraft} onChange={setMerchantDraft} disabled={submitting}
+            /> : null}
+
             {errorText ? <div className="hub-error-box">{errorText}</div> : null}
 
             <footer className="hub-modal__footer">
               <button
                 type="button"
                 className="hub-secondary-button"
-                disabled={submitting || mediaSetupPending}
+                disabled={submitting || mediaSetupPending || Boolean(createdClubPending)}
                 onClick={() =>
                   step === 1
                     ? setMode("choice")
@@ -365,12 +373,12 @@ export default function HomePage_HUB_SignupModal({
                 Back
               </button>
 
-              {step < 3 ? (
+              {step < 4 ? (
                 <button
                   type="button"
                   className="hub-primary-button"
                   disabled={submitting}
-                  onClick={() => goToStep(Math.min(3, step + 1))}
+                  onClick={() => goToStep(Math.min(4, step + 1))}
                 >
                   Continue
                 </button>
@@ -381,7 +389,7 @@ export default function HomePage_HUB_SignupModal({
                   onClick={createClub}
                   disabled={submitting}
                 >
-                  {submitting ? "Creating club..." : "Create club"}
+                  {submitting ? (createdClubPending ? "Saving payment setup..." : "Creating club...") : createdClubPending ? "Finish Club setup" : merchantDraft.mode === "connect" ? "Create Club and submit payment setup" : "Create Club"}
                 </button>
               )}
             </footer>
