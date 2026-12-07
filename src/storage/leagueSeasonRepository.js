@@ -861,7 +861,7 @@ export async function completeVenueFixture({
         gameFormat,
         matchMode: "scheduled_target",
       };
-      const rawCommittedEvents = normalizedEventList(currentEvents)
+      const rawCommittedEvents = (Array.isArray(currentEvents) ? currentEvents : [])
         .map((event) => ({ ...event, ...matchMeta, matchNo }));
       const confirmedPlayedSeconds=Number.isFinite(playedSeconds)&&playedSeconds>=0?playedSeconds:null;
       const committedEvents=fieldMatchStatEvents({id:fixtureId,fixtureId,matchNo,teamAId,teamBId,goalsA,goalsB,gameFormat,playedSeconds:confirmedPlayedSeconds,confirmedLineupSnapshot,lineupTimeline},rawCommittedEvents);
@@ -998,6 +998,14 @@ export async function completeVenueFixture({
       );
 
       if (practice) {
+        // Commit the result and close its live document atomically.
+        transaction.set(getVenueLiveMatchDoc(db, scope, "current"), {
+          status: "completed", running: false, timeUp: true, isFinished: true,
+          finalSummary: {teamAId, teamBId, standbyId: null, goalsA, goalsB},
+          currentEvents: committedEvents, events: committedEvents,
+          completedAt: serverTimestamp(), completedAtMs,
+          updatedAt: serverTimestamp(), updatedAtMs: completedAtMs,
+        }, {merge: true});
         transaction.set(doc(db, `${root}/actionLog/${crypto.randomUUID()}`), {
           environment: "practice",
           practiceSessionId: scope.practiceSessionId,
