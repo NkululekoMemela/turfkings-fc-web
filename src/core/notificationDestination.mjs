@@ -5,6 +5,7 @@ export function notificationDestination(data={}){
   match_day_player_reminder:'squads',match_day_reminder:'squads',
   squads_announced:'squads',squad_announcement:'squads',
   payment_confirmation:'signup',payment_received_admin:'payments',
+  field_season_payment_deadline:'league',bib_pack_ready:'shop',
  };
  const page=clubPages[data.type] || ({squads:'squads',formations:'formations',payments:'payments',signup:'signup',highlights:'highlights'})[data.route];
  if(page && valid(data.clubId))return {kind:'club-page',clubId:data.clubId,page,matchDayId:valid(data.matchDayId)?data.matchDayId:''};

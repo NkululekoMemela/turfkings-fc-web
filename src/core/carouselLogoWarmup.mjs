@@ -1,9 +1,15 @@
-// In-memory warmup only. Never store image data in WebView storage.
-export function createLogoWarmer(makeImage=()=>new Image()){
+import {warmCrest} from './crestImages.mjs';
+// Warm actual public crests through the shared bounded device cache.
+const defaultImage=()=>new Image();
+export function createLogoWarmer(makeImage=defaultImage){
  const records=new Map(),queue=[];let active=0;
  const pump=()=>{
   while(active<4&&queue.length){
    const entry=queue.shift();active++;entry.status='loading';
+   if(makeImage===defaultImage){
+    warmCrest(entry.url).then(ok=>{entry.status=ok?'ready':'failed';entry.at=Date.now();active--;pump();});
+    continue;
+   }
    const image=makeImage();entry.image=image;
    let finished=false;
    const done=ok=>{
@@ -34,7 +40,7 @@ export function createLogoWarmer(makeImage=()=>new Image()){
  };
 }
 export const warmCarouselLogos=createLogoWarmer();
-export const clubCarouselLogo=club=>club?.image||club?.logoUrl||'';
+export const clubCarouselLogo=club=>club?.branding?.carouselLogo||club?.image||club?.logoUrl||'';
 export const fieldCarouselLogo=venue=>venue?.branding?.carouselLogo||venue?.branding?.logoUrl||venue?.logoUrl||venue?.image||'';
 export function warmCachedCarouselLogos(projectId){
  try{

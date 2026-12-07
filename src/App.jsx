@@ -123,7 +123,7 @@ import {
 } from "./storage/cameraHandoffGateway.js";
 import { useAuth } from "./auth/AuthContext.jsx";
 import { Capacitor } from "@capacitor/core";
-import { initialiseNativePushNotifications } from "./core/notifications/nativePushNotifications.js";
+import { initialiseNativePushNotifications, pendingNativeNotificationOpen } from "./core/notifications/nativePushNotifications.js";
 import { FANM_PRO_CLUBS } from "./data/fanm/fanmTeamLibrary.js";
 
 import {
@@ -2657,7 +2657,19 @@ function MainApp() {
   }, [page]);
 
   const nativeStartupRoutedRef = useRef(false);
+  const nativeLaunchResolvedRef = useRef(false);
+  const [nativeLaunchChecked, setNativeLaunchChecked] = useState(() => !Capacitor.isNativePlatform());
+  const [nativeLaunchHasNotification, setNativeLaunchHasNotification] = useState(false);
+  useEffect(() => {
+    let active=true;
+    pendingNativeNotificationOpen().then(notification => {
+      if(active){setNativeLaunchHasNotification(Boolean(notification)&&!nativeLaunchResolvedRef.current);setNativeLaunchChecked(true);}
+    });
+    return () => {active=false;};
+  }, []);
+
   const nativeNotificationOpenedRef = useRef(false);
+  const nativeNotificationEpochRef = useRef(0);
   const [nativeStartupReady, setNativeStartupReady] = useState(
     () => !Capacitor.isNativePlatform()
   );
@@ -2827,7 +2839,7 @@ function MainApp() {
   useEffect(() => {
     if (
       !Capacitor.isNativePlatform() ||
-      authLoading ||
+      authLoading || !nativeLaunchChecked || (authUser?.uid && nativeLaunchHasNotification) ||
       nativeStartupRoutedRef.current
     ) {
       return;
@@ -2878,6 +2890,8 @@ function MainApp() {
     authUser?.uid,
     authUser?.email,
     identity,
+    nativeLaunchChecked,
+    nativeLaunchHasNotification,
   ]);
 
   useEffect(() => {
@@ -2887,12 +2901,18 @@ function MainApp() {
 
     let disposed = false;
     let removePushListeners = () => {};
+    const notificationController = new AbortController();
 
     initialiseNativePushNotifications({
+      signal: notificationController.signal,
+      onNotificationIgnored: () => { if(!nativeNotificationOpenedRef.current){nativeLaunchResolvedRef.current=true;setNativeLaunchHasNotification(false);} },
       authUser,
       identity,
       activeClubId,
       onNotificationOpened: async notification => {
+        const notificationEpoch=++nativeNotificationEpochRef.current;
+        const notificationUid=auth.currentUser?.uid;
+        try {
         const data = notification?.data || {};
         if (data.recipientUid && data.recipientUid !== auth.currentUser?.uid) return;
         nativeNotificationOpenedRef.current = true;
@@ -2918,7 +2938,7 @@ function MainApp() {
           if(directDestination.clubId!==activeClubId)setSelectedHomeClub(buildClubIdentity({id:directDestination.clubId}));
           if(directDestination.kind==="club-page"){
             setNativePollOpenRequest(null);setNativeTicketOpenRequest(null);
-            const pages={squads:PAGE_SQUADS,formations:PAGE_FORMATIONS,payments:PAGE_MATCH_SIGNUP,signup:PAGE_MATCH_SIGNUP,highlights:PAGE_VIEW_HIGHLIGHTS};
+            const pages={squads:PAGE_SQUADS,formations:PAGE_FORMATIONS,payments:PAGE_MATCH_SIGNUP,signup:PAGE_MATCH_SIGNUP,highlights:PAGE_VIEW_HIGHLIGHTS,league:PAGE_CLUB_LEAGUE_SEASON,shop:PAGE_SHOP};
             setPage(pages[directDestination.page] || PAGE_LANDING);
           }else if(directDestination.kind==="challenge-invitation"){
 
@@ -2960,6 +2980,7 @@ function MainApp() {
               "./storage/fieldSeasonSquadRepository.js"
             );
             const view = await getSeasonSquadView(scope);
+            if(notificationEpoch!==nativeNotificationEpochRef.current||auth.currentUser?.uid!==notificationUid)return;
             if ((data.type === "field_squad_ready_reminder" && !view.canManage) ||
                 (!view.canManage && (
                   view.invitation?.memberId !== memberId ||
@@ -2986,6 +3007,7 @@ function MainApp() {
                 }));
               } catch {}
             }
+            nativeStartupRoutedRef.current=true;setNativeStartupReady(true);
             setPage(PAGE_CLUB_LEAGUE_SEASON);
           } catch (error) {
             console.error("[League invitation navigation]", error);
@@ -2997,7 +3019,7 @@ function MainApp() {
           return;
         }
         if(data.type==="field_live_score"&&fieldRefereeLockedRef.current){setFieldNavTarget({page:"live",id:Date.now()});return;}
-        if (data.type === "field_live_score" || data.type === "field_audit" || data.type === "field_team_accepted" || data.type === "field_chat" || data.type === "field_club_chat" || data.type === "field_match_day_review" || data.type === "field_match_day_squads" ||
+        if (data.type === "field_live_score" || data.type === "field_season_celebration" || data.type === "field_audit" || data.type === "field_team_accepted" || data.type === "field_chat" || data.type === "field_club_chat" || data.type === "field_match_day_review" || data.type === "field_match_day_squads" ||
             data.type === "field_manager_approval" || data.type === "field_story" || data.type === "field_poll" || data.type === "field_winners_story_request") {
           const venueId = String(data.venueId || "").trim();
           if (!/^[A-Za-z0-9_-]{1,150}$/.test(venueId)) return;
@@ -3005,6 +3027,7 @@ function MainApp() {
             const snapshot = await loadNotificationFieldDoc(
               notificationFieldDoc(notificationFieldDb, "leagueVenues", venueId)
             );
+            if(notificationEpoch!==nativeNotificationEpochRef.current||auth.currentUser?.uid!==notificationUid)return;
             if (!snapshot.exists()) {
               window.alert("This Field is no longer available.");
               return;
@@ -3026,7 +3049,7 @@ function MainApp() {
             setShowSessionSelector(false);
             setPortalOriginClubId("");
             setFieldNavTarget({
-              page: data.type==="field_live_score" ? "liveSpectator" : data.type==="field_audit" ? "actionLog" : data.type==="field_match_day_squads" ? "squads" : ["field_chat","field_club_chat"].includes(data.type) ? "chat" : ["field_story","field_poll","field_winners_story_request"].includes(data.type) ? "news" : data.approvalKind === "banking_activation" ? "signup" : "landing",
+              page: data.type==="field_live_score" ? "liveSpectator" : data.type==="field_audit" ? "actionLog" : data.type==="field_season_celebration" ? "stats" : data.type==="field_match_day_squads" ? "squads" : ["field_chat","field_club_chat"].includes(data.type) ? "chat" : ["field_story","field_poll","field_winners_story_request"].includes(data.type) ? "news" : data.approvalKind === "banking_activation" ? "signup" : "landing",
               privateChat:data.type==="field_club_chat"?{clubId:String(data.clubId||""),openedAt:Date.now()}:null,
               entryRequest:!["field_story","field_poll"].includes(data.type)?{
                 kind:data.type==="field_live_score"?"live_score":"destination",fixtureId:String(data.fixtureId||""),seasonId:String(data.seasonId||""),
@@ -3055,7 +3078,7 @@ function MainApp() {
           data.route === "club-poll" || data.type === "club_story" || data.route === "club-story";
 
         const opensAdminEntry =
-          data.type === "club_member_pending" ||
+          data.type === "club_member_pending" || data.type === "field_season_invitation" ||
           data.type === "incoming_club_challenge" ||
           data.route === "admin-entry";
 
@@ -3139,7 +3162,7 @@ function MainApp() {
         }
 
         setNativePollOpenRequest(null);
-        setPage(data.type === "bib_pack_ready" ? PAGE_SHOP : PAGE_LANDING);
+        setPage(opensClubChat ? PAGE_CLUB_CHAT : data.type === "bib_pack_ready" ? PAGE_SHOP : PAGE_LANDING);
 
         if (opensClubChat) {
           setNativeChatOpenRequest({
@@ -3151,6 +3174,13 @@ function MainApp() {
           });
         } else {
           setNativeChatOpenRequest(null);
+        }
+        } finally {
+          if(notificationEpoch===nativeNotificationEpochRef.current){
+            nativeLaunchResolvedRef.current=true;
+            setNativeLaunchHasNotification(false);
+            if(!nativeStartupRoutedRef.current) nativeNotificationOpenedRef.current=false;
+          }
         }
       },
     })
@@ -3171,6 +3201,7 @@ function MainApp() {
 
     return () => {
       disposed = true;
+      notificationController.abort();
       removePushListeners();
     };
   }, [
@@ -10026,11 +10057,17 @@ function MainApp() {
       {page === PAGE_CLUB_CHAT && (
         <ClubChatPage
           exhibitionRoom={exhibition.nextMatch}
-          onBack={() => setPage(PAGE_ENTRY)}
+          onBack={() => setPage(identity ? PAGE_LANDING : PAGE_ENTRY)}
           activeClubId={activeClubId}
           activeClubName={activeClub?.name || activeClubIdentity?.name || "Club"}
-          currentUser={null}
-          selectedMember={null}
+          currentUser={authUser?.firebaseUser || null}
+          selectedMember={identity?.clubId === activeClubId && identity?.memberId ? {
+            id: identity.memberId, fullName: identity.fullName || "",
+            shortName: identity.shortName || "", email: identity.email || "",
+            role: identity.role || identity.actingRole || "player",
+          } : null}
+          nativeOpenRequest={nativeChatOpenRequest}
+          onNativeOpenRequestHandled={request => setNativeChatOpenRequest(pending => pending === request ? null : pending)}
           identity={identity}
           isAdminViewer={isAdmin}
         />

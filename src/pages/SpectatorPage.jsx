@@ -1,3 +1,4 @@
+import FriendlyKitShield from "../components/FriendlyKitShield.jsx";
 import {clubFixtureHighlightMatchId,clipBelongsToLiveFixture} from "../core/liveFixtureClips.mjs";
 // src/pages/SpectatorPage.jsx
 
@@ -125,14 +126,19 @@ function getSpectatorTeamLabel(team = {}, short = false) {
   return team?.label || team?.name || team?.title || "Team";
 }
 
-function SpectatorTeamBadge({ team, short = false }) {
+function SpectatorTeamBadge({ team, short = false, friendly = false }) {
   const identity = resolveSpectatorTeamIdentity(team);
   const logo = team?.transparentLogoUrl || team?.logoUrl || team?.branding?.logoUrl || team?.image || identity?.logo32;
   const label = getSpectatorTeamLabel(team, short);
+  const kitName = String(team?.id || team?.label || team?.name || "").trim().toLowerCase();
+  const kitTone = friendly && !logo && !identity?.flag &&
+    ["dark", "light"].includes(kitName) ? kitName : "";
 
   return (
     <span className="fanm-live-team-badge spectator-team-badge">
-      {identity?.type === "national" && identity.flag ? (
+      {kitTone ? (
+        <span style={{display:"inline-block",width:28,height:32,flexShrink:0}}><FriendlyKitShield tone={kitTone}/></span>
+      ) : identity?.type === "national" && identity.flag ? (
         <span className="fanm-live-team-flag">{identity.flag}</span>
       ) : logo ? (
         <img
@@ -906,14 +912,14 @@ export function SpectatorPage(props) {
             <div className="score-row">
               <div className="score-team">
                 <strong className="score-team-name">
-                  <SpectatorTeamBadge team={teamAForDisplay} />
+                  <SpectatorTeamBadge team={teamAForDisplay} friendly={String(expectedMatchType).toUpperCase() === "FRIENDLY"} />
                 </strong>
                 <div className="score-number">{goalsA}</div>
               </div>
               <div className="score-dash">–</div>
               <div className="score-team">
                 <strong className="score-team-name">
-                  <SpectatorTeamBadge team={teamBForDisplay} />
+                  <SpectatorTeamBadge team={teamBForDisplay} friendly={String(expectedMatchType).toUpperCase() === "FRIENDLY"} />
                 </strong>
                 <div className="score-number">{goalsB}</div>
               </div>

@@ -37,6 +37,21 @@ public class FieldNotificationsPlugin extends Plugin {
     @Override protected void handleOnPause() { appVisible = false; }
 
     private static final String EXTRA = "field_invitation_payload";
+    private JSObject pendingOpen;
+
+    @PluginMethod
+    public synchronized void getPendingOpen(PluginCall call) {
+        JSObject result = new JSObject();
+        result.put("notification", pendingOpen == null ? org.json.JSONObject.NULL : pendingOpen);
+        call.resolve(result);
+    }
+
+    @PluginMethod
+    public synchronized void acknowledgeOpen(PluginCall call) {
+        String openId = call.getString("openId", "");
+        if (pendingOpen != null && openId.equals(pendingOpen.optString("openId"))) pendingOpen = null;
+        call.resolve();
+    }
 
     @Override
     public void load() {
@@ -52,12 +67,15 @@ public class FieldNotificationsPlugin extends Plugin {
         deliverTap(intent);
     }
 
-    private void deliverTap(Intent intent) {
+    private synchronized void deliverTap(Intent intent) {
+        if (intent == null) return;
         String payload = intent.getStringExtra(EXTRA);
         if (payload == null) return;
         intent.removeExtra(EXTRA);
         try {
-            notifyListeners("opened", new JSObject(payload), true);
+            pendingOpen = new JSObject(payload);
+            pendingOpen.put("openId", java.util.UUID.randomUUID().toString());
+            notifyListeners("opened", pendingOpen, true);
         } catch (Exception ignored) {}
     }
 

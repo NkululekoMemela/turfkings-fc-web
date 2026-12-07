@@ -734,6 +734,7 @@ async function uploadVenueLogoAsset({
   );
 
   await uploadBytes(logoRef, blob, {
+    cacheControl: "public,max-age=31536000,immutable",
     contentType:
       blob.type ||
       file?.type ||

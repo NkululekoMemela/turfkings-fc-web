@@ -6019,3 +6019,5 @@ exports.onFieldSeasonCelebration = require("./fieldSeasonCelebration.cjs").build
 exports.yearEndShare = onRequest({region: REGION, invoker: "public"}, async (req, res) => {
   await require("./yearEndShare.cjs").respond(req, res, db);
 });
+
+exports.clubMerchants = require("./clubMerchantsHttp.cjs").clubMerchants;

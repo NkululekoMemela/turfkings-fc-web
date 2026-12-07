@@ -31,3 +31,9 @@ test('challenge invitations open the exact Club inbox, not match signup',()=>{
   {kind:'challenge-invitation',clubId:'turf-kings',fixtureId});
  assert.equal(notificationDestination({type:'club_exhibition_invitation',clubId:'turf-kings',fixtureId:'../../other'}),null);
 });
+
+test('season payment reminders and bib readiness open the relevant Club page',()=>{
+ assert.equal(notificationDestination({type:'field_season_payment_deadline',clubId:'club'}).page,'league');
+ assert.equal(notificationDestination({type:'bib_pack_ready',clubId:'club'}).page,'shop');
+ assert.equal(notificationDestination({type:'field_season_payment_deadline',clubId:'../other'}),null);
+});

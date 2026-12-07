@@ -1,3 +1,4 @@
+import ReadyCrest from "./ReadyCrest.jsx";
 import React from "react";
 
 export default function FixtureCrests({teams}) {
@@ -5,7 +6,7 @@ export default function FixtureCrests({teams}) {
     {teams.map(({id, badge, abbreviation, colour}, index) => <React.Fragment key={id || index}>
       {index > 0 && <small>vs</small>}
       <span className="field-tile-crest" style={colour ? {borderColor: colour} : undefined}>
-        {badge ? <img src={badge} alt="" /> : abbreviation}
+        {badge ? <ReadyCrest src={badge} fallback={abbreviation||'FC'}/> : abbreviation}
       </span>
     </React.Fragment>)}
   </span>;

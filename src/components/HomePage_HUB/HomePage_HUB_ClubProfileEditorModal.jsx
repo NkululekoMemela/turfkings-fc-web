@@ -1,3 +1,5 @@
+import ClubMerchantConnectionPanel from "./ClubMerchantConnectionPanel.jsx";
+import {auth} from "../../firebaseConfig.js";
 // src/components/HomePage_HUB/HomePage_HUB_ClubProfileEditorModal.jsx
 
 import React, { useEffect, useMemo, useState } from "react";
@@ -276,6 +278,10 @@ export default function HomePage_HUB_ClubProfileEditorModal({
             </div>
           </div>
         ) : null}
+
+        {step === 4 && (club.raw || club).ownerUid === auth.currentUser?.uid &&
+          ((club.raw || club).clubType || "community") === "community" &&
+          <ClubMerchantConnectionPanel clubId={clubId}/>}
 
         {errorText ? <div className="hub-error-box">{errorText}</div> : null}
 

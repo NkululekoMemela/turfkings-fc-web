@@ -1,3 +1,4 @@
+import CrestImage from "../components/CrestImage.jsx";
 import {fieldDayReadyToClose} from "../core/fieldBoothPresentation.mjs";
 import "../components/FieldBoothPolish.css";
 import {fieldFixturePreview} from "../core/fieldUpcomingMatch.js";
@@ -2711,7 +2712,7 @@ export default function VenueLandingPage({
 
                       <div className="fixture-premium-team">
                         {badgeA ? (
-                          <img src={badgeA} alt="" />
+                          <CrestImage src={badgeA} alt="" />
                         ) : (
                           <span className="fixture-badge-fallback">
                             {abbreviationA.slice(0, 1)}
@@ -2749,7 +2750,7 @@ export default function VenueLandingPage({
                         </div>
 
                         {badgeB ? (
-                          <img src={badgeB} alt="" />
+                          <CrestImage src={badgeB} alt="" />
                         ) : (
                           <span className="fixture-badge-fallback">
                             {abbreviationB.slice(0, 1)}

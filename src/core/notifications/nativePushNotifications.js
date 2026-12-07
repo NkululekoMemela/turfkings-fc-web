@@ -7,20 +7,34 @@ import { auth, db } from "../../firebaseConfig.js";
 
 // Deduplicate the retained native event and the pending launch fallback.
 const openedNotifications = new Map();
-async function routeNotification(notification, callback) {
+async function routeNotification(notification, callback, onIgnored) {
   const data=notification?.data||{};
-  if(data.recipientUid && data.recipientUid!==auth.currentUser?.uid)return;
-  const key=String(notification?.id || data.notificationKey || "") + ":" + String(data.type||"");
+  if(data.recipientUid && data.recipientUid!==auth.currentUser?.uid){
+    if(notification?.openId) await FieldNotifications.acknowledgeOpen({openId:notification.openId}).catch(()=>{});
+    onIgnored?.();return;
+  }
+  const key=String(notification?.openId || notification?.id || data.notificationKey || "") + ":" + String(data.type||"");
   for(const [id,time] of openedNotifications)if(Date.now()-time>5000)openedNotifications.delete(id);
   if(key!==":" && openedNotifications.has(key))return;
   if(key!==":")openedNotifications.set(key,Date.now());
-  try {await callback?.(notification);}
+  try {
+    await callback?.(notification);
+    if(notification?.openId) await FieldNotifications.acknowledgeOpen({openId:notification.openId}).catch(()=>{});
+  }
   catch(error){openedNotifications.delete(key);console.error("[NativePush] Notification navigation failed",error);}
 }
 
 const DEVICE_ID_KEY = "fanm_native_push_device_id_v1";
 
 const FieldNotifications = registerPlugin("FieldNotifications");
+
+export async function pendingNativeNotificationOpen() {
+  if (!Capacitor.isNativePlatform() || Capacitor.getPlatform() !== "android" ||
+      !Capacitor.isPluginAvailable("FieldNotifications")) return null;
+  try { return (await FieldNotifications.getPendingOpen()).notification || null; }
+  catch { return null; }
+}
+
 
 async function showForegroundNotification(notification = {}) {
   if (notification.data?.type === "pool_alert") return;
@@ -75,29 +89,40 @@ export async function initialiseNativePushNotifications({
   identity,
   activeClubId,
   onNotificationOpened,
+  onNotificationIgnored,
+  signal,
 }) {
   if (!isNativePushAvailable()) return () => {};
   if (!authUser?.uid) return () => {};
   const firebaseUser=auth.currentUser;
   if(firebaseUser?.uid!==authUser.uid)return () => {};
-  const claims=(await firebaseUser.getIdTokenResult()).claims;
-  if(claims.cameraSession || !claims.email_verified)return () => {};
 
   const listenerHandles = [];
-  const onToastOpen=event=>routeNotification(event.detail,onNotificationOpened);
+  let stopped=false;
+  const removeListeners=()=>{
+    stopped=true;
+    listenerHandles.splice(0).forEach(handle=>handle.remove());
+    signal?.removeEventListener("abort",removeListeners);
+  };
+  const keep=handle=>{if(stopped)handle.remove();else listenerHandles.push(handle);};
+  if(signal?.aborted)return removeListeners;
+  signal?.addEventListener("abort",removeListeners,{once:true});
+  const onOpen=notification=>stopped?Promise.resolve():routeNotification(notification,onNotificationOpened,onNotificationIgnored);
+  const onToastOpen=event=>onOpen(event.detail);
   window.addEventListener("fanm-notification-open",onToastOpen);
-  listenerHandles.push({remove:()=>window.removeEventListener("fanm-notification-open",onToastOpen)});
+  keep({remove:()=>window.removeEventListener("fanm-notification-open",onToastOpen)});
   const deviceId = getOrCreateDeviceId();
-  const nativeCapabilities=await FieldNotifications.capabilities().catch(()=>({}));
+  // Install tap listeners before any network-dependent registration work.
+  let nativeCapabilities={};
   if (Capacitor.getPlatform() === "android" &&
       Capacitor.isPluginAvailable("FieldNotifications")) {
-    listenerHandles.push(await FieldNotifications.addListener(
-      "opened", notification => routeNotification(notification,onNotificationOpened)
+    keep(await FieldNotifications.addListener(
+      "opened", notification => onOpen(notification)
     ));
   }
 
 
-  listenerHandles.push(
+  keep(
     await PushNotifications.addListener(
       "registration",
       async ({ value: token }) => {
@@ -160,7 +185,7 @@ export async function initialiseNativePushNotifications({
     )
   );
 
-  listenerHandles.push(
+  keep(
     await PushNotifications.addListener(
       "registrationError",
       error => {
@@ -169,7 +194,7 @@ export async function initialiseNativePushNotifications({
     )
   );
 
-  listenerHandles.push(
+  keep(
     await PushNotifications.addListener(
       "pushNotificationReceived",
       async notification => {
@@ -190,7 +215,7 @@ export async function initialiseNativePushNotifications({
     )
   );
 
-  listenerHandles.push(
+  keep(
     await LocalNotifications.addListener(
       "localNotificationActionPerformed",
       action => {
@@ -206,12 +231,12 @@ export async function initialiseNativePushNotifications({
           notification
         );
 
-        routeNotification(notification,onNotificationOpened);
+        onOpen(notification);
       }
     )
   );
 
-  listenerHandles.push(
+  keep(
     await PushNotifications.addListener(
       "pushNotificationActionPerformed",
       action => {
@@ -221,7 +246,7 @@ export async function initialiseNativePushNotifications({
         );
 
         try {
-          routeNotification(action.notification,onNotificationOpened);
+          onOpen(action.notification);
         } catch (error) {
           console.error(
             "[NativePush] Notification routing failed:",
@@ -232,6 +257,20 @@ export async function initialiseNativePushNotifications({
     )
   );
 
+  const pending = await pendingNativeNotificationOpen();
+  if (pending) await onOpen(pending);
+
+  if(stopped)return removeListeners;
+  let claims;
+  try { claims=(await firebaseUser.getIdTokenResult()).claims; }
+  catch (error) {
+    console.warn("[NativePush] Token registration postponed; tap navigation remains available.",error);
+    return removeListeners;
+  }
+  if(stopped || auth.currentUser?.uid!==authUser.uid || claims.cameraSession || !claims.email_verified)
+    return removeListeners;
+  nativeCapabilities=await FieldNotifications.capabilities().catch(()=>({}));
+
   let permission = await PushNotifications.checkPermissions();
 
   if (permission.receive === "prompt") {
@@ -240,16 +279,12 @@ export async function initialiseNativePushNotifications({
 
   if (permission.receive !== "granted") {
     console.info("[NativePush] Permission not granted.");
-    return () => {
-      listenerHandles.forEach(handle => handle.remove());
-    };
+    return removeListeners;
   }
 
   await PushNotifications.register();
 
-  return () => {
-    listenerHandles.forEach(handle => handle.remove());
-  };
+  return removeListeners;
 }
 
 export async function disableNativeNotificationRegistration(){

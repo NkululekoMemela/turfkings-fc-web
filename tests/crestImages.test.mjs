@@ -1,0 +1,7 @@
+import test from 'node:test';import assert from 'node:assert/strict';
+let requests=[];
+globalThis.Image=class{constructor(){this.naturalWidth=48;requests.push(this);}set src(value){this.url=value;}decode(){return this.decoded||Promise.resolve();}};
+const {warmCrest,crestReady}=await import('../src/core/crestImages.mjs');
+test('concurrent uses share one image request and readiness waits for decoding',async()=>{let decoded;const first=warmCrest('club-logo'),same=warmCrest('club-logo');assert.equal(first,same);await Promise.resolve();assert.equal(requests.length,1);assert.equal(crestReady('club-logo'),false);requests[0].decoded=new Promise(resolve=>decoded=resolve);const loaded=requests[0].onload();assert.equal(crestReady('club-logo'),false);decoded();await loaded;assert.equal(await first,true);assert.equal(crestReady('club-logo'),true);assert.equal(await warmCrest('club-logo'),true);assert.equal(requests.length,1);});
+test('failed images remain unready and can retry on a later visit',async()=>{const failed=warmCrest('missing');await Promise.resolve();requests.at(-1).onerror();assert.equal(await failed,false);assert.equal(crestReady('missing'),false);const retry=warmCrest('missing');await Promise.resolve();requests.at(-1).onload();assert.equal(await retry,true);});
+test('empty logo does not issue a network request',async()=>{const before=requests.length;assert.equal(await warmCrest(''),false);assert.equal(requests.length,before);});
