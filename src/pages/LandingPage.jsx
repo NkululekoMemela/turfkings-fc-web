@@ -256,7 +256,6 @@ export function LandingPage({
   activeClubName = null,
   clubIdentity = null,
   onEnterField,
-  onExploreFields,
   teams,
   currentMatchNo,
   currentMatch,
@@ -2048,6 +2047,8 @@ export function LandingPage({
               onChange={handleTeamAChange}
               disabled={!isThreeTeamLeague || !canSeeCaptainStyleControls || fixturedMode}
               side="a"
+              fallbackName={!isThreeTeamLeague ? "Dark" : undefined}
+              fallbackTone={!isThreeTeamLeague ? "dark" : undefined}
             />
 
             <span className="vs-label match-team-versus">VS</span>
@@ -2061,6 +2062,8 @@ export function LandingPage({
               onChange={handleTeamBChange}
               disabled={!isThreeTeamLeague || !canSeeCaptainStyleControls || fixturedMode}
               side="b"
+              fallbackName={!isThreeTeamLeague ? "Light" : undefined}
+              fallbackTone={!isThreeTeamLeague ? "light" : undefined}
             />
           </div>
         )}
@@ -2287,9 +2290,9 @@ export function LandingPage({
               typeof onEnterField === "function" && (
               <ClubFieldPortal
                 playerAccess={canUsePlayerPortal}
+                adminAccess={isAdmin}
                 clubId={activeClubId}
                 onEnterField={onEnterField}
-                onExploreFields={onExploreFields}
                 tileStyle={tileButtonStyle(isMobile)}
               />
             )}
@@ -2474,9 +2477,9 @@ export function LandingPage({
               typeof onEnterField === "function" && (
               <ClubFieldPortal
                 playerAccess={canUsePlayerPortal}
+                adminAccess={isAdmin}
                 clubId={activeClubId}
                 onEnterField={onEnterField}
-                onExploreFields={onExploreFields}
                 tileStyle={tileButtonStyle(isMobile)}
               />
             )}

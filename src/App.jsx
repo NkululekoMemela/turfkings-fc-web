@@ -1,3 +1,4 @@
+import {identityBelongsToUser, readReturningIdentity, saveReturningIdentity} from "./auth/returningSession.mjs";
 import FieldChatLauncher from "./components/FieldChatLauncher.jsx";
 import FieldCurtainReveal from "./components/FieldCurtainReveal.jsx";
 import useClubShopRelease from "./hooks/useClubShopRelease.js";
@@ -2656,6 +2657,7 @@ function MainApp() {
   }, [page]);
 
   const nativeStartupRoutedRef = useRef(false);
+  const nativeNotificationOpenedRef = useRef(false);
   const [nativeStartupReady, setNativeStartupReady] = useState(
     () => !Capacitor.isNativePlatform()
   );
@@ -2816,22 +2818,29 @@ function MainApp() {
 
   const activeClubId = activeClubIdentity.id;
 
-  /*
-   * Native startup:
-   * - signed-out users start at their club Entry page;
-   * - returning players, captains and spectators skip discovery/Entry;
-   * - real administrators remain on Entry so they can choose Official
-   *   or Practice intentionally.
-   *
-   * This runs once per native launch. Notification taps can still
-   * override it afterwards and open their requested destination.
-   */
+  // Returning native users resume Official football without another entry flow.
+  useEffect(() => {
+    if (authLoading || !authUser?.uid || !identity || !nativeStartupReady) return;
+    saveReturningIdentity(window.localStorage, activeFirebaseProjectId, authUser, identity);
+  }, [authLoading, authUser?.uid, authUser?.email, identity, nativeStartupReady]);
+
   useEffect(() => {
     if (
       !Capacitor.isNativePlatform() ||
       authLoading ||
       nativeStartupRoutedRef.current
     ) {
+      return;
+    }
+
+    const remembered = readReturningIdentity(window.localStorage, activeFirebaseProjectId, authUser);
+    if (remembered && (identity?._sessionUid !== authUser.uid || identity?.clubId !== remembered.clubId)) {
+      setIdentity(ensureIdentityShape(remembered));
+      setSelectedHomeClub(buildClubIdentity({
+        id: remembered.clubId, name: remembered.clubName,
+        shortName: remembered.clubShortName, logoUrl: remembered.clubLogoUrl,
+        heroImage: remembered.clubHeroImage,
+      }));
       return;
     }
 
@@ -2846,41 +2855,21 @@ function MainApp() {
 
     let lastField='';try{lastField=localStorage.getItem(`fanm-last-field:${activeFirebaseProjectId}:${authUser.uid}`)||'';}catch{}
     if(/^[A-Za-z0-9_-]{1,150}$/.test(lastField)&&authUser.emailVerified){
-      import('firebase/firestore').then(async({getDoc,getDocFromCache,doc})=>{const ref=doc(db,'leagueVenues',lastField);let snapshot;try{snapshot=await getDocFromCache(ref);}catch{}if(!snapshot?.exists())snapshot=await Promise.race([getDoc(ref),new Promise((_,reject)=>setTimeout(()=>reject(Error('Field connection timed out.')),5000))]);if(auth.currentUser?.uid!==authUser.uid)return;if(snapshot.exists()&&!snapshot.data().deleted){setPortalOriginClubId('');setSelectedLeagueVenue({...snapshot.data(),id:snapshot.id});setPage(PAGE_VENUE_ENTRY);}else setPage(PAGE_ENTRY);}).catch(()=>setPage(PAGE_ENTRY)).finally(()=>setNativeStartupReady(true));
+      import('firebase/firestore').then(async({getDoc,getDocFromCache,doc})=>{const ref=doc(db,'leagueVenues',lastField);let snapshot;try{snapshot=await getDocFromCache(ref);}catch{}if(!snapshot?.exists())snapshot=await Promise.race([getDoc(ref),new Promise((_,reject)=>setTimeout(()=>reject(Error('Field connection timed out.')),5000))]);if(auth.currentUser?.uid!==authUser.uid||nativeNotificationOpenedRef.current)return;if(snapshot.exists()&&!snapshot.data().deleted){setPortalOriginClubId('');setSelectedLeagueVenue({...snapshot.data(),id:snapshot.id});setPage(PAGE_VENUE_ENTRY);}else setPage(PAGE_ENTRY);}).catch(()=>{if(!nativeNotificationOpenedRef.current)setPage(PAGE_ENTRY);}).finally(()=>setNativeStartupReady(true));
       return;
     }
 
-    const storedEmail = String(identity?.email || "")
-      .trim()
-      .toLowerCase();
-    const authenticatedEmail = String(authUser?.email || "")
-      .trim()
-      .toLowerCase();
-
-    const identityMatchesAuthenticatedUser =
-      !storedEmail ||
-      !authenticatedEmail ||
-      storedEmail === authenticatedEmail;
-
-    if (!identity || !identityMatchesAuthenticatedUser) {
+    if (!identityBelongsToUser(identity, authUser)) {
       setNativeStartupReady(true);
       setEntryPageIntent(null);
       setPage(PAGE_ENTRY);
       return;
     }
 
-    const storedRealRole = getRealStoredRole(identity);
-
     setSessionMode("official");
     writeSessionModeIntent("official");
     setShowSessionSelector(false);
     setEntryPageIntent(null);
-
-    if (storedRealRole === "admin") {
-      setPage(PAGE_ENTRY);
-      setNativeStartupReady(true);
-      return;
-    }
 
     setPage(PAGE_LANDING);
     setNativeStartupReady(true);
@@ -2906,6 +2895,7 @@ function MainApp() {
       onNotificationOpened: async notification => {
         const data = notification?.data || {};
         if (data.recipientUid && data.recipientUid !== auth.currentUser?.uid) return;
+        nativeNotificationOpenedRef.current = true;
 
         if(data.type === "facebook_highlight_ready" && /^[a-f0-9]{64}$/.test(data.draftId||"")){
           if(data.recipientUid && data.recipientUid !== auth.currentUser?.uid)return;

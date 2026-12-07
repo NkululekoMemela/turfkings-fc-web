@@ -1,0 +1,32 @@
+/* The caption shares the geometry of the actual ribbon lip. */
+.app-root .landing-wave-header .tk-ribbon-mode-label {
+  left: 25.5% !important; top: 103px !important;
+  transform: translate(-50%,-50%) !important;
+  max-width: 112px; justify-content: center; white-space: nowrap;
+}
+@media (min-width: 761px) {
+  .app-root.app-root--landing > .page.landing-page > .landing-header-sticky {
+    width: 100% !important; max-width: var(--fanm-page-max-width,1200px) !important;
+    margin-left: 0 !important; margin-right: 0 !important;
+    left: auto !important; right: auto !important; transform: none !important;
+    box-sizing: border-box;
+  }
+  .app-root:not(.app-root--field) .page > .club-page-ribbon {
+    width: 100% !important; max-width: var(--fanm-page-max-width,1200px) !important;
+    margin-left: 0 !important; margin-right: 0 !important;
+  }
+  .app-root .landing-wave-header .tk-ribbon-mode-label {
+    left: 125.5px !important; font-size: 10px !important;
+    letter-spacing: .06em !important;
+  }
+  .app-root.app-root--landing .landing-wave-header .header-title {
+    max-width: none !important; padding-left: 20px !important; padding-right: 20px !important;
+  }
+  .app-root.app-root--landing .landing-wave-header .header-title h1 {
+    font-size: clamp(1.35rem,2.2vw,2rem) !important; line-height: 1.15 !important;
+  }
+}
+@media (max-width: 760px) {
+  .app-root .landing-wave-header .tk-ribbon-wave-svg--mobile { display: block !important; }
+  .app-root .landing-wave-header .tk-ribbon-desktop-lip { display: none !important; }
+}

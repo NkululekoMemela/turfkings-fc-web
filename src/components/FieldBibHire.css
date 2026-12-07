@@ -114,3 +114,22 @@ body .hire-stock-note{display:block;margin-top:10px;color:#aebfd2;font-size:12px
 .bib-inventory-table tfoot :is(th,td) { position:static; border-top:1px solid #668d98; color:#ffffff; }
 .bib-inventory-table tfoot th:first-child { position:sticky; left:0; z-index:3; background:#15333d; }
 .bib-inventory-table tfoot .bib-total-column { position:sticky; right:0; z-index:3; }
+
+/* FANM desktop Bib Stock width alignment */
+@media (min-width: 761px) {
+  .app-root.app-root--field .field-ribbon-content :is(.page, .card):has(.field-bib-hire),
+  .app-root.app-root--field .field-ribbon-content > :has(.field-bib-hire) {
+    width: 100% !important;
+    max-width: none !important;
+    min-width: 0;
+    box-sizing: border-box;
+    margin-left: 0 !important;
+    margin-right: 0 !important;
+  }
+  .app-root.app-root--field .field-ribbon-content .field-bib-hire {
+    width: 100% !important;
+    max-width: none !important;
+    min-width: 0;
+    box-sizing: border-box;
+  }
+}

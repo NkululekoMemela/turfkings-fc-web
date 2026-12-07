@@ -2,6 +2,7 @@ import {fieldEntryHeroImage} from "../core/fieldEntryHeroImage.mjs";
 import FieldChoiceCards from "./FieldChoiceCards.jsx";
 import FieldPortalTile, { FieldPortalDialog } from "./FieldPortalTile.jsx";
 import React, { useEffect, useState } from "react";
+import "./ClubFieldPortal.css";
 import { onAuthStateChanged } from "firebase/auth";
 import { doc, onSnapshot } from "firebase/firestore";
 import { auth, db } from "../firebaseConfig.js";
@@ -11,7 +12,7 @@ import {
 } from "../storage/clubFieldMembershipRepository.js";
 
 export default function ClubFieldPortal({
-  clubId, onEnterField, onExploreFields, tileStyle, playerAccess=false,
+  clubId, onEnterField, tileStyle, playerAccess=false, adminAccess=false,
 }) {
   const [portalOpen, setPortalOpen] = useState(false);
   const [user, setUser] = useState(auth.currentUser);
@@ -29,6 +30,7 @@ export default function ClubFieldPortal({
   useEffect(() => {
     if (!clubId || !playerAccess || !user?.uid || !user.emailVerified) return undefined;
     setLoading(true);
+    setClub(null);
     setMembership(null);
     setChanging(false);
     setError("");
@@ -63,12 +65,12 @@ export default function ClubFieldPortal({
   }, [membership?.venueId,playerAccess,user?.uid,user?.emailVerified]);
 
   if (!clubId || !playerAccess || !user?.uid || !user.emailVerified) return null;
-  const canManage = canManageClubField(club, user);
+  const canManage = adminAccess === true && canManageClubField(club, user);
   const hasMembership = membership?.status === "active";
   const chooseField = !hasMembership || changing;
 
   async function saveMembership() {
-    if (busy || !selectedId) return;
+    if (!canManage || busy || !selectedId) return;
     const target = fields.find(item => item.id === selectedId);
     if (hasMembership && selectedId !== membership.venueId &&
         !window.confirm(`Move this Club to ${target?.name || "this Field"}? Previous season records will remain available.`)) {
@@ -108,7 +110,7 @@ export default function ClubFieldPortal({
         />
         {canManage && (
           <button type="button" className="secondary-btn"
-            disabled={busy} onClick={() => setPortalOpen(true)}
+            disabled={busy || loading} onClick={() => { if (canManage) setPortalOpen(true); }}
             style={{
               position: "absolute", bottom: "8px", left: "50%",
               transform: "translateX(-50%)", zIndex: 1,
@@ -119,31 +121,33 @@ export default function ClubFieldPortal({
           </button>
         )}
       </div>
-      {portalOpen && (
-        <FieldPortalDialog fullscreen onClose={() => { if (!busy) setPortalOpen(false); }}>
-    <section className="field-discovery-panel" aria-label="Club Field membership" style={{
-      display: "grid", gap: ".65rem", marginBottom: "1rem",
-      padding: "1rem", border: "1px solid rgba(251,191,36,.5)",
-      borderRadius: "20px", color: "#fff",
-      background: "linear-gradient(110deg, #16172d, #35203e)",
-    }}>
-      <h2 className="field-discovery-title">Fields near you</h2>
+      {portalOpen && canManage && (
+        <FieldPortalDialog label="Manage your Club's Field" onClose={() => { if (!busy) setPortalOpen(false); }}>
+    <section className="club-field-management" aria-label="Club Field membership">
+      <header><span className="club-field-management__eyebrow">Club administration</span>
+      <h2>Manage your Field</h2>
+      <p>Your Club's home for league football.</p></header>
       {loading ? <p role="status">Loading your Club's Field…</p> : (
         <>
           {hasMembership && !chooseField ? (
             <>
-              <strong>{field?.name || "Your Club's Field"}</strong>
+              <div className="club-field-management__identity">
+                <span aria-hidden="true">🏟️</span><strong>{field?.name || "Your Club's Field"}</strong>
+                <small>Connected to your Club</small>
+              </div>
+              <div className="club-field-management__actions">
               <button type="button" className="primary-btn"
                 disabled={!field || busy}
                 onClick={() => onEnterField?.(field)}>
-                Enter Field ↗
+                <span aria-hidden="true">🏟️</span>Enter Field ↗
               </button>
               {canManage && !changing && (
                 <button type="button" className="secondary-btn"
                   onClick={() => setChanging(true)}>
-                  Change Field
+                  <span aria-hidden="true">⇄</span>Change Field
                 </button>
               )}
+              </div>
             </>
           ) : (
             <p style={{ margin: 0 }}>
@@ -176,11 +180,6 @@ export default function ClubFieldPortal({
         </>
       )}
       {error && <p role="alert" className="error-text">{error}</p>}
-      {canManage && !chooseField && typeof onExploreFields === "function" && (
-        <button type="button" className="secondary-btn" onClick={onExploreFields}>
-          Explore Fields ↗
-        </button>
-      )}
     </section>
         </FieldPortalDialog>
       )}
