@@ -2679,3 +2679,26 @@ body .app-root .venue-stats-page .venue-match-results table.stats-table td .venu
 body .app-root .venue-stats-page .venue-match-results table.stats-table tbody tr:not(.match-details-row)>td:nth-child(2){padding-inline:4px!important;}
 
 .field-result-event-icon { display: inline-block; margin-inline: 3px 4px; font-size: .87em; }
+
+/* FANM Club A events towards scoreline */
+body .app-root .venue-stats-page .venue-match-results
+.field-result-events > section:first-child {
+  text-align: right;
+}
+
+body .app-root .venue-stats-page .venue-match-results
+.field-result-events > section:first-child .tk-event-line {
+  align-items: flex-end !important;
+}
+
+body .app-root .venue-stats-page .venue-match-results
+.field-result-events > section:first-child
+:is(.tk-event-line-text, .tk-expanded-scorer, .tk-expanded-assist) {
+  text-align: right !important;
+}
+
+body .app-root .venue-stats-page .venue-match-results
+.field-result-events > section:first-child .tk-expanded-assist {
+  padding-left: 0 !important;
+  padding-right: 0 !important;
+}

@@ -1,0 +1,14 @@
+.club-field-management { display: grid; gap: 16px; padding: 8px 6px 12px; }
+.club-field-management h2 { margin: 5px 0 8px; font-size: 1.4rem; line-height: 1.2; }
+.club-field-management header p { margin: 0; color: #b7c6d8; font-size: .85rem; }
+.club-field-management__eyebrow { color: #8bd5f5; text-transform: uppercase; letter-spacing: .12em; font-size: .65rem; font-weight: 800; }
+.club-field-management__identity { display: grid; justify-items: center; gap: 8px; padding: 22px 12px; border: 1px solid #9ab7d336; border-radius: 16px; background: linear-gradient(145deg,#1c2d43,#111b2d); text-align: center; }
+.club-field-management__identity > span { font-size: 36px; }
+.club-field-management__identity strong { font-size: 1.2rem; overflow-wrap: anywhere; }
+.club-field-management__identity small { color: #b7c6d8; }
+.club-field-management__actions { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 12px; }
+.club-field-management__actions > button { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px; min-height: 112px; padding: 14px 8px !important; border-radius: 14px !important; white-space: normal; font-weight: 750; }
+.club-field-management__actions > button > span { font-size: 27px; line-height: 1; }
+.club-field-management__actions > .primary-btn { background: linear-gradient(125deg,#22d3ee,#38bdf8,#6366f1); color: #071329; }
+.club-field-management__actions > .secondary-btn { background: #1a2940; border: 1px solid #9ab7d35c; color: #edf6ff; }
+@media(max-width:340px) { .club-field-management__actions { grid-template-columns: 1fr; } }
