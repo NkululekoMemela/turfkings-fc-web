@@ -1,3 +1,4 @@
+import FieldPageFrame from "./FieldPageFrame.jsx";
 import {fieldMatchColours,ownsReadyFieldBooth,validatedFieldLineupDraft} from "../core/fieldBoothPresentation.mjs";
 import FieldStartingBooth from "./FieldStartingBooth.jsx";
 import {resolveGameFormat} from "../core/matchConfig.js";
@@ -28,7 +29,6 @@ import {
   completeVenueFixture,
 } from "../storage/leagueSeasonRepository.js";
 import {
-  markVenueLiveMatchCompleted,
   saveVenueLiveMatchState,
   subscribeVenueLiveMatch,
 } from "../storage/venueLiveMatchRepository.js";
@@ -87,6 +87,12 @@ export default function VenueLiveMatchRuntime({
   const [liveState, setLiveState] = useState(()=>{
     const initial=initialBoothState;
     const controller=initial?.liveMatchController;
+    if(scope.environment==="practice" && initial?.environment==="practice" &&
+      canOperateMatch && !viewerOnly && initial?.status==="live" &&
+      initial?.venueId===scope.venueId && initial?.seasonId===scope.seasonId &&
+      initial?.practiceSessionId===scope.practiceSessionId &&
+      controller?.uid===auth.currentUser?.uid && controller?.deviceId===refereeDeviceId)
+      return recoverFieldClock(initial);
     if(scope.environment!=="official" || !canOperateMatch || viewerOnly ||
       initial?.venueId!==scope.venueId ||
       initial?.seasonId!==scope.seasonId ||
@@ -102,12 +108,12 @@ export default function VenueLiveMatchRuntime({
     useState("");
 
   const [currentEvents, setCurrentEvents] =
-    useState([]);
+    useState(()=>safeArray(liveState?.currentEvents));
 
   const [
     confirmedLineupSnapshot,
     setConfirmedLineupSnapshot,
-  ] = useState(null);
+  ] = useState(()=>liveState?.confirmedLineupSnapshot || null);
 
   const [
     confirmedLineupsByMatchNo,
@@ -119,7 +125,7 @@ export default function VenueLiveMatchRuntime({
     setMatchTeamColorOverrides,
   ] = useState({});
 
-  const liveStateRef = useRef(null);
+  const liveStateRef = useRef(liveState);
   const currentEventsRef =
     useRef(currentEvents);
 
@@ -838,12 +844,7 @@ export default function VenueLiveMatchRuntime({
             playedSeconds: Math.max(0,Number(snapshot?.matchSeconds||0)-Number(snapshot?.secondsLeft||0)),
           });
 
-          await markVenueLiveMatchCompleted({
-            scope,
-            summary,
-            currentEvents:
-              currentEventsRef.current,
-          });
+
 
           onBack?.();
         } catch (error) {
@@ -891,14 +892,14 @@ export default function VenueLiveMatchRuntime({
   }
 
   if (!liveState) {
-    return (
-      <main
-        className="venue-live-match-loading"
-        role="status"
-      >
-        Loading live Field match...
-      </main>
-    );
+    return <FieldPageFrame venue={venue} page="live" onHome={onBack}>
+      <section className="card" role="status" style={{padding:24,minHeight:220}}>
+        <h2 style={{marginTop:0}}>Preparing your match</h2>
+        <p>{season?.fixtures?.find(item=>item.id===scope.fixtureId)?.clubAName || teams[0]?.name || teams[0]?.label || "Home"}
+          {" vs "}{season?.fixtures?.find(item=>item.id===scope.fixtureId)?.clubBName || teams[1]?.name || teams[1]?.label || "Away"}</p>
+        <p className="muted small">Opening the match controls…</p>
+      </section>
+    </FieldPageFrame>;
   }
 
   /*
