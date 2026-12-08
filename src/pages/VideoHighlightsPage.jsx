@@ -1,11 +1,10 @@
 import {loadProgressiveHighlights} from "../storage/progressiveHighlightFeed.js";
 import HighlightMatchCleanup from "../components/HighlightMatchCleanup.jsx";
-import HighlightGameNavigator from "../components/HighlightGameNavigator.jsx";
 import { partitionMatchHighlights, highlightMatchDay, highlightClipKey, UNASSIGNED_HIGHLIGHT_FIXTURE } from "../core/highlightFixtures.mjs";
 import ClubPageRibbon from '../components/ClubPageRibbon.jsx';
 import HighlightFilters from '../components/HighlightFilters.jsx';
 import HighlightMatchFolders from '../components/HighlightMatchFolders.jsx';
-import {highlightFixtureId,groupHighlightFixtures,clubHighlightFixtureOptions,highlightMatchesMode,filterHighlightClips} from "../core/highlightFixtures.mjs";
+import {highlightFixtureId,groupHighlightFixtures,clubHighlightFixtureOptions,clubHighlightMode,filterHighlightClips} from "../core/highlightFixtures.mjs";
 import PremiumSelect from "../components/PremiumSelect.jsx";
 // src/pages/VideoHighlightsPage.jsx
 
@@ -1897,8 +1896,10 @@ function TopShelfAwardsWatch({
   );
 }
 
+const EMPTY_VIDEO_FIXTURES = [];
+
 export function VideoHighlightsPage({
-  matchId, initialMatchFilter="", fixtureOptions=[], fixtureResults=[], sharedExhibitionClips=[],
+  matchId, initialMatchFilter="", fixtureOptions: allFixtureOptions=EMPTY_VIDEO_FIXTURES, fixtureResults: allFixtureResults=EMPTY_VIDEO_FIXTURES, sharedExhibitionClips=[],
   activeClubId = "turf-kings",
   activeSeasonId = null,
   currentMatchNo = 1,
@@ -1919,6 +1920,13 @@ export function VideoHighlightsPage({
   onAttachHighlightToClubChat,
   onBack,
 }) {
+  const videoMode = String(matchType).toUpperCase().includes('LEAGUE') ? 'LEAGUE' : 'FRIENDLY';
+  const clipMode = useCallback(clip => clubHighlightMode(clip, allFixtureOptions, allFixtureResults),
+    [allFixtureOptions, allFixtureResults]);
+  const fixtureOptions = useMemo(() => allFixtureOptions.filter(fixture => clipMode(fixture) === videoMode),
+    [allFixtureOptions, clipMode, videoMode]);
+  const fixtureResults = useMemo(() => allFixtureResults.filter(result => clipMode(result) === videoMode),
+    [allFixtureResults, clipMode, videoMode]);
   const [fixtureFilter,setFixtureFilter]=useState(initialMatchFilter);
   const routedFixture = useRef("");
   useEffect(()=>{routedFixture.current = "";setFixtureFilter(initialMatchFilter||'');if(initialMatchFilter){setMainTab('currentWeek');setSelectedTab('approved');}},[initialMatchFilter]);
@@ -1939,7 +1947,7 @@ export function VideoHighlightsPage({
   );
 
   const [firebaseHighlights, setFirebaseHighlights] = useState([]);
-  const [archivedHighlights, setArchivedHighlights] = useState([]);
+  const [rawArchivedHighlights, setArchivedHighlights] = useState([]);
   const [localHighlights, setLocalHighlights] = useState([]);
   const [localVotesByUser, setLocalVotesByUser] = useState(votesByUser || {});
   const [likeCountsByClip, setLikeCountsByClip] = useState({});
@@ -2363,7 +2371,7 @@ export function VideoHighlightsPage({
     };
   }, [clipPreviewUrl]);
 
-  const allHighlights = useMemo(() => {
+  const combinedHighlights = useMemo(() => {
     const combined = [
       ...(Array.isArray(firebaseHighlights) ? firebaseHighlights : []),
       ...(Array.isArray(currentMatchDayHighlights) ? currentMatchDayHighlights : []),
@@ -2384,6 +2392,17 @@ export function VideoHighlightsPage({
       })
       .sort((a, b) => new Date(b.createdAt || 0).getTime() - new Date(a.createdAt || 0).getTime());
   }, [currentMatchDayHighlights, firebaseHighlights, localHighlights, sharedExhibitionClips, matchType]);
+
+  const allHighlights = useMemo(() => combinedHighlights.filter(clip => clipMode(clip) === videoMode),
+    [combinedHighlights, clipMode, videoMode]);
+  const archivedHighlights = useMemo(() => rawArchivedHighlights.filter(clip => clipMode(clip) === videoMode),
+    [rawArchivedHighlights, clipMode, videoMode]);
+  useEffect(() => {
+    setFixtureFilter(initialMatchFilter || '');
+    setSelectedPlayerFilter('all');
+    setUploadMatchId(null);
+  }, [videoMode, activeClubId, initialMatchFilter]);
+
 
   useEffect(() => {
     let cancelled = false;
@@ -2624,7 +2643,7 @@ export function VideoHighlightsPage({
 
   const { current: currentWeekHighlights, throwbacks: throwbackHighlights } = useMemo(
     () => partitionMatchHighlights(allHighlights, archivedHighlights.map(normalizeHighlight), {
-      now: nowTick, fixtures: fixtureOptions, results: fixtureResults, mode: matchType,
+      now: nowTick, fixtures: fixtureOptions, results: fixtureResults,
     }),
     [allHighlights, archivedHighlights, nowTick, fixtureOptions, fixtureResults, matchType]
   );
@@ -2640,7 +2659,22 @@ export function VideoHighlightsPage({
     }
   }, [initialMatchFilter, loadingHighlights, currentWeekHighlights, throwbackHighlights]);
 
-  const scopedPendingHighlights = (mainTab === "throwback" ? throwbackHighlights : currentWeekHighlights)
+  const scrollingHighlights = useMemo(() => {
+    const dated = new Map([...currentWeekHighlights, ...throwbackHighlights].map(clip => [highlightClipKey(clip), clip]));
+    const seen = new Set();
+    return [...allHighlights, ...archivedHighlights.map(normalizeHighlight)]
+      .filter(clip => {
+        const key = highlightClipKey(clip);
+        if (seen.has(key) || clip.deleted || clip.deletedAt || clip.status === 'deleted' ||
+            clip.highlightEra === 'throwback' || clip.isThrowback === true || !clip.mediaUrl) return false;
+        seen.add(key);
+        return true;
+      })
+      .map(clip => dated.get(highlightClipKey(clip)) || {...clip, votingLocked: true})
+      .sort((a,b) => new Date(b.createdAt || 0).getTime() - new Date(a.createdAt || 0).getTime());
+  }, [allHighlights, archivedHighlights, currentWeekHighlights, throwbackHighlights]);
+
+  const scopedPendingHighlights = (mainTab === "throwback" ? throwbackHighlights : scrollingHighlights)
     .filter(clip => clip.status === "pending");
 
   const uploadMatches = useMemo(() => {
@@ -2655,12 +2689,12 @@ export function VideoHighlightsPage({
     fixture.matchId === (uploadMatchId ?? fixtureFilter));
 
   const categoryClips = useMemo(() => {
-    const clips = mainTab === "throwback" ? throwbackHighlights : currentWeekHighlights;
+    const clips = mainTab === "throwback" ? throwbackHighlights : scrollingHighlights;
     return filterHighlightClips(clips.filter(clip =>
       selectedTab === "approved" ? clip.status === "approved" :
         isModerator && clip.status === selectedTab
     ), {type: selectedFilter, player: selectedPlayerFilter, viewed: watchedFilter, watchedIds: watchedClipIds});
-  }, [mainTab, currentWeekHighlights, throwbackHighlights, selectedTab, isModerator,
+  }, [mainTab, scrollingHighlights, throwbackHighlights, selectedTab, isModerator,
     selectedFilter, selectedPlayerFilter, watchedFilter, watchedClipIds]);
 
   const fixtureChoices = useMemo(() => clubHighlightFixtureOptions(
@@ -3074,6 +3108,7 @@ export function VideoHighlightsPage({
       clubId: activeClubId,
       activeSeasonId: selectedUploadMatch?.seasonId || activeSeasonId || null,
       matchType: selectedUploadMatch?.matchType || matchType,
+      uploadedInMode: videoMode,
       gameFormat: selectedUploadMatch?.gameFormat || gameFormat,
       matchNo: currentMatchNo,
       createdBy: identityKey,
@@ -3140,6 +3175,10 @@ export function VideoHighlightsPage({
         return [...existing, nextHighlight];
       });
 
+      if (highlightEra === "throwback") {
+        setMainTab("throwback");
+        setFixtureFilter("");
+      }
       setSelectedTab("pending");
       setUploadStage("complete");
       setUploadStep("Upload complete. Waiting for review.");
@@ -5143,12 +5182,12 @@ export function VideoHighlightsPage({
               type="button"
               className={`pill-toggle ${mainTab === "currentWeek" ? "pill-toggle-active" : ""}`}
               onClick={() => setMainTab("currentWeek")}
-              title="Matches played this week, Monday to Sunday in South Africa."
+              title="Scroll through videos from this side of the club."
             >
-              <span className="tkh-category-title">This Week</span>
-              <small>Fresh competition</small>
+              <span className="tkh-category-title">Videos</span>
+              <small>Scroll all clips</small>
               <span className="tkh-category-count">
-                {currentWeekHighlights.filter(clip => isModerator || clip.status === "approved").length}
+                {scrollingHighlights.filter(clip => isModerator || clip.status === "approved").length}
               </span>
             </button>
 
@@ -5198,19 +5237,17 @@ export function VideoHighlightsPage({
 
         </div>
 
-        {(mainTab==='currentWeek'||mainTab==='throwback')&&<HighlightFilters type={selectedFilter} onType={setSelectedFilter} player={selectedPlayerFilter} onPlayer={setSelectedPlayerFilter} viewed={watchedFilter} onViewed={setWatchedFilter} review={selectedTab} onReview={setSelectedTab} moderator={isModerator} players={playerOptions} rejected={(mainTab === "throwback" ? throwbackHighlights : currentWeekHighlights).some(clip => clip.status === "rejected")}/>}
+        {(mainTab==='currentWeek'||mainTab==='throwback')&&<HighlightFilters type={selectedFilter} onType={setSelectedFilter} player={selectedPlayerFilter} onPlayer={setSelectedPlayerFilter} viewed={watchedFilter} onViewed={setWatchedFilter} review={selectedTab} onReview={setSelectedTab} moderator={isModerator} players={playerOptions} rejected={(mainTab === "throwback" ? throwbackHighlights : scrollingHighlights).some(clip => clip.status === "rejected")}/>}
         {(mainTab==='currentWeek'||mainTab==='throwback')&&<>
-          <HighlightGameNavigator fixtures={fixtureChoices} clips={categoryClips}
-            value={fixtureFilter} onChange={setFixtureFilter}
-            unassigned={UNASSIGNED_HIGHLIGHT_FIXTURE}/>
-          {isModerator&&<HighlightMatchCleanup kind="club" ownerId={activeClubId}
+          <div className="club-video-match-tiles">
+            <HighlightMatchFolders compact kind="club" ownerId={activeClubId} voting={mainTab==='currentWeek'}
+              fixtures={fixtureChoices} value={fixtureFilter} onChange={setFixtureFilter}/>
+          </div>
+          {isModerator&&fixtureFilter&&fixtureFilter!==UNASSIGNED_HIGHLIGHT_FIXTURE&&<HighlightMatchCleanup compact kind="club" ownerId={activeClubId}
             matchId={fixtureFilter&&fixtureFilter!==UNASSIGNED_HIGHLIGHT_FIXTURE?fixtureFilter:""}
             label={fixtureChoices.find(game=>String(game.matchId)===String(fixtureFilter))?.label||"the selected game"}
             onDeleted={loadHighlights}/>}
-          <details className="fanm-game-folder-browser">
-            <summary>Browse game folders</summary>
-        {(mainTab==='currentWeek'||mainTab==='throwback')&&<HighlightMatchFolders kind="club" ownerId={activeClubId} voting={mainTab==='currentWeek'} fixtures={fixtureChoices} value={fixtureFilter} onChange={value=>{setFixtureFilter(value);}}/>}
-          </details>
+
         </>}
 
         {(mainTab === "currentWeek" || mainTab === "throwback") && !isModerator && scopedPendingHighlights.length > 0 && (
@@ -5621,7 +5658,7 @@ export function VideoHighlightsPage({
 
               <label className="tkh-field">
                 <span>Clip type</span>
-                <PremiumSelect
+                <PremiumSelect searchable={false}
                   className="tkh-select"
                   value={editClipType}
                   onChange={(event) =>
@@ -5666,7 +5703,7 @@ export function VideoHighlightsPage({
 
               <label className="tkh-field">
                 <span>Player's team</span>
-                <PremiumSelect
+                <PremiumSelect searchable={false}
                   className="tkh-select"
                   value={editPlayerTeamName}
                   onChange={(event) =>
@@ -5691,7 +5728,7 @@ export function VideoHighlightsPage({
                     ? "League Team A"
                     : "Match Team A"}
                 </span>
-                <PremiumSelect
+                <PremiumSelect searchable={false}
                   className="tkh-select"
                   value={editTeamAName}
                   onChange={(event) =>
@@ -5714,7 +5751,7 @@ export function VideoHighlightsPage({
                     ? "League Team B"
                     : "Match Team B"}
                 </span>
-                <PremiumSelect
+                <PremiumSelect searchable={false}
                   className="tkh-select"
                   value={editTeamBName}
                   onChange={(event) =>
@@ -5856,7 +5893,7 @@ export function VideoHighlightsPage({
             <div className="tkh-form-grid">
               <div className="tkh-field" style={{gridColumn:"1 / -1"}}>
                 <label htmlFor="highlight-upload-match">Match played</label>
-                <PremiumSelect id="highlight-upload-match" className="tkh-select"
+                <PremiumSelect searchable={false} id="highlight-upload-match" className="tkh-select"
                   value={selectedUploadMatch?.matchId || ""} disabled={uploading}
                   onChange={event => setUploadMatchId(event.target.value)}>
                   <option value="">{highlightEra === "throwback" ? "Match unknown" : "Choose the match"}</option>
@@ -5883,7 +5920,7 @@ export function VideoHighlightsPage({
 
               <div className="tkh-field">
                 <label>Type</label>
-                <PremiumSelect className="tkh-select" value={clipType} onChange={(e) => setClipType(e.target.value)} disabled={uploading}>
+                <PremiumSelect searchable={false} className="tkh-select" value={clipType} onChange={(e) => setClipType(e.target.value)} disabled={uploading}>
                   <option value="goal">⚽ Goal</option>
                   <option value="save">🧤 Save</option>
                   <option value="skill">✨ Skill</option>

@@ -1,6 +1,6 @@
 import React,{useState} from 'react';
 import {deleteHighlightRequest} from '../storage/highlightDeletionGateway.js';
-export default function HighlightMatchCleanup({kind,ownerId,matchId,label,onDeleted}){
+export default function HighlightMatchCleanup({kind,ownerId,matchId,label,onDeleted,compact=false}){
  const [busy,setBusy]=useState(false),[message,setMessage]=useState('');
  async function remove(){
   if(busy||!matchId)return;
@@ -23,12 +23,13 @@ export default function HighlightMatchCleanup({kind,ownerId,matchId,label,onDele
    setBusy(false);
   }
  }
- return <section className="fanm-match-cleanup" style={{margin:'12px 0',padding:14,border:'1px solid #f59e0b55',borderRadius:16,background:'#241b1b',color:'#fff'}}>
-  <strong>Clean up this game’s videos</strong>
-  <p style={{fontSize:'.8rem'}}>Select a game above. This removes its stored videos, including archived clips, while keeping match results.</p>
-  <button type="button" className="secondary-btn" disabled={busy||!matchId} onClick={remove} style={{minHeight:44,width:'100%'}}>
+ const Container=compact?'details':'section';
+ return <Container className="fanm-match-cleanup" style={compact?{margin:'6px 0 12px',color:'#b6cbd5',fontSize:12}:{margin:'12px 0',padding:14,border:'1px solid #f59e0b55',borderRadius:16,background:'#241b1b',color:'#fff'}}>
+  {compact?<summary style={{cursor:'pointer',width:'fit-content',marginLeft:'auto',padding:'6px 8px'}}>Manage match videos</summary>:<strong>Clean up this game’s videos</strong>}
+  <p style={{fontSize:'.8rem'}}>This removes this game’s stored videos, including archived clips, while keeping match results.</p>
+  <button type="button" className="secondary-btn" disabled={busy||!matchId} onClick={remove} style={{minHeight:44,width:compact?'auto':'100%',fontSize:compact?12:undefined}}>
    {busy?'Cleaning up…':'Delete all videos in this game'}
   </button>
   {message&&<p role="status" aria-live="polite" style={{fontSize:'.8rem',overflowWrap:'anywhere'}}>{message}</p>}
- </section>;
+ </Container>;
 }
