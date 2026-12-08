@@ -2,10 +2,10 @@ import test from 'node:test';import assert from 'node:assert/strict';
 import {countClubSignups,selectClubNextMatch,nextClubSignupWeek} from '../src/core/clubMatchReadiness.mjs';
 import {clubBrowseMode} from '../src/core/clubBrowseMode.mjs';
 const week=n=>({id:'2027-01-20',signupCount:n});
-test('League preference uses 14+, falls back to friendly for 10–13 and has no game below 10',()=>{
+test('League preference uses 15+, falls back to friendly for 10–14 and has no game below 10',()=>{
  for(const n of [0,1,5,9])assert.equal(selectClubNextMatch({preferred:'LEAGUE',week:week(n)}).ready,false);
- for(const n of [10,11,12,13])assert.equal(selectClubNextMatch({preferred:'LEAGUE',week:week(n)}).mode,'FRIENDLY');
- for(const n of [14,15,22])assert.equal(selectClubNextMatch({preferred:'LEAGUE',week:week(n)}).mode,'LEAGUE');
+ for(const n of [10,11,12,13,14])assert.equal(selectClubNextMatch({preferred:'LEAGUE',week:week(n)}).mode,'FRIENDLY');
+ for(const n of [15,22])assert.equal(selectClubNextMatch({preferred:'LEAGUE',week:week(n)}).mode,'LEAGUE');
 });
 test('Explicit friendly preference remains friendly even with 15+ players',()=>{
  assert.equal(selectClubNextMatch({preferred:'FRIENDLY',week:week(18)}).mode,'FRIENDLY');
