@@ -32,9 +32,34 @@ function requestData(body){
 async function handle({db,user,body}){
  signed(user);const action=body.action;
  if(["hireView","saveHireStock","placeHire","returnHire","recordBibHandout","recordBibReturn","bibReturnsView","saveBibReturnPolicy","reviewBibReturn","confirmBibReturn","disputeBibReturn","recordBibReimbursement","ackBibReimbursement"].includes(action))return require("./fieldBibHire.cjs").handle({db,user,body});
- if(["requestBib","cancelBib","confirmBibContribution"].includes(action))return require("./kitBulk.cjs").handle({db,user,body});
+ if(["requestBib","cancelBib","confirmBibContribution"].includes(action))throw Error("Individual bib requests are closed. Your captain orders Club-owned bibs.");
+ if(action==="assignedBibs"){
+  const ctx=await require("./kitBulk.cjs").context(db,user,body.clubId);
+  const snap=await db.collection(`${require("./kitBulk.cjs").root(body.clubId)}/requests`).get();
+  const rows=snap.docs.map(doc=>doc.data()).filter(row=>row.memberId===ctx.member.id&&["delivered","collected"].includes(row.status));
+  const products=await Promise.all(rows.map(row=>db.doc(`kitShopProducts/${row.productId}`).get()));
+  return {bibs:rows.map((row,index)=>({side:row.side,number:row.number,color:products[index].data()?.color||"",ownership:"club"}))};
+ }
  const configRef=db.doc("kitShopConfig/store"),accessRef=db.doc("kitShopConfig/operators");
  const access=(await accessRef.get()).data(),isOperator=operator(user,access);
+ if(!isOperator&&["catalogue","bibView","placeOrder"].includes(action))await require("./clubShopAccess.cjs").requireClubShopLeader({db,user,clubId:body.clubId});
+ if(action==="releaseView"){
+  const release=await require("./clubShopRelease.cjs").readRelease(db);
+  return {release:{released:release.released===true,revision:release.revision||0},isOperator};
+ }
+ if(action==="setRelease"){
+  if(!isOperator)throw Error("Only the shop operator can release the Club Shop.");
+  if(typeof body.released!=="boolean")throw Error("Choose open or closed.");
+  return db.runTransaction(async tx=>{
+   if(!operator(user,(await tx.get(accessRef)).data()))throw Error("Shop operator access changed.");
+   const ref=require("./clubShopRelease.cjs").releaseRef(db),current=(await tx.get(ref)).data()||{};
+   const config=(await tx.get(configRef)).data()||{};
+   if((current.revision||0)!==body.expectedRevision)throw Error("The release changed. Refresh before saving.");
+   if(body.released){if(!config.enabled)throw Error("Configure and enable shop checkout in Shop setup before release.");settings(config);}
+   const release={released:body.released,revision:(current.revision||0)+1,updatedAtMs:Date.now(),updatedByUid:user.uid};
+   tx.set(ref,release);return {release:{released:release.released,revision:release.revision}};
+  });
+ }
  if(action==="activateLaunchShop")return require("./kitShopLaunchProfile.cjs").activateLaunchShop({db,user,isOperator});
  if(action==="bibView"){
   const [view,snapshot]=await Promise.all([require("./kitBulk.cjs").handle({db,user,body}),configRef.get()]);
@@ -79,8 +104,9 @@ async function handle({db,user,body}){
   return db.runTransaction(async tx=>{
    const plan=body.clubId?await require("./kitBulk.cjs").prepare({db,tx,user,body,orderId}):null;
    const existing=(await tx.get(orderRef)).data();if(existing){if(existing.ownerUid!==user.uid||existing.requestHash!==requestHash)throw new Error("That submission reference was already used for another order.");return {order:{...existing,id:orderId}};}
+   await require("./clubShopRelease.cjs").requireRelease(db,tx);
    const config={...DEFAULT,...(await tx.get(configRef)).data()};if(!config.enabled)throw new Error("The shop is not accepting orders yet.");
-   if(config.bulkOnly!==false&&!plan)throw new Error("Your captain places the bulk order. Submit a Club bib request instead.");
+   if(!plan)throw new Error("Only a Club bulk order can be placed. Individual purchases are closed.");
    const delivery=data.fulfilment.method==="delivery";if(delivery&&!config.deliveryEnabled||!delivery&&!config.collectionEnabled)throw new Error("This fulfilment option is unavailable.");
    const zone=delivery?config.zones.find(z=>z.id===data.fulfilment.zoneId):null;if(delivery&&!zone)throw new Error("Choose a supported delivery area.");
    const unpaid=await tx.get(db.collection(`kitShopCustomers/${user.uid}/orders`).where("status","==","awaiting_payment").limit(3));
@@ -89,7 +115,7 @@ async function handle({db,user,body}){
    const lines=data.items.map((item,index)=>{const p=docs[index].data();if(!p?.active||!p.madeToOrder&&p.stock<item.quantity)throw new Error("A bib variant is unavailable or has insufficient stock. Refresh your basket.");return {...item,title:p.title,color:p.color,size:p.size,madeToOrder:p.madeToOrder===true,unitPriceMinor:p.priceMinor,lineTotalMinor:p.priceMinor*item.quantity};});
    const subtotalMinor=lines.reduce((sum,line)=>sum+line.lineTotalMinor,0),deliveryMinor=zone?.feeMinor||0,totalMinor=subtotalMinor+deliveryMinor;
    if(totalMinor!==data.expectedTotalMinor)throw new Error("Prices or delivery fees changed. Refresh and review the order total.");
-   const now=Date.now(),order={...(plan?{clubId:plan.clubId,bulkAllocations:plan.allocations.map(a=>({memberName:a.memberName,memberId:a.memberId,ownerUid:a.ownerUid,side:a.side,productId:a.productId,number:a.number}))}:{}),ownerUid:user.uid,email:user.email,requestHash,items:lines,customer:data.customer,fulfilment:{...data.fulfilment,countryCode:config.countryCode,...(zone?{area:zone.label}:{collectionAddress:config.collectionAddress})},currency:config.currency,subtotalMinor,deliveryMinor,totalMinor,paymentInstructions:config.paymentInstructions,paymentMethod:"yoco",paymentStatus:"unpaid",status:"awaiting_payment",createdAtMs:now,updatedAtMs:now,revision:1,timeline:[{status:"awaiting_payment",atMs:now}],cancellationRequested:false};
+   const now=Date.now(),order={kitOwnership:"club",...(plan?{clubId:plan.clubId,bulkAllocations:plan.allocations.map(a=>({memberName:a.memberName,memberId:a.memberId,ownerUid:a.ownerUid,side:a.side,productId:a.productId,number:a.number}))}:{}),ownerUid:user.uid,email:user.email,requestHash,items:lines,customer:data.customer,fulfilment:{...data.fulfilment,countryCode:config.countryCode,...(zone?{area:zone.label}:{collectionAddress:config.collectionAddress})},currency:config.currency,subtotalMinor,deliveryMinor,totalMinor,paymentInstructions:config.paymentInstructions,paymentMethod:"yoco",paymentStatus:"unpaid",status:"awaiting_payment",createdAtMs:now,updatedAtMs:now,revision:1,timeline:[{status:"awaiting_payment",atMs:now}],cancellationRequested:false};
    docs.forEach((snap,index)=>{if(!snap.data().madeToOrder)tx.update(snap.ref,{stock:snap.data().stock-lines[index].quantity,revision:(snap.data().revision||0)+1});});
    tx.set(orderRef,order);tx.set(db.doc(`kitShopCustomers/${user.uid}/orders/${orderId}`),order);if(plan)require("./kitBulk.cjs").write({db,tx,plan,order:{...order,id:orderId}});return {order:{...order,id:orderId}};
   });

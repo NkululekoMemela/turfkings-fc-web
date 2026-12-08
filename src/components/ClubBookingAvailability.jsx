@@ -1,3 +1,4 @@
+import "./ClubBookingAvailability.css";
 import React,{useEffect,useState} from "react";
 import {doc,runTransaction,serverTimestamp} from "firebase/firestore";
 import {db} from "../firebaseConfig.js";
@@ -48,44 +49,78 @@ export default function ClubBookingAvailability({clubId,settings,weeklyDay=3}){
     }catch(error){setMessage(error.message);}
     finally{setBusy(false);}
   }
-  return <form onSubmit={save} className="club-booking-settings__form">
-    <div className="club-booking-settings__tile">
-      <h3>Booking month and available weeks</h3>
-      <p>Open January early, or choose another month. Untick dates when the Club is not playing.</p>
-      <label style={{display:"grid",gap:8}}>
-        Open bookings for
+  const monthLabel=value=>{
+    if(!/^\d{4}-(0[1-9]|1[0-2])$/.test(value))return "";
+    const [year,number]=value.split("-").map(Number);
+    return new Date(year,number-1,1,12).toLocaleDateString("en-ZA",{
+      month:"long",year:"numeric"
+    });
+  };
+  const available=dates.filter(date=>!blocked.includes(date.id)).length;
+  return <form onSubmit={save}
+    className="club-booking-settings__form fanm-booking-availability">
+    <section className="club-booking-settings__tile">
+      <div className="fanm-booking-availability__heading">
+        <div>
+          <span className="fanm-booking-availability__eyebrow">Signup calendar</span>
+          <h3>Choose when your Club plays</h3>
+        </div>
+        <span className="fanm-booking-availability__badge">
+          {override?"Selected month":"Automatic"}
+        </span>
+      </div>
+      <p>Open a future month early and hide weeks when your Club is taking a break.</p>
+
+      <label className="fanm-booking-availability__field">
+        Booking month shown to players
         <input type="month" value={override} disabled={busy}
-          style={{width:"100%",minWidth:0,boxSizing:"border-box"}}
           onChange={event=>{
             setOverride(event.target.value);
             if(event.target.value)setMonth(event.target.value);
           }}/>
       </label>
-      <button type="button" className="secondary-btn" disabled={busy}
-        onClick={()=>setOverride("")}>Use normal calendar</button>
-      <p>{override?"Players will see this month's regular games.":"Normal calendar: next month opens from the 24th."}</p>
-      <label style={{display:"grid",gap:8}}>
-        Manage available weeks in
-        <input type="month" required value={month} disabled={busy}
-          style={{width:"100%",minWidth:0,boxSizing:"border-box"}}
-          onChange={event=>setMonth(event.target.value)}/>
-      </label>
-      <div style={{display:"grid",gap:12,marginTop:16}}>
-        {dates.map(date=><label key={date.id}
-          style={{display:"flex",alignItems:"center",gap:12}}>
-          <input type="checkbox" disabled={busy}
-            checked={!blocked.includes(date.id)}
-            onChange={event=>setBlocked(previous=>event.target.checked
-              ?previous.filter(id=>id!==date.id):[...previous,date.id])}/>
-          <span>{date.label}</span>
-        </label>)}
+      <div className="fanm-booking-availability__notice">
+        {override
+          ? "After saving, players will see "+monthLabel(override)+"."
+          : "Automatic calendar: next month opens from the 24th."}
       </div>
-      <p>Ticked dates accept bookings. Existing bookings are retained when a date is closed.
-        Special challenge fixtures keep their own schedule.</p>
-      <button className="primary-btn" type="submit" disabled={busy}>
-        {busy?"Saving…":"Save available weeks"}
+      <button type="button" className="secondary-btn"
+        disabled={busy || !override} onClick={()=>setOverride("")}>
+        Use automatic calendar
       </button>
-      {message&&<p role="status">{message}</p>}
-    </div>
+
+      <div className="fanm-booking-availability__weeks">
+        <label className="fanm-booking-availability__field">
+          Manage playing dates in
+          <input type="month" required value={month} disabled={busy}
+            onChange={event=>setMonth(event.target.value)}/>
+        </label>
+        <p className="fanm-booking-availability__count">
+          {available} of {dates.length} regular playing dates available
+        </p>
+        <div className="fanm-booking-availability__dates">
+          {dates.map(date=>{
+            const open=!blocked.includes(date.id);
+            return <label key={date.id}
+              className={"fanm-booking-availability__date"+(open?" is-open":"")}>
+              <input type="checkbox" disabled={busy} checked={open}
+                onChange={event=>setBlocked(previous=>event.target.checked
+                  ?previous.filter(id=>id!==date.id):[...previous,date.id])}/>
+              <span>{date.label}</span>
+              <strong>{open?"Open":"Closed"}</strong>
+            </label>;
+          })}
+        </div>
+      </div>
+      <p>Untick a date to hide it from new signups. Existing bookings are retained.
+        Special challenge fixtures keep their own schedule.</p>
+      <button className="primary-btn fanm-booking-availability__save"
+        type="submit" disabled={busy} aria-busy={busy}>
+        {busy?"Saving calendar…":"Save booking calendar"}
+      </button>
+      {message&&<p role="status" className="fanm-booking-availability__notice">
+        {message}
+      </p>}
+    </section>
   </form>;
 }

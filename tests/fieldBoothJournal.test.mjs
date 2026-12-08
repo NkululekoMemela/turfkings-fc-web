@@ -45,7 +45,7 @@ test('refused uploads retain the full record and prevent further recording over 
 });
 test('a storage failure is surfaced instead of reporting that an action was saved',async()=>{
   const {journal,scope}=await setup();localStorage.setItem=()=>{throw Error('Quota exceeded');};
-  await assert.rejects(journal.queueBoothPatch(scope,{currentEvents:[{id:'goal'}]}),/Quota/);
+  await assert.rejects(journal.queueBoothPatch(scope,{currentEvents:[{id:'goal'}]}),/Match storage is full/);
 });
 test('offline final whistle remains pending until upload and does not claim standings are updated',async()=>{
   const {journal,scope}=await setup();const summary={teamAId:'a',teamBId:'b',goalsA:1,goalsB:0};
@@ -78,4 +78,29 @@ test('a timed-out request cannot lose a later goal by reusing its uncertain sequ
   navigator.onLine=true;await journal.flushBooth(scope);
   assert.deepEqual(sent.map(item=>item.seq),[1,2]);assert.equal(sent[1].patch.currentEvents.length,2);
   assert.equal(journal.readBooth(scope).pending.length,0);
+});
+
+test('quota recovery compacts an older live journal without losing its unsent goal',async()=>{
+ const {journal,scope,state,storage}=await setup();
+ const prefix='fanm-field-booth:test-project:referee:';
+ const older={state:{...state,fixtureId:'old-fixture'},context:{guest:false,season:{id:'old-season',matchDayHistory:['x'.repeat(20000)]}},
+  pending:[{seq:4,sent:true,patch:{currentEvents:[{id:'unsent-old-goal',type:'goal'}]}}]};
+ storage.set(prefix+'field:old-season',JSON.stringify(older));
+ Object.defineProperty(localStorage,'length',{get:()=>storage.size});localStorage.key=i=>[...storage.keys()][i];
+ localStorage.setItem=(key,value)=>{
+  const next=new Map(storage);next.set(key,value);
+  if([...next].reduce((total,[key,value])=>total+key.length+value.length,0)>5000){const error=Error('Quota exceeded');error.name='QuotaExceededError';throw error;}
+  storage.set(key,value);
+ };
+ await journal.queueBoothPatch(scope,{currentEvents:[{id:'new-goal',type:'goal'}]});
+ assert.equal(journal.readBooth(scope).pending[0].patch.currentEvents[0].id,'new-goal');
+ assert.deepEqual(JSON.parse(storage.get(prefix+'field:old-season')).pending,older.pending);
+});
+test('a quota failure never deletes another account or acknowledges an unstored event',async()=>{
+ const {journal,scope,storage}=await setup(),before=journal.readBooth(scope);
+ const foreign='fanm-field-booth:test-project:other:field:season';storage.set(foreign,'private-record');
+ localStorage.setItem=()=>{const error=Error('Quota exceeded');error.name='QuotaExceededError';throw error;};
+ Object.defineProperty(localStorage,'length',{get:()=>storage.size});localStorage.key=i=>[...storage.keys()][i];
+ await assert.rejects(journal.queueBoothPatch(scope,{currentEvents:[{id:'not-saved'}]}),/Match storage is full/);
+ assert.equal(storage.get(foreign),'private-record');assert.deepEqual(journal.readBooth(scope),before);
 });

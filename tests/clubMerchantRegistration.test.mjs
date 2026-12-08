@@ -1,0 +1,4 @@
+import test from 'node:test';import assert from 'node:assert/strict';
+import {merchantDraftError,merchantSubmission} from '../src/core/clubMerchantRegistration.mjs';
+test('setup later permits Club creation without collecting account data',()=>assert.equal(merchantDraftError({mode:'later'}),''));
+test('connecting requires account details and authority, never bank credentials',()=>{assert.ok(merchantDraftError({mode:'connect'}));const row={mode:'connect',representativeName:'Owner',payfastEmail:'owner@example.com',merchantId:'12345678',authorityConfirmed:true,bankPassword:'should-not-be-sent'};assert.equal(merchantDraftError(row),'');assert.deepEqual(Object.keys(merchantSubmission(row)),['representativeName','payfastEmail','merchantId','authorityConfirmed']);assert.ok(merchantDraftError({...row,authorityConfirmed:false}));});

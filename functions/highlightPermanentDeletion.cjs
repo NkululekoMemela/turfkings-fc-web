@@ -14,20 +14,111 @@ async function authorised(db,user,kind,ownerId){
   const members=await ref.collection('members').get();for(const d of members.docs){const m=d.data();if(m.status==='active'&&['admin','captain'].includes(m.role)&&(m.uid===user.uid||String(m.email||'').toLowerCase()===String(user.email||'').toLowerCase()))return;}
  }throw Error('Only authorised group administrators can permanently delete clips.');
 }
-async function removeClip(db,matchRef,clipId,context,{protectWinner=false}={}){
- const [raw,archive]=await Promise.all([matchRef.collection('raw').doc(clipId).get(),matchRef.collection('archived').doc(clipId).get()]);
- if(protectWinner&&archive.exists){await matchRef.collection('cleanup_queue').doc(clipId).delete();return {protected:true};}
- const versions=[raw,archive].filter(d=>d.exists).map(d=>d.data());
- const storedPath=d=>{if(d.storagePath)return d.storagePath;try{const url=new URL(d.mediaUrl||d.videoUrl||d.downloadUrl||'');if(url.hostname!=='firebasestorage.googleapis.com')return '';const match=url.pathname.match(/\/o\/(.+)$/);return match?decodeURIComponent(match[1]):'';}catch{return '';}};
- const paths=[...new Set(versions.map(storedPath).filter(Boolean))];
- if(versions.length&&!paths.length)throw Error('This older clip has no stored file reference. Metadata was retained for repair.');
- for(const path of paths){if(!canonicalVideoPath(path,context))throw Error('The stored video path does not belong to this match.');await getStorage().bucket().file(path).delete({ignoreNotFound:true});}
- const batch=db.batch();batch.delete(matchRef.collection('raw').doc(clipId));batch.delete(matchRef.collection('archived').doc(clipId));batch.delete(matchRef.collection('cleanup_queue').doc(clipId));await batch.commit();return {deleted:true};
+const mediaFields=['storagePath','mediaUrl','videoUrl','downloadUrl','fileUrl','publicUrl','previewUrl','url','uri','thumbnailUrl','posterUrl','previewImageUrl'];
+function hasMedia(record){return mediaFields.slice(0,9).some(key=>typeof record?.[key]==='string'&&record[key]);}
+async function listMatchClipIds(matchRef){
+ const [raw,archive,parent]=await Promise.all([matchRef.collection('raw').get(),matchRef.collection('archived').get(),matchRef.get()]);
+ const ids=new Set([...raw.docs,...archive.docs].map(doc=>doc.id));
+ if(hasMedia(parent.data()))ids.add(matchRef.id);
+ if(ids.size>5000)throw Error('This match needs a larger cleanup job. Nothing has been deleted.');
+ return [...ids].sort();
 }
-exports.permanentlyDeleteHighlight=onRequest({region:'us-central1',invoker:'public',cors:true,timeoutSeconds:60},async(req,res)=>{
+function storedPath(record,bucketName){
+ if(record.storagePath)return record.storagePath;
+ for(const field of mediaFields.slice(1,9)){
+  if(!record[field])continue;
+  try{
+   const url=new URL(record[field]);
+   if(url.hostname==='firebasestorage.googleapis.com'){
+    const match=url.pathname.match(/^\/v0\/b\/([^/]+)\/o\/(.+)$/);
+    if(match&&decodeURIComponent(match[1])===bucketName)return decodeURIComponent(match[2]);
+   }
+   if(url.hostname==='storage.googleapis.com'&&url.pathname.startsWith('/'+bucketName+'/'))
+    return decodeURIComponent(url.pathname.slice(bucketName.length+2));
+  }catch{}
+ }
+ return '';
+}
+async function removeChatLinks(db,clipId,context,versions){
+ const owner=db.doc(`${context.kind==='field'?'leagueVenues':'clubs'}/${context.ownerId}`);
+ const urls=[...new Set(versions.flatMap(record=>mediaFields.slice(1,9).map(key=>record[key])).filter(value=>typeof value==='string'&&value))];
+ const matches=new Map();
+ for(const [field,value] of [['highlightId',clipId],...urls.map(url=>['highlightMediaUrl',url])]){
+  const snapshot=await owner.collection('chatMessages').where(field,'==',value).get();
+  for(const doc of snapshot.docs){
+   const data=doc.data();
+   if(urls.includes(data.highlightMediaUrl)||data.highlightMatchDayId===context.matchId)matches.set(doc.id,doc);
+  }
+ }
+ const docs=[...matches.values()];
+ for(let offset=0;offset<docs.length;offset+=200){
+  const batch=db.batch();
+  for(const doc of docs.slice(offset,offset+200)){
+   const data=doc.data(),patch={attachmentType:FieldValue.delete(),attachmentRemoved:true};
+   for(const key of Object.keys(data))if(key.startsWith('highlight')||(['attachmentUrl','mediaUrl'].includes(key)&&urls.includes(data[key])))patch[key]=FieldValue.delete();
+   batch.update(doc.ref,patch);
+  }
+  await batch.commit();
+ }
+}
+async function removeClip(db,matchRef,clipId,context,{protectWinner=false}={}){
+ const [raw,archive,parent]=await Promise.all([matchRef.collection('raw').doc(clipId).get(),matchRef.collection('archived').doc(clipId).get(),matchRef.get()]);
+ if(protectWinner&&archive.exists){await matchRef.collection('cleanup_queue').doc(clipId).delete();return {protected:true};}
+ const parentMedia=hasMedia(parent.data())&&(clipId===matchRef.id||parent.data()?.clipId===clipId);
+ const versions=[raw,archive,...(parentMedia?[parent]:[])].filter(doc=>doc.exists).map(doc=>doc.data());
+ const bucket=getStorage().bucket();
+ const paths=[...new Set(versions.map(record=>storedPath(record,bucket.name)).filter(Boolean))];
+ // Validate every file before deleting any file or metadata.
+ if(versions.length&&versions.some(record=>hasMedia(record)&&!storedPath(record,bucket.name)))
+  throw Error('An older or external video has no supported stored file reference. Its metadata was kept.');
+ for(const path of paths)if(!canonicalVideoPath(path,context))throw Error('The stored video path does not belong to this match. Metadata was kept.');
+ for(const path of paths)await bucket.file(path).delete({ignoreNotFound:true});
+ await removeChatLinks(db,clipId,context,versions);
+ for(;;){
+  const likes=await matchRef.collection('likes').where('clipId','==',clipId).limit(100).get();
+  if(!likes.docs.length)break;
+  const batch=db.batch();for(const doc of likes.docs)batch.delete(doc.ref);await batch.commit();
+ }
+ const batch=db.batch();
+ for(const name of ['raw','archived','cleanup_queue'])batch.delete(matchRef.collection(name).doc(clipId));
+ if(parentMedia)batch.update(matchRef,Object.fromEntries(mediaFields.map(key=>[key,FieldValue.delete()])));
+ await batch.commit();return {deleted:true,filesDeleted:paths.length};
+}
+async function deleteAction({db,user,body}){
+ const {kind,ownerId,matchId,clipId}=body||{};
+ if(!['club','field'].includes(kind)||![ownerId,matchId].every(valid))throw Error('Invalid match reference.');
+ await authorised(db,user,kind,ownerId);
+ const matchRef=db.doc(`${kind==='field'?'leagueVenues':'clubs'}/${ownerId}/video_highlights/${matchId}`);
+ const context={kind,ownerId,matchId},action=body.action||'deleteClip';
+ if(action==='previewMatch')return {clipIds:await listMatchClipIds(matchRef)};
+ let ids;
+ if(action==='deleteBatch'){
+  if(body.confirmMatchId!==matchId||!Array.isArray(body.clipIds)||body.clipIds.length<1||body.clipIds.length>3||!body.clipIds.every(valid))throw Error('Confirm this game before deleting its videos.');
+  ids=[...new Set(body.clipIds)];
+ }else if(action==='deleteClip'&&valid(clipId))ids=[clipId];
+ else throw Error('Invalid deletion request.');
+ let deleted=0,filesDeleted=0;
+ for(const id of ids){
+  try{
+   const result=await removeClip(db,matchRef,id,context);
+   await matchRef.collection('deletions').doc(id).set({clipId:id,actorUid:user.uid,reason:'Administrator permanent deletion',at:FieldValue.serverTimestamp()});
+   deleted++;filesDeleted+=result.filesDeleted||0;
+  }catch(error){return {deleted,filesDeleted,failedClipId:id,error:error.message||'Deletion stopped. Retry to check remaining videos.'};}
+ }
+ return {deleted,filesDeleted};
+}
+exports.permanentlyDeleteHighlight=onRequest({region:'us-central1',invoker:'public',cors:true,timeoutSeconds:180},async(req,res)=>{
  if(req.method!=='POST')return res.status(405).json({error:'Use POST.'});
- try{const bearer=String(req.headers.authorization||'').match(/^Bearer (.+)$/)?.[1];if(!bearer)throw Error('Sign in first.');const user=await getAuth().verifyIdToken(bearer,true);if(!user.email_verified||user.cameraSession)throw Error('Use your verified administrator account.');const {kind,ownerId,matchId,clipId}=req.body||{};if(!['club','field'].includes(kind)||![ownerId,matchId,clipId].every(valid))throw Error('Invalid clip reference.');const db=getFirestore();await authorised(db,user,kind,ownerId);const root=kind==='field'?'leagueVenues':'clubs',matchRef=db.doc(`${root}/${ownerId}/video_highlights/${matchId}`);const result=await removeClip(db,matchRef,clipId,{kind,ownerId,matchId});await matchRef.collection('deletions').doc(clipId).set({clipId,actorUid:user.uid,reason:'Administrator permanent deletion',at:FieldValue.serverTimestamp()});return res.json(result);}catch(e){return res.status(400).json({error:e.message||'Could not permanently delete this clip.'});}
+ try{
+  const token=String(req.headers.authorization||'').match(/^Bearer (.+)$/)?.[1];
+  if(!token)return res.status(401).json({error:'Sign in first.'});
+  const user=await getAuth().verifyIdToken(token,true);
+  if(!user.email_verified||user.cameraSession)return res.status(403).json({error:'Use your verified administrator account.'});
+  const result=await deleteAction({db:getFirestore(),user,body:req.body||{}});
+  return res.status(result.error?400:200).json(result);
+ }catch(error){console.error('Highlight deletion failed',error);return res.status(400).json({error:error.message||'Could not delete videos.'});}
 });
+exports.deleteAction=deleteAction;
 async function closeWeek(db,matchRef,context,now=Date.now()){
  const {curateHighlights}=await import('./highlightCuration.mjs');
  await db.runTransaction(async tx=>{

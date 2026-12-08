@@ -392,3 +392,160 @@
 .field-day-club:last-child { flex-direction: row-reverse; text-align: right; }
 .field-day-club img { border-radius: 50%; object-fit: contain; background: #fff; flex: 0 0 auto; }
 .field-day-summary li > strong { align-self: center; text-align: center; color: #b8f3ff; }
+
+/* FANM Theatre Red: same palette as the Field entrance. */
+/* Keep the stored pearl key so existing Crimson selections carry across. */
+.app-root--field[data-field-theme="pearl"],
+.fanm-venues--live[data-field-theme="pearl"],
+[data-field-theme="pearl"] .fanm-venues--live {
+  --field-ribbon-start: #290b1d;
+  --field-ribbon-end: #671229;
+  --field-ribbon-border: rgba(255, 174, 160, .35);
+  --field-chat-canvas: radial-gradient(ellipse at 50% 42%, #671229 0%, #290b1d 46%, #090510 90%);
+  --field-chat-canvas-text: #fff3f5;
+  background: radial-gradient(ellipse at 50% 42%, #671229 0%, #290b1d 46%, #090510 90%) !important;
+  color: #fff3f5;
+}
+.app-root--field[data-field-theme="pearl"] .page,
+.app-root--field[data-field-theme="pearl"] .venue-stats-page {
+  background: transparent !important;
+  color: #fff3f5;
+}
+.app-root--field[data-field-theme="pearl"] :is(.card, .venue-stats-card),
+.app-root--field[data-field-theme="pearl"] .field-settings-panel > div,
+.app-root--field[data-field-theme="pearl"] .field-settings-panel > button {
+  background: linear-gradient(145deg, #290b1d, #100710) !important;
+  border-color: rgba(255, 174, 160, .24) !important;
+  color: #fff3f5;
+}
+.app-root--field[data-field-theme="pearl"] .field-bottom-nav {
+  background: linear-gradient(180deg, #220b18, #090510) !important;
+  border-color: rgba(255, 174, 160, .3);
+}
+.app-root--field[data-field-theme="pearl"] .field-bottom-nav__pill {
+  background: linear-gradient(180deg, #3c1021, #1b0915) !important;
+  border-color: rgba(255, 174, 160, .25);
+  color: #fff3f5;
+}
+.app-root--field[data-field-theme="pearl"] .field-bottom-nav__pill.is-current,
+.app-root--field[data-field-theme="pearl"] .field-theme-picker button[aria-pressed="true"],
+.app-root--field[data-field-theme="pearl"] .field-settings-segments > button[aria-pressed="true"] {
+  background: linear-gradient(135deg, #8b203f, #48091a) !important;
+  border-color: #d98598 !important;
+  color: #fff3f5 !important;
+  box-shadow: inset 0 0 0 1px rgba(255, 174, 160, .2), 0 5px 18px rgba(0, 0, 0, .25) !important;
+}
+.app-root--field[data-field-theme="pearl"] .field-bottom-nav__indicator {
+  background: #ffbdc8;
+}
+.app-root--field[data-field-theme="pearl"] .field-chat-launcher,
+.app-root--field[data-field-theme="pearl"] .fanm-club-chat-card.is-modal-open .fanm-club-chat-message {
+  background: #290b1d !important;
+  border-color: rgba(255, 174, 160, .3);
+  color: #fff3f5 !important;
+}
+.app-root--field[data-field-theme="pearl"] .field-theme-picker button,
+.app-root--field[data-field-theme="pearl"] .field-settings-segments {
+  background: #1b0915 !important;
+  border-color: rgba(255, 174, 160, .3);
+  color: #fff3f5;
+}
+.app-root--field[data-field-theme="pearl"] .muted {
+  color: #dec2cc;
+}
+
+/* Theatre Red correction: canvas, ribbon and match readiness. */
+.app-root.app-root--field[data-field-theme="pearl"] {
+  --field-ribbon-start: #290b1d;
+  --field-ribbon-end: #671229;
+  background: radial-gradient(ellipse at 50% 42%, #671229 0%, #290b1d 46%, #090510 90%) !important;
+}
+.app-root.app-root--field[data-field-theme="pearl"] .field-ribbon-content,
+.app-root.app-root--field[data-field-theme="pearl"] .field-ribbon-content > .page,
+.app-root.app-root--field[data-field-theme="pearl"] .field-landing-page {
+  background: transparent !important;
+}
+.app-root.app-root--field[data-field-theme="pearl"] .field-ribbon-frame .tk-ribbon-wave-svg linearGradient stop,
+.app-root.app-root--field[data-field-theme="pearl"] .field-ribbon-frame .tk-ribbon-desktop-lip linearGradient stop {
+  stop-color: #671229 !important;
+}
+.app-root.app-root--field[data-field-theme="pearl"] .field-ribbon-frame .tk-ribbon-wave-svg linearGradient stop:first-child,
+.app-root.app-root--field[data-field-theme="pearl"] .field-ribbon-frame .tk-ribbon-wave-svg linearGradient stop:last-child,
+.app-root.app-root--field[data-field-theme="pearl"] .field-ribbon-frame .tk-ribbon-desktop-lip linearGradient stop:first-child,
+.app-root.app-root--field[data-field-theme="pearl"] .field-ribbon-frame .tk-ribbon-desktop-lip linearGradient stop:last-child {
+  stop-color: #290b1d !important;
+}
+.app-root.app-root--field[data-field-theme="pearl"] .field-ribbon-frame .tk-ribbon-wave-svg radialGradient stop {
+  stop-color: rgba(240, 70, 100, .18) !important;
+}
+.app-root.app-root--field[data-field-theme="pearl"] .field-ribbon-frame .tk-ribbon-wave-svg radialGradient stop:last-child {
+  stop-color: rgba(240, 70, 100, 0) !important;
+}
+.app-root.app-root--field[data-field-theme="pearl"] .field-ribbon-frame :is(.tk-ribbon-wave-svg, .tk-ribbon-desktop-lip) path[stroke] {
+  stroke: rgba(255, 174, 160, .35) !important;
+}
+.app-root.app-root--field[data-field-theme="pearl"] .field-ribbon-frame > .landing-header-sticky > .landing-wave-header {
+  background: transparent !important;
+}
+/* Target only enabled, ready match controls. Keep every other button as it is. */
+.app-root.app-root--field [data-practice-guide="field-match-start"].primary-btn:not(:disabled),
+.app-root.app-root--field [data-practice-guide="field-day-end"][data-day-ready="true"]:not(:disabled) {
+  background: radial-gradient(circle at 0% 0%, rgba(56,189,248,.25), transparent 55%), radial-gradient(circle at 100% 100%, rgba(59,130,246,.35), transparent 55%), linear-gradient(90deg, #22d3ee, #38bdf8, #6366f1) !important;
+  color: #000 !important;
+  border: 1px solid rgba(148,255,255,.35) !important;
+  box-shadow: 0 0 0 1px rgba(148,255,255,.35), 0 0 24px rgba(56,189,248,.5) !important;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .app-root.app-root--field [data-practice-guide="field-day-end"][data-day-ready="true"]:not(:disabled) {
+    animation: field-ready-day-reminder 2.4s ease-in-out infinite;
+  }
+}
+@keyframes field-ready-day-reminder {
+  0%, 100% { filter: brightness(1); }
+  50% { filter: brightness(1.18); }
+}
+
+/* Theatre Red: clearer edges and filters in low-light viewing. */
+.app-root.app-root--field[data-field-theme="pearl"] .field-landing-page .landing-first-card {
+  border: 1px solid rgba(183,192,209,.35) !important;
+  box-shadow: 0 6px 18px #0002 !important;
+}
+.app-root.app-root--field[data-field-theme="pearl"] .field-landing-page .field-camera-tile {
+  border: 1px solid rgba(183,192,209,.45) !important;
+  box-shadow: 0 4px 12px #0002 !important;
+}
+.app-root.app-root--field[data-field-theme="pearl"] .venue-stats-card {
+  border: 1px solid rgba(183,192,209,.3) !important;
+}
+.app-root.app-root--field[data-field-theme="pearl"] .venue-stats-segment.segmented-toggle {
+  border: 1px solid rgba(183,192,209,.3) !important;
+  background: #152b43 !important;
+}
+.app-root.app-root--field[data-field-theme="pearl"] .venue-stats-segment.segmented-toggle > button.segmented-option {
+  background: #152b43 !important;
+  color: #e5efff !important;
+}
+.app-root.app-root--field[data-field-theme="pearl"] .venue-stats-segment.segmented-toggle > button.segmented-option.active {
+  background: linear-gradient(90deg,#22d3ee,#38bdf8,#6366f1) !important;
+  color: #000 !important;
+  font-weight: 800;
+}
+.app-root.app-root--field[data-field-theme="pearl"] .venue-stats-tabs > button.secondary-btn {
+  border: 1px solid rgba(183,192,209,.3) !important;
+  background: #152b43 !important;
+  color: #e5efff !important;
+}
+.app-root.app-root--field[data-field-theme="pearl"] .venue-stats-tabs > button.secondary-btn.active {
+  border-color: #86dfff !important;
+  background: linear-gradient(90deg,#22d3ee,#38bdf8,#6366f1) !important;
+  color: #000 !important;
+  font-weight: 800;
+}
+.app-root.app-root--field[data-field-theme="pearl"] :is(.venue-stats-tabs, .venue-stats-segment) > button:focus-visible,
+.app-root.app-root--field[data-field-theme="pearl"] .field-camera-tile:focus-visible {
+  outline: 2px solid #fff !important;
+  outline-offset: 3px;
+}
+.app-root.app-root--field[data-field-theme="pearl"] .venue-stats-segment > button:disabled {
+  opacity: .5;
+}

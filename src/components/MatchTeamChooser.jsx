@@ -1,9 +1,10 @@
+import ReadyCrest from "./ReadyCrest.jsx";
 import { FANM_NATIONAL_TEAMS, FANM_PRO_CLUBS } from "../data/fanm/fanmTeamLibrary.js";
-import React, { useState } from "react";
+import React from "react";
+import FriendlyKitShield from "./FriendlyKitShield.jsx";
 import "./MatchTeamChooser.css";
 
-function TeamBadge({ team, ringColour }) {
-  const [failedUrl, setFailedUrl] = useState("");
+function TeamBadge({ team, ringColour, fallbackTone }) {
   const name = String(team?.name || team?.label || "Team");
   const normalize = value => String(value || "").trim().toLowerCase();
   const library = [...FANM_NATIONAL_TEAMS, ...FANM_PRO_CLUBS];
@@ -17,12 +18,16 @@ function TeamBadge({ team, ringColour }) {
     identity?.fantasyLogo32, identity?.logo32,
   ].find(value => typeof value === "string" && value.trim());
   const flag = team?.flag || identity?.flag;
+  const kitName = normalize(team?.id || team?.label || team?.name);
+  const kitTone = !logo && !flag && fallbackTone &&
+    (!team || kitName === "dark" || kitName === "light")
+    ? (kitName === "dark" || kitName === "light" ? kitName : fallbackTone) : "";
   const initials = name.split(/\s+/).filter(Boolean)
     .slice(0, 2).map(word => word[0]).join("").toUpperCase();
   return (
     <span className="match-team-chooser__badge" style={ringColour ? {"--fixture-kit-ring": ringColour} : undefined} aria-hidden="true">
-      {logo && logo !== failedUrl
-        ? <img src={logo} alt="" onError={() => setFailedUrl(logo)} />
+      {kitTone ? <FriendlyKitShield tone={kitTone}/> : logo
+        ? <ReadyCrest src={logo} fallback={initials||'FC'}/>
         : flag
         ? <span className="match-team-chooser__flag">{flag}</span>
         : <svg viewBox="0 0 64 72" fill="none">
@@ -38,7 +43,7 @@ function TeamBadge({ team, ringColour }) {
 
 export default function MatchTeamChooser({
   label, value, teams = [], renderLabel, onChange, disabled, side, roundCrest = false,
-  compactFixture = false, hideReadOnlyHint = false, dayPairingRole, ringColour,
+  compactFixture = false, hideReadOnlyHint = false, dayPairingRole, ringColour, fallbackName, fallbackTone,
 }) {
   const selected = teams.find(team => String(team.id) === String(value));
   const nameOf = team => renderLabel
@@ -46,10 +51,10 @@ export default function MatchTeamChooser({
     : team.label || team.name || "Team";
   const identity = (
     <>
-      <TeamBadge team={selected} ringColour={ringColour} />
+      <TeamBadge team={selected} ringColour={ringColour} fallbackTone={fallbackTone} />
       <span className="match-team-chooser__identity">
         {!compactFixture && <small>{label}</small>}
-        <strong>{selected ? nameOf(selected) : "Choose team"}</strong>
+        <strong>{selected ? nameOf(selected) : fallbackName || "Choose team"}</strong>
         {!compactFixture && (dayPairingRole === undefined ? !(disabled && hideReadOnlyHint) : dayPairingRole) && <span>{dayPairingRole || disabled ? "Match pairing" : "Tap to choose"}</span>}
       </span>
       {!disabled && <span className="match-team-chooser__arrow" aria-hidden="true">⌄</span>}

@@ -1,3 +1,6 @@
+import {loadProgressiveHighlights} from "../storage/progressiveHighlightFeed.js";
+import HighlightMatchCleanup from "../components/HighlightMatchCleanup.jsx";
+import HighlightGameNavigator from "../components/HighlightGameNavigator.jsx";
 import { partitionMatchHighlights, highlightMatchDay, highlightClipKey, UNASSIGNED_HIGHLIGHT_FIXTURE } from "../core/highlightFixtures.mjs";
 import HighlightFilters from '../components/HighlightFilters.jsx';
 import HighlightMatchFolders from '../components/HighlightMatchFolders.jsx';
@@ -808,7 +811,7 @@ function HighlightCard({
     if (!url) return;
 
     try {
-      if (canShare) {
+      if (shareType === "native" && canShare) {
         await navigator.share({
           title: highlight.title || "Club highlight",
           text: `${highlight.title || "Club highlight"} • ${matchupLabel}`,
@@ -938,15 +941,15 @@ function HighlightCard({
           <div className="fanm-clip-surface">
       <HighlightThumbnail highlight={highlight} onWatched={onWatched} onFinish={()=>setIsExpanded(false)}
         playerActions={<>
-          {eligibleForLike && canLike && (
-            <button type="button" className="fanm-highlight-player-like" aria-pressed={isLiked}
-              onPointerDown={startLikeLongPress} onPointerUp={cancelLikeLongPress}
-              onPointerCancel={cancelLikeLongPress} onPointerLeave={cancelLikeLongPress}
-              onContextMenu={handleLikeContextMenu} onClick={handleLikeClick}>
-              <span aria-hidden="true">{isLiked ? "♥" : "♡"}</span> {isLiked ? (voteLabel ? "Voted" : "Liked") : (voteLabel || "Like")}
-              {Number(likeCount || 0) > 0 ? ` · ${Number(likeCount || 0)}` : ""}
-            </button>
-          )}
+          <button type="button" className="fanm-highlight-player-like" aria-pressed={isLiked}
+            disabled={!eligibleForLike || !canLike}
+            title={!eligibleForLike ? "Likes are unavailable for this clip under the current voting rules." : !canLike ? "Sign in with an eligible account to like." : "Like this video"}
+            onPointerDown={startLikeLongPress} onPointerUp={cancelLikeLongPress}
+            onPointerCancel={cancelLikeLongPress} onPointerLeave={cancelLikeLongPress}
+            onContextMenu={handleLikeContextMenu} onClick={handleLikeClick}>
+            <span aria-hidden="true">{isLiked ? "♥" : "♡"}</span> {isLiked ? "Liked" : "Like"}
+            {Number(likeCount || 0) > 0 ? ` · ${Number(likeCount || 0)}` : ""}
+          </button>
           {canAttachToChat && (
             <button type="button" className="fanm-highlight-player-comment" onClick={()=>onAttachToClubChat?.(highlight)}>
               Comment
@@ -2207,22 +2210,24 @@ export function VideoHighlightsPage({
     setLoadingHighlights(true);setLoadError("");
     const dedupe=clips=>[...new Map(clips.map(c=>[`${c.matchId||resolvedMatchId}:${c.clipId||c.id||c.videoUrl}`,c])).values()];
     // Current-match metadata can paint while older clips load in the background.
-    let activeClips = [];
+    let activeClips = [], recentClips = [];
+    const publish=()=>setFirebaseHighlights(dedupe([...activeClips,...recentClips.filter(c=>!c.archivedClubFeed)]));
     const current=(resolvedMatchId ? VideoHighlightsRepository.loadRawHighlightsFromFirebase(resolvedMatchId,activeClubId) : Promise.resolve([])).then(clips=>{
       if(generation!==feedGeneration.current)return;
       activeClips = Array.isArray(clips) ? clips : [];
-      setFirebaseHighlights(dedupe(activeClips));setLoadingHighlights(false);
+      publish();setLoadingHighlights(false);
     }).catch(()=>{});
     try{
-      const clips=await VideoHighlightsRepository.loadRecentClubHighlightsFromFirebase(activeClubId);
-      if(generation!==feedGeneration.current)return;
-      await current;
+      const clips=await loadProgressiveHighlights('leagueVenues',activeClubId,{
+        isCancelled:()=>generation!==feedGeneration.current,
+        onBatch:list=>{if(generation!==feedGeneration.current)return;recentClips=list;publish();setArchivedHighlights(dedupe(list.filter(c=>c.archivedClubFeed)));setLoadingHighlights(false);},
+      });
       if(generation!==feedGeneration.current)return;
       const list=Array.isArray(clips)?clips:[];
-      setFirebaseHighlights(dedupe([...activeClips,...list.filter(c=>!c.archivedClubFeed)]));
+      recentClips=list;publish();setLoadingHighlights(false);
       setArchivedHighlights(dedupe(list.filter(c=>c.archivedClubFeed)));
     }catch(error){if(generation===feedGeneration.current)setLoadError(error.message||"Could not load clips.");}
-    finally{await current;if(generation===feedGeneration.current)setLoadingHighlights(false);}
+    finally{if(generation===feedGeneration.current)setLoadingHighlights(false);}
   };
 
   useEffect(() => {
@@ -3126,16 +3131,19 @@ export function VideoHighlightsPage({
     if (!confirmed) return;
 
     try {
-      removeLocalHighlight(highlight);
 
-      if ((highlight?.matchId || resolvedMatchId) && highlight?.clipId) {
+      const deleteClipId=highlight?.clipId||highlight?.id;
+      if(!(highlight?.matchId||resolvedMatchId)||!deleteClipId)throw Error("This clip has no valid match reference. Its records have been kept.");
+      if ((highlight?.matchId || resolvedMatchId) && deleteClipId) {
         await VideoHighlightsRepository.deleteRawHighlightFromFirebase({
           matchId: highlight.matchId || resolvedMatchId,
           clubId: activeClubId,
-          clipId: highlight.clipId,
+          clipId: deleteClipId,
           storagePath: highlight.storagePath,
         });
       }
+
+      removeLocalHighlight(highlight);
 
       await onDeleteHighlight?.(highlight);
       await loadHighlights();
@@ -5069,7 +5077,19 @@ export function VideoHighlightsPage({
         </div>
 
         {(mainTab==='currentWeek'||mainTab==='throwback')&&<HighlightFilters type={selectedFilter} onType={setSelectedFilter} player={selectedPlayerFilter} onPlayer={setSelectedPlayerFilter} viewed={watchedFilter} onViewed={setWatchedFilter} review={selectedTab} onReview={setSelectedTab} moderator={isModerator} players={playerOptions} rejected={(mainTab === "throwback" ? throwbackHighlights : currentWeekHighlights).some(clip => clip.status === "rejected")}/>}
+        {(mainTab==='currentWeek'||mainTab==='throwback')&&<>
+          <HighlightGameNavigator fixtures={fixtureChoices} clips={categoryClips}
+            value={fixtureFilter} onChange={setFixtureFilter}
+            unassigned={UNASSIGNED_HIGHLIGHT_FIXTURE}/>
+          {isModerator&&<HighlightMatchCleanup kind="field" ownerId={activeClubId}
+            matchId={fixtureFilter&&fixtureFilter!==UNASSIGNED_HIGHLIGHT_FIXTURE?fixtureFilter:""}
+            label={fixtureChoices.find(game=>String(game.matchId)===String(fixtureFilter))?.label||"the selected game"}
+            onDeleted={loadHighlights}/>}
+          <details className="fanm-game-folder-browser">
+            <summary>Browse game folders</summary>
         {(mainTab==='currentWeek'||mainTab==='throwback')&&<HighlightMatchFolders kind="field" ownerId={activeClubId} voting={mainTab==='currentWeek'} fixtures={fixtureChoices} value={fixtureFilter} onChange={value=>{setFixtureFilter(value);}}/>}
+          </details>
+        </>}
 
         {(mainTab === "currentWeek" || mainTab === "throwback") && !isModerator && scopedPendingHighlights.length > 0 && (
           <div className="tkh-system-note">

@@ -1,5 +1,8 @@
 import { downloadFieldFixturePoster } from "../core/fieldFixturePoster.js";
-import React, {useEffect, useRef, useState} from "react";
+import React, {useEffect, useMemo, useRef, useState} from "react";
+import CompletedFieldFixture from "./CompletedFieldFixture.jsx";
+import {fieldRecentResults} from "../core/fieldResultsStrip.mjs";
+import {fieldFixtureResult} from "../core/fieldFixtureResult.mjs";
 import "./FieldScheduleFixtures.css";
 
 function ClubBadge({team, name}) {
@@ -62,7 +65,7 @@ export function FieldFixtureCard({
   };
 
   return (
-    <article className={`field-fixture-card ${fixture.status==="completed"?"is-played":""}`} role="button" tabIndex={0}
+    <article className={`field-fixture-card ${fixture.status==="completed"?"is-played":fixture.status==="cancelled"?"is-cancelled":live?"is-live":"is-upcoming"}`} role="button" tabIndex={0}
       aria-label={`Download ${fixture.clubAName || a?.label || a?.name ||
         fixture.clubAId} versus ${fixture.clubBName || b?.label || b?.name ||
         fixture.clubBId} fixture image`}
@@ -144,11 +147,19 @@ const dateLabel = value => {
 };
 
 export default function FieldScheduleFixtures({
-  season, teams = [], myClubId = "", venueName = "",
+  season, teams = [], myClubId = "", venueName = "", onOpenResult,
 }) {
   const [downloading, setDownloading] = useState("");
   const [downloadMessage, setDownloadMessage] = useState("");
   const [error, setError] = useState("");
+  const results = useMemo(() => fieldRecentResults(season), [season]);
+  const renderFixture = fixture => {
+    const card = <FieldFixtureCard fixture={fixture} teams={teams} season={season} venueName={venueName}/>;
+    const result = fieldFixtureResult(fixture, results);
+    return result && onOpenResult
+      ? <CompletedFieldFixture key={fixture.id} fixture={fixture} result={result} teams={teams} onOpenResult={onOpenResult}>{card}</CompletedFieldFixture>
+      : <React.Fragment key={fixture.id}>{card}</React.Fragment>;
+  };
   const fixtures = season?.fixtures || [];
   const days = season?.matchDays || [];
   const ownClub = myClubId && (
@@ -209,30 +220,22 @@ export default function FieldScheduleFixtures({
       {error && <p role="alert">{error}</p>}
       {downloadMessage && <p role="status">{downloadMessage}</p>}
       {days.map(day => (
-        <section key={day.id} style={{marginTop: 18}}>
-          <h4 style={{marginBottom: 10}}>
-            Match day {day.roundNo}
-          </h4>
+        <details key={`${season.id || "season"}:${day.id}`} className="field-fixture-day" open>
+          <summary><span>Match day {day.roundNo}</span><small>{dateLabel(day.dateLocal)}</small></summary>
           {fixtures.filter(fixture => fixture.matchDayId === day.id)
             .sort((a, b) => String(a.scheduledLocal).localeCompare(String(b.scheduledLocal)))
-            .map(fixture => (
-              <FieldFixtureCard key={fixture.id}
-                fixture={fixture} teams={teams} season={season} />
-            ))}
+            .map(renderFixture)}
           {!!day.byeClubIds?.length && (
             <p className="muted small">Bye: {day.byeClubIds.map(name).join(", ")}</p>
           )}
-        </section>
+        </details>
       ))}
       {!!undated.length && (
         <section>
           <p className="muted small">
             Dates and kickoff times have not been published for these fixtures.
           </p>
-          {undated.map(fixture => (
-            <FieldFixtureCard key={fixture.id}
-              fixture={fixture} teams={teams} season={season} />
-          ))}
+          {undated.map(renderFixture)}
         </section>
       )}
       {!fixtures.length && (

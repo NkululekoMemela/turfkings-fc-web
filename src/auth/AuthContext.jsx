@@ -53,14 +53,32 @@ export function AuthProvider({ children }) {
 
   // Listen to Firebase auth state
   useEffect(() => {
+    let active = true;
+    let revision = 0;
     const unsub = onIdTokenChanged(auth, async (firebaseUser) => {
+      const currentRevision = ++revision;
+      if (!active) return;
       if (!firebaseUser) {
         setAuthUser(null);
         setLoading(false);
         return;
       }
 
-      setLoading(true);
+      // Release startup as soon as Firebase restores the authenticated session.
+      // Membership enrichment must not block reopening the app or a notification.
+      const displayName = firebaseUser.displayName || "";
+      setAuthUser(previous => ({
+        ...(previous?.uid === firebaseUser.uid ? previous : {
+          role: "player", status: "active", memberId: null,
+          isAdmin: false, isCaptain: false,
+          fullName: displayName, shortName: displayName.split(" ")[0] || "",
+          playerId: displayName ? slugFromName(displayName.split(" ")[0]) : null,
+        }),
+        uid: firebaseUser.uid, email: (firebaseUser.email || "").toLowerCase(),
+        firebaseUser, emailVerified: firebaseUser.emailVerified,
+        photoURL: firebaseUser.photoURL, providerData: firebaseUser.providerData,
+      }));
+      setLoading(false);
       try {
         const email = (firebaseUser.email || "").toLowerCase();
 
@@ -107,6 +125,7 @@ export function AuthProvider({ children }) {
         const isCaptain = role === "captain" || isAdmin;
         const playerId = shortName ? slugFromName(shortName) : null;
 
+        if (!active || currentRevision !== revision || auth.currentUser?.uid !== firebaseUser.uid) return;
         setAuthUser({
           uid: firebaseUser.uid,
           email,
@@ -124,11 +143,11 @@ export function AuthProvider({ children }) {
           playerId,
         });
       } finally {
-        setLoading(false);
+        if (active && currentRevision === revision) setLoading(false);
       }
     });
 
-    return () => unsub();
+    return () => { active = false; revision += 1; unsub(); };
   }, []);
 
   // ---- actions ----

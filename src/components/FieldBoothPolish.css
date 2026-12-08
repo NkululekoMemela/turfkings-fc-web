@@ -1,0 +1,23 @@
+/* Compact kit controls retain full touch targets and never overflow the booth. */
+.field-booth-lineups .fanm-match-colours-panel{padding:9px;border-radius:13px}
+.field-booth-lineups .fanm-match-colours-heading{gap:6px;margin-bottom:7px}
+.field-booth-lineups .fanm-match-colours-heading strong{font-size:.72rem}
+.field-booth-lineups .fanm-match-colours-heading small,.field-booth-lineups .fanm-match-colour-source{display:none}
+.field-booth-lineups .fanm-match-colours-default,.field-booth-lineups .fanm-match-colours-reset{font-size:.62rem;line-height:1.3}
+.field-booth-lineups .fanm-match-colours-grid{gap:7px;grid-template-columns:repeat(2,minmax(0,1fr))}
+.field-booth-lineups .fanm-match-colour-card{padding:7px;min-width:0}
+.field-booth-lineups .fanm-match-colour-card-head{margin-bottom:5px;min-width:0}
+.field-booth-lineups .team-colour-trigger{min-height:44px;height:auto;padding:5px 7px;gap:5px;width:100%;font-size:.7rem;line-height:1.25}
+.field-booth-lineups .team-colour-trigger>span{min-width:0;overflow-wrap:anywhere}
+.field-booth-lineups .team-colour-trigger .team-kit-swatch{width:22px;height:26px;flex:0 0 22px}
+.field-booth-lineups .team-identity-editor{min-width:0;width:100%}
+.field-booth-lineups .team-identity-editor label{font-size:.66rem}
+.field-starting-booth-status{padding:14px 16px;border:1px solid #5eead44d;border-radius:16px;background:linear-gradient(120deg,#113a43,#10182c);color:#e9fcf7;display:grid;gap:5px;margin:12px 8px}
+.field-starting-booth-status span{font-size:.75rem;color:#bad8df;line-height:1.45}
+.field-starting-booth .live-verify-modal{padding-top:18px}
+.field-starting-booth .live-verify-modal:before{content:"Preparing approved lineups · Controls unlock when ready";display:block;margin-bottom:12px;padding:10px;border:1px solid #5eead433;border-radius:10px;color:#91e5d8;background:#0b303c;font-size:.73rem;line-height:1.4}
+.field-day-ready{outline:2px solid #8bffe2;outline-offset:3px;box-shadow:0 0 24px #26e8bd45!important}
+.field-start-tile.is-day-complete>button{background:#101b2c!important;border:1px solid #ffffff20!important;color:#98a6b7!important;box-shadow:none!important;opacity:.68;cursor:default}
+.field-start-tile.is-day-complete .field-start-art{opacity:.4}
+
+.field-starting-booth .live-verify-modal:before{content:"Choose your starters · Confirm lineups unlocks after connection"}

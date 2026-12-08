@@ -135,3 +135,93 @@
 .app-root.app-root--club-chrome-hidden.app-root--landing > .landing-page {
   padding-bottom: max(12px, env(safe-area-inset-bottom)) !important;
 }
+
+/* FANM desktop Club ribbon consistency */
+@media (min-width: 761px) {
+  .app-root:not(.app-root--field) .club-page-ribbon {
+    display: block;
+    width: 100% !important;
+    max-width: 100% !important;
+    min-width: 0;
+    height: 122px !important;
+    min-height: 122px !important;
+    flex: 0 0 auto;
+    box-sizing: border-box;
+    margin: 0 0 18px !important;
+    align-self: stretch;
+  }
+
+  .app-root:not(.app-root--field) .club-page-ribbon > .field-ribbon-frame {
+    width: 100% !important;
+    max-width: none !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    box-sizing: border-box;
+  }
+
+  .app-root:not(.app-root--field) .page:has(.club-page-ribbon),
+  .app-root:not(.app-root--field) :is(.squads-page, .match-signup-page) > .card {
+    box-sizing: border-box;
+    min-width: 0;
+  }
+
+  .app-root:not(.app-root--field) :is(.squads-page, .match-signup-page) > .card {
+    width: 100%;
+    max-width: 100%;
+    margin-left: 0;
+    margin-right: 0;
+  }
+}
+
+/* FANM fixed squad preview and signup canvas */
+@media (min-width: 769px) {
+  .app-root:not(.app-root--field) .squads-page .squad-preview-backdrop {
+    position: fixed !important;
+    inset: var(--club-preview-top,164px) auto 88px var(--club-preview-left,16px) !important;
+    width: var(--club-preview-width,calc(100vw - 32px)) !important;
+    max-width: calc(100vw - 32px);
+    display: flex !important;
+    align-items: flex-start !important;
+    justify-content: center !important;
+    padding: 0 !important;
+    box-sizing: border-box;
+    overflow: hidden;
+  }
+
+  .app-root:not(.app-root--field) .squads-page .squad-preview-backdrop > .squad-preview-modal {
+    width: 100% !important;
+    max-width: 100% !important;
+    max-height: 100% !important;
+    margin: 0 !important;
+    box-sizing: border-box;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+  }
+}
+
+@media (min-width: 761px) {
+  .app-root:not(.app-root--field) .field-ribbon-frame[data-field-page="signup"] {
+    width: 100% !important;
+    max-width: var(--fanm-page-max-width,1200px) !important;
+    min-width: 0;
+    margin: 0 auto !important;
+    box-sizing: border-box;
+  }
+
+  .app-root:not(.app-root--field) .field-ribbon-frame[data-field-page="signup"] > .landing-header-sticky {
+    width: 100% !important;
+    max-width: 100% !important;
+    margin: 0 0 18px !important;
+    box-sizing: border-box;
+  }
+
+  .app-root:not(.app-root--field) .field-ribbon-frame[data-field-page="signup"] > .field-ribbon-content,
+  .app-root:not(.app-root--field) .field-ribbon-frame[data-field-page="signup"] .match-signup-page {
+    width: 100% !important;
+    max-width: 100% !important;
+    min-width: 0;
+    padding-left: 0 !important;
+    padding-right: 0 !important;
+    box-sizing: border-box;
+  }
+}

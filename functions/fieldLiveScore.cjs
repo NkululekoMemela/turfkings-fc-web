@@ -54,7 +54,7 @@ function buildHandler({db,messaging,auth,region='us-central1'}){
   const version=String(stamp.seconds).padStart(12,'0')+String(stamp.nanoseconds).padStart(9,'0');
   const data={type:'field_live_score',route:'field',venueId,seasonId,fixtureId:after.fixtureId,
    homeName:String(home.name||home.clubName||after.teamALabel||'Home').slice(0,100),awayName:String(away.name||away.clubName||after.teamBLabel||'Away').slice(0,100),
-   homeLogo,awayLogo,goalsA:String(goalsA),goalsB:String(goalsB),status:after.status,phase:phase(after),version,
+   venueName:String(venue.name||'Field').slice(0,100),homeLogo,awayLogo,goalsA:String(goalsA),goalsB:String(goalsB),status:after.status,phase:phase(after),version,
    projectId:process.env.GCLOUD_PROJECT||process.env.GOOGLE_CLOUD_PROJECT||'',fanmRenderer:'2'};
   const goal=newGoal(before,after);
   if(goal)Object.assign(data,{goalScorer:goal.scorer,goalMinute:goal.minute,goalSide:goal.side});

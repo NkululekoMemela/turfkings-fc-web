@@ -114,3 +114,41 @@ body .hire-stock-note{display:block;margin-top:10px;color:#aebfd2;font-size:12px
 .bib-inventory-table tfoot :is(th,td) { position:static; border-top:1px solid #668d98; color:#ffffff; }
 .bib-inventory-table tfoot th:first-child { position:sticky; left:0; z-index:3; background:#15333d; }
 .bib-inventory-table tfoot .bib-total-column { position:sticky; right:0; z-index:3; }
+
+/* FANM desktop Bib Stock width alignment */
+@media (min-width: 761px) {
+  .app-root.app-root--field .field-ribbon-content :is(.page, .card):has(.field-bib-hire),
+  .app-root.app-root--field .field-ribbon-content > :has(.field-bib-hire) {
+    width: 100% !important;
+    max-width: none !important;
+    min-width: 0;
+    box-sizing: border-box;
+    margin-left: 0 !important;
+    margin-right: 0 !important;
+  }
+  .app-root.app-root--field .field-ribbon-content .field-bib-hire {
+    width: 100% !important;
+    max-width: none !important;
+    min-width: 0;
+    box-sizing: border-box;
+  }
+}
+
+/* Crisp blue stock tables with distinct headers, totals and alternating rows. */
+.field-bib-inventory > section {background:linear-gradient(145deg,#111d32,#101629);border-color:#8caaca40;}
+.field-bib-inventory .bib-inventory-scroll {border-color:#7ea5d044;}
+.field-bib-inventory .bib-inventory-table {background:#101c30;color:#edf4ff;}
+.field-bib-inventory .bib-inventory-table thead {background:#204b78;color:#edf6ff;}
+.field-bib-inventory .bib-inventory-table :is(th,td) {border-bottom-color:#759acb24;}
+.field-bib-inventory .bib-inventory-table tbody tr:nth-child(even) {background:#192a44;}
+.field-bib-inventory .bib-inventory-table th:first-child {background:#192b45;}
+.field-bib-inventory .bib-inventory-table thead th {background:#204b78;}
+.field-bib-inventory .bib-inventory-table :is(.bib-total-column,tfoot th,tfoot td) {background:#23456b;color:#f2f7ff;}
+
+/* One deep navy surface throughout the stock and assignment tables. */
+.field-bib-inventory .bib-inventory-table,
+.field-bib-inventory .bib-inventory-table :is(thead,tbody,tfoot,tr,th,td),
+.field-bib-inventory .bib-inventory-table tbody tr:nth-child(even),
+.field-bib-inventory .bib-inventory-table :is(.bib-total-column,tfoot th,tfoot td),
+.field-bib-inventory .bib-inventory-table thead th {background:#101c30;color:#edf4ff;}
+.field-bib-inventory .bib-inventory-table :is(th,td) {border-bottom-color:#7d9ab529;}

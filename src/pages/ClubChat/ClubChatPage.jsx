@@ -12,6 +12,8 @@ export function ClubChatPage({
   identity,
   isAdminViewer,
   premiumPanelStyle,
+  nativeOpenRequest,
+  onNativeOpenRequestHandled,
 }) {
   return (
     <main className="page-shell">
@@ -30,6 +32,8 @@ export function ClubChatPage({
         identity={identity}
         isAdminViewer={isAdminViewer}
         premiumPanelStyle={premiumPanelStyle}
+        nativeOpenRequest={nativeOpenRequest}
+        onNativeOpenRequestHandled={onNativeOpenRequestHandled}
         variant="page"
       />
     </main>

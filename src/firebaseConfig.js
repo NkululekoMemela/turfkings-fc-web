@@ -12,7 +12,10 @@ import {
   waitForPendingWrites,
 } from "firebase/firestore";
 import {
-  getAuth,
+  initializeAuth,
+  indexedDBLocalPersistence,
+  browserLocalPersistence,
+  browserPopupRedirectResolver,
   GoogleAuthProvider,
   reauthenticateWithCredential,
   reauthenticateWithPopup,
@@ -119,7 +122,10 @@ if (
 }
 
 // Auth
-export const auth = getAuth(app);
+export const auth = initializeAuth(app, {
+  persistence: [indexedDBLocalPersistence, browserLocalPersistence],
+  popupRedirectResolver: browserPopupRedirectResolver,
+});
 export const provider = new GoogleAuthProvider();
 
 async function getNativeGoogleCredential() {

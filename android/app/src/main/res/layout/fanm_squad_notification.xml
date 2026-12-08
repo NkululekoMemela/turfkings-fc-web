@@ -1,0 +1,26 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+ android:layout_width="match_parent" android:layout_height="wrap_content"
+ android:orientation="vertical" android:paddingTop="4dp" android:paddingBottom="4dp">
+ <TextView android:id="@+id/fanm_squad_title" android:layout_width="match_parent"
+  android:layout_height="wrap_content" android:maxLines="2" android:ellipsize="end"
+  android:textAppearance="@android:style/TextAppearance.Material.Notification.Title"/>
+ <TextView android:id="@+id/fanm_squad_next_match" android:layout_width="match_parent"
+  android:layout_height="wrap_content" android:paddingTop="4dp" android:maxLines="2"
+  android:ellipsize="end" android:textSize="12sp" android:textStyle="bold"
+  android:textAppearance="@android:style/TextAppearance.Material.Notification"/>
+ <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content"
+  android:orientation="horizontal" android:paddingTop="8dp" android:baselineAligned="false">
+  <TextView android:id="@+id/fanm_squad_left" android:layout_width="0dp"
+   android:layout_weight="1" android:layout_height="wrap_content" android:paddingEnd="8dp"
+   android:textSize="14sp" android:lineSpacingExtra="2dp" android:maxLines="9" android:ellipsize="end"
+   android:textAppearance="@android:style/TextAppearance.Material.Notification"/>
+  <TextView android:id="@+id/fanm_squad_right" android:layout_width="0dp"
+   android:layout_weight="1" android:layout_height="wrap_content" android:paddingStart="8dp"
+   android:textSize="14sp" android:lineSpacingExtra="2dp" android:maxLines="9" android:ellipsize="end"
+   android:textAppearance="@android:style/TextAppearance.Material.Notification"/>
+ </LinearLayout>
+ <TextView android:id="@+id/fanm_squad_more" android:layout_width="match_parent"
+  android:layout_height="wrap_content" android:paddingTop="8dp" android:maxLines="2"
+  android:textAppearance="@android:style/TextAppearance.Material.Notification"/>
+</LinearLayout>

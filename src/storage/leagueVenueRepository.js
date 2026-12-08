@@ -1,3 +1,4 @@
+import {warmCarouselLogos,fieldCarouselLogo} from "../core/carouselLogoWarmup.mjs";
 import {
   getDownloadURL,
   getStorage,
@@ -92,6 +93,7 @@ export function watchLeagueVenues(onVenues, onError) {
   const publish = () => {
     const venues = (latest ?? readLeagueVenueCache()).filter(visibleField);
     if (latest !== null) rememberLeagueVenues(venues);
+    warmCarouselLogos(venues.map(fieldCarouselLogo));
     onVenues(venues);
   };
   const unsubscribe = onSnapshot(
@@ -732,6 +734,7 @@ async function uploadVenueLogoAsset({
   );
 
   await uploadBytes(logoRef, blob, {
+    cacheControl: "public,max-age=31536000,immutable",
     contentType:
       blob.type ||
       file?.type ||

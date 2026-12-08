@@ -11,6 +11,7 @@ const actions = Object.freeze({
   assignedFanm: service.listAssignedFanmFixtures,
   exhibitionOverview: service.exhibitionOverview,
   bookExhibition: service.bookExhibition,
+  exhibitionBooking: service.exhibitionBookingAction,
   matchday: service.getExhibitionMatchday,
   saveLineup: service.saveExhibitionLineup,
   changeKit: service.changeExhibitionKit,

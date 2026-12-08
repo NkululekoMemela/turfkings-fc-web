@@ -4,6 +4,8 @@ const {FieldValue} = require("firebase-admin/firestore");
 const {getAuth} = require("firebase-admin/auth");
 const {createHash, randomUUID} = require("node:crypto");
 const hash = value => createHash("sha256").update(JSON.stringify(value)).digest("hex");
+const {squadColumn,squadPayload,squadText}=require("./notificationSquads.cjs");
+const {nextFieldMatchNotice}=require("./nextFieldMatchNotice.cjs");
 const address = value => String(value || "").trim().toLowerCase();
 
 function buildHandlers({db, region, sendBatch, auth: suppliedAuth}) {
@@ -20,7 +22,7 @@ function buildHandlers({db, region, sendBatch, auth: suppliedAuth}) {
     }
   }
   async function deliver({venueId, seasonId, clubId, matchDayId = "",
-    uid, memberId = "", kind, revision, squadNames = "", needsAttention = false}) {
+    uid, memberId = "", kind, revision, squadNames = "", squadColumns = [], needsAttention = false, nextMatchLabel = ""}) {
     const key = hash({venueId, seasonId, clubId, matchDayId, uid, kind, revision});
     const ref = db.doc(`fieldSquadNotificationDeliveries/${key}`);
     const claim = randomUUID();
@@ -53,13 +55,14 @@ function buildHandlers({db, region, sendBatch, auth: suppliedAuth}) {
       const result = await sendBatch({
         tokenRecords,
         title: kind === "admin_summary" ? "Match-day squads & colours" : kind === "reminder" ? "Check your next match" : "League fixtures released",
-        body: kind === "admin_summary" ? squadNames : kind === "reminder"
-          ? needsAttention ? "Your next squad needs attention. Review missing players or eligibility." : `${squadNames ? squadNames + ". " : "Your squad carries forward. "}Confirm or change players. No action keeps this squad.`
-          : "Fixtures are ready. View your opponents and kickoff times. Your eligible season squad carries into every match.",
+        body: (nextMatchLabel ? nextMatchLabel + "\n\n" : "") + (kind === "admin_summary" ? squadText(squadColumns) || squadNames : kind === "reminder"
+          ? needsAttention ? "Your next squad needs attention. Review missing players or eligibility." : `${squadColumns.length ? squadText(squadColumns) : "Your squad carries forward."}\n\nConfirm or change players. No action keeps this squad.`
+          : "Fixtures are ready. View your opponents and kickoff times. Your eligible season squad carries into every match."),
         imageUrl: "",
         data: {
           type: kind === "admin_summary" ? "field_match_day_squads" : kind === "reminder" ? "field_squad_ready_reminder" : "field_squad_fixtures_released",
           route: kind === "admin_summary" ? "field" : "club-league", venueId, seasonId, clubId, matchDayId, memberId,
+          squadColumns: squadPayload(squadColumns), nextMatchLabel,
         },
       });
       if (!result.successCount) throw new Error("No squad reminders were delivered.");
@@ -123,15 +126,15 @@ function buildHandlers({db, region, sendBatch, auth: suppliedAuth}) {
       if (matchDayId && !(season.fixtures || []).some(fixture =>
         fixture.matchDayId === matchDayId && fixture.status === "scheduled" &&
         [fixture.clubAId, fixture.clubBId].includes(clubId))) continue;
-      let squadNames="",needsAttention=false;
+      let squadNames="",needsAttention=false,squadColumns=[];
       if(kind==="reminder"&&matchDayId){
-        try{const roster=await db.runTransaction(tx=>require("./fieldMatchDaySquad").loadDay({db,tx,scope:{venueId,seasonId:season.id,clubId},matchDayId}));needsAttention=roster.submission.ready===false;squadNames=(await import("./fieldKitNotice.mjs")).squadKitSummary(roster.submission.players);}catch(error){console.warn("[Field squad review]",clubId,error.message);}
+        try{const roster=await db.runTransaction(tx=>require("./fieldMatchDaySquad").loadDay({db,tx,scope:{venueId,seasonId:season.id,clubId},matchDayId}));squadColumns=[squadColumn(roster.club?.name||clubId,roster.submission.players)];needsAttention=roster.submission.ready===false;squadNames=(await import("./fieldKitNotice.mjs")).squadKitSummary(roster.submission.players);}catch(error){console.warn("[Field squad review]",clubId,error.message);}
       }
       const recipients = await clubRecipients(venueId, season, clubId, kind);
       for (const recipient of recipients) {
         await deliver({
           venueId, seasonId: season.id, clubId, matchDayId,
-          kind, revision, squadNames, needsAttention, ...recipient,
+          kind, revision, squadNames, squadColumns, needsAttention, nextMatchLabel:nextFieldMatchNotice(season,clubId,matchDayId), ...recipient,
         });
       }
     }
@@ -139,12 +142,12 @@ function buildHandlers({db, region, sendBatch, auth: suppliedAuth}) {
   async function notifyAdmin(venueId,venue,season,day){
     const rows=await Promise.all((season.clubIds||[]).map(async clubId=>{
       if(!(season.fixtures||[]).some(f=>f.matchDayId===day.id&&[f.clubAId,f.clubBId].includes(clubId)))return "";
-      try{const roster=await db.runTransaction(tx=>require("./fieldMatchDaySquad").loadDay({db,tx,scope:{venueId,seasonId:season.id,clubId},matchDayId:day.id}));return `${roster.club?.name||clubId}: ${(await import("./fieldKitNotice.mjs")).squadKitSummary(roster.submission.players)}`;}catch{return `${clubId}: squad needs attention`;}
+      try{const roster=await db.runTransaction(tx=>require("./fieldMatchDaySquad").loadDay({db,tx,scope:{venueId,seasonId:season.id,clubId},matchDayId:day.id}));return squadColumn(roster.club?.name||clubId,roster.submission.players);}catch{return squadColumn(clubId,["Squad needs attention"]);}
     }));
     const recipients=new Set([venue.ownerUid].filter(Boolean));
     const staff=await db.collection(`leagueVenues/${venueId}/staff`).get();
     for(const member of staff.docs){const d=member.data();if(d.status==="active"&&d.isAdministrator===true){const uid=await resolve({...d,uid:d.uid||member.id});if(uid)recipients.add(uid);}}
-    for(const uid of recipients)await deliver({venueId,seasonId:season.id,clubId:"",matchDayId:day.id,uid,kind:"admin_summary",revision:`${day.id}:16h`,squadNames:rows.filter(Boolean).join(" · ").slice(0,2800)});
+    for(const uid of recipients)await deliver({venueId,seasonId:season.id,clubId:"",matchDayId:day.id,uid,kind:"admin_summary",nextMatchLabel:nextFieldMatchNotice(season,"",day.id),revision:`${day.id}:16h`,squadColumns:rows.filter(Boolean),squadNames:"Open squads to review the full match day."});
   }
   return {
     fieldSquadRosterChanged: onDocumentUpdated({document:"leagueSeasonSquads/{squadId}",region,retry:true},async event=>{

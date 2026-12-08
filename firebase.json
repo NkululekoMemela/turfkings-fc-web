@@ -9,7 +9,20 @@
         "**/node_modules/**"
       ],
       "rewrites": [
-        {"source": "/year-end", "function": {"functionId": "yearEndShare", "region": "us-central1"}},
+        {
+          "source": "/shop-release-status",
+          "function": {
+            "functionId": "kitShop",
+            "region": "us-central1"
+          }
+        },
+        {
+          "source": "/year-end",
+          "function": {
+            "functionId": "yearEndShare",
+            "region": "us-central1"
+          }
+        },
         {
           "source": "**",
           "destination": "/index.html"
@@ -25,7 +38,20 @@
         "**/node_modules/**"
       ],
       "rewrites": [
-        {"source": "/year-end", "function": {"functionId": "yearEndShare", "region": "us-central1"}},
+        {
+          "source": "/shop-release-status",
+          "function": {
+            "functionId": "kitShop",
+            "region": "us-central1"
+          }
+        },
+        {
+          "source": "/year-end",
+          "function": {
+            "functionId": "yearEndShare",
+            "region": "us-central1"
+          }
+        },
         {
           "source": "**",
           "destination": "/index.html"
@@ -41,7 +67,20 @@
         "**/node_modules/**"
       ],
       "rewrites": [
-        {"source": "/year-end", "function": {"functionId": "yearEndShare", "region": "us-central1"}},
+        {
+          "source": "/shop-release-status",
+          "function": {
+            "functionId": "kitShop",
+            "region": "us-central1"
+          }
+        },
+        {
+          "source": "/year-end",
+          "function": {
+            "functionId": "yearEndShare",
+            "region": "us-central1"
+          }
+        },
         {
           "source": "**",
           "destination": "/index.html"
@@ -57,7 +96,20 @@
         "**/node_modules/**"
       ],
       "rewrites": [
-        {"source": "/year-end", "function": {"functionId": "yearEndShare", "region": "us-central1"}},
+        {
+          "source": "/shop-release-status",
+          "function": {
+            "functionId": "kitShop",
+            "region": "us-central1"
+          }
+        },
+        {
+          "source": "/year-end",
+          "function": {
+            "functionId": "yearEndShare",
+            "region": "us-central1"
+          }
+        },
         {
           "source": "**",
           "destination": "/index.html"
@@ -73,7 +125,20 @@
         "**/node_modules/**"
       ],
       "rewrites": [
-        {"source": "/year-end", "function": {"functionId": "yearEndShare", "region": "us-central1"}},
+        {
+          "source": "/shop-release-status",
+          "function": {
+            "functionId": "kitShop",
+            "region": "us-central1"
+          }
+        },
+        {
+          "source": "/year-end",
+          "function": {
+            "functionId": "yearEndShare",
+            "region": "us-central1"
+          }
+        },
         {
           "source": "**",
           "destination": "/index.html"

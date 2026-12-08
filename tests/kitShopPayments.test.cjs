@@ -2,7 +2,7 @@ const test=require('node:test'),assert=require('node:assert/strict');
 const {fixture}=require('./helpers/playerWorkflowFirestore.cjs');
 const api=require('../functions/kitShopPayments.cjs');
 const id='a'.repeat(64),user={uid:'captain',email_verified:true},secret='sk_test_example';
-function setup(){return fixture({['kitShopOrders/'+id]:{ownerUid:'captain',clubId:'club',currency:'ZAR',totalMinor:57000,subtotalMinor:57000,deliveryMinor:0,status:'awaiting_payment',paymentStatus:'unpaid',revision:1,items:[{productId:'bib',quantity:6}],bulkAllocations:[{memberId:'m1',side:'home'}],timeline:[]},'kitShopConfig/club_club/requests/m1_home':{orderId:id,status:'ordered',revision:1},'kitShopProducts/bib':{stock:12}});}
+function setup(){return fixture({'kitShopConfig/release':{released:true},'kitShopConfig/store':{enabled:true},'clubs/club':{ownerUid:'captain'},'clubs/club/members/captain':{uid:'captain',status:'active',role:'captain'},['kitShopOrders/'+id]:{ownerUid:'captain',clubId:'club',currency:'ZAR',totalMinor:57000,subtotalMinor:57000,deliveryMinor:0,status:'awaiting_payment',paymentStatus:'unpaid',revision:1,items:[{productId:'bib',quantity:6}],bulkAllocations:[{memberId:'m1',side:'home'}],timeline:[]},'kitShopConfig/club_club/requests/m1_home':{orderId:id,status:'ordered',revision:1},'kitShopProducts/bib':{stock:12}});}
 const body={orderId:id,amount:1,origin:'https://attacker.invalid'};
 const result={id:'ch_one',redirectUrl:'https://checkout.yoco.com/ch_one'};
 const checkout=(f,request=async()=>({ok:true,json:async()=>result}),who=user)=>api.checkout({db:f.db,user:who,body,secret,request});

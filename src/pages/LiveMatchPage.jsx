@@ -1,4 +1,5 @@
 // src/pages/LiveMatchPage.jsx
+import {captureKitAppearance} from "../core/recordedMatchKit.mjs";
 import React, {useEffect,useMemo,useState} from "react";
 import {auth} from "../firebaseConfig.js";
 import {useFootballProfiles,useMatchNumberSheet,verifyPlayerKit} from "../hooks/usePlayerKit.js";
@@ -69,7 +70,7 @@ export function LiveMatchPage(props) {
     if(!canVerify)throw Error("Sign in as the controlling referee to update numbers.");
     const checked=validateKitTeams(teams,{referee:true,requireNumbered:Boolean(scope.venueId)&&scope.environment!=="practice"});
     const saved=(scope.environment==="practice"||boothNumbers)?{teams:checked,matchKey,rosterSignature:kitRosterSignature(checked),revision:(currentSheet?.revision||0)+1,verifiedAtMs:Date.now()}:await verifyPlayerKit({scope,matchKey,teams:checked,expectedRevision:currentSheet?.revision||0});
-    const enriched=Object.fromEntries(Object.entries(snapshots).map(([teamId,snapshot])=>[teamId,{...snapshot,kitNumbers:checked.find(team=>team.id===teamId)?.players||[],kitVerification:{sheetId:saved.sheetId||(boothNumbers?`field-booth-${matchKey}`:"practice"),revision:saved.revision,verifiedAtMs:saved.verifiedAtMs}}]));
+    const enriched=Object.fromEntries(Object.entries(snapshots).map(([teamId,snapshot])=>[teamId,{...snapshot,kitAppearance:captureKitAppearance(participating.find(team=>String(team.id)===String(teamId))||{},checked.find(team=>team.id===teamId)||{},props.matchTeamColorOverrides?.[teamId]),kitNumbers:checked.find(team=>team.id===teamId)?.players||[],kitVerification:{sheetId:saved.sheetId||(boothNumbers?`field-booth-${matchKey}`:"practice"),revision:saved.revision,verifiedAtMs:saved.verifiedAtMs}}]));
     await props.onConfirmPreMatchLineups?.(enriched);setLocalSheet(saved);setOverrides({});setNumberError("");return enriched;
   };
   const confirmLineups=async snapshots=>saveNumbers(applyNumbers(buildKitRoster(participating,profiles,snapshots)),snapshots);

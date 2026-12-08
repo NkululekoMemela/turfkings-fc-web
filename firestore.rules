@@ -353,12 +353,12 @@ service cloud.firestore {
     match /clubStateOperators/{document=**} { allow read, write: if false; }
 
     match /clubs/{clubId}/{collectionName}/{document=**} {
-      allow read: if !(collectionName in ["members", "players", "playerPhotos", "humanMembers", "pendingSignups", "matchSignups", "numberReservations", "numberOffers", "numberQuotes", "playerDebuts"]);
+      allow read: if !(collectionName in ["members", "players", "playerPhotos", "humanMembers", "pendingSignups", "matchSignups", "numberReservations", "numberOffers", "numberQuotes", "playerDebuts", "exhibitionTickets", "exhibitionWithdrawals"]);
       allow write: if isSignedIn() && !isCameraSession()
         && request.auth.token.get("email_verified", false) == true
         && (clubStateOperator(clubId) || clubDataParticipant(clubId))
         && !(collectionName in ["state", "members", "players", "playerPhotos", "humanMembers", "pendingSignups", "matchSignups",
-          "publicMembers", "publicPlayers", "publicPlayerPhotos", "publicPendingSignups", "publicMatchSignups", "numberReservations", "numberOffers", "numberQuotes", "playerDebuts"]);
+          "publicMembers", "publicPlayers", "publicPlayerPhotos", "publicPendingSignups", "publicMatchSignups", "numberReservations", "numberOffers", "numberQuotes", "playerDebuts", "exhibitionTickets", "exhibitionWithdrawals"]);
     }
 
     // ---------------------------------------------------------
@@ -2098,11 +2098,16 @@ service cloud.firestore {
     // Challenge fixtures are served through authorised server operations.
     match /clubChallengeMatches/{document=**} { allow read, write: if false; }
 
+    // Receiving merchant registrations and their audit trail are server-only.
+    match /clubMerchantConnections/{document=**} { allow read, write: if false; }
+    match /clubMerchantAudit/{document=**} { allow read, write: if false; }
+
     match /{topLevel}/{document=**} {
       allow read, write: if isSignedIn()
                          && !isCameraSession()
                          && !(topLevel in ["kitShopProducts","kitShopConfig","kitShopOrders","kitShopCustomers"])
                          && !(topLevel in ["privateFieldClubChats","privateTeamChatAccess","privateTeamChats","notificationRegistrations","notificationOutbox","notificationReceipts","notificationDeliveries","newsStories","newsPolls"])
+                         && !(topLevel in ["clubMerchantConnections", "clubMerchantAudit"])
                          && topLevel != "notificationPreferences"
                          && topLevel != "poolNights"
                          && topLevel != "profileAccountChanges"

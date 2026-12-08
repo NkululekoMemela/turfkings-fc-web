@@ -206,7 +206,9 @@ test("Practice kickoff, events and completion remain inside their session", asyn
     await assert.rejects(api.startPracticeFixture({
       scope: {...scope, seasonId: "wrong-season"}, teams, controller,
     }));
-    await api.startPracticeFixture({scope, teams, controller});
+    const kickoff = await api.startPracticeFixture({scope, teams, controller});
+    assert.equal(kickoff.initialLiveState.practiceSessionId, "session");
+    assert.equal(kickoff.initialLiveState.awaitingKitVerification, true);
     const livePath = `${root}/seasons/season/matches/current`;
     const started = (await getDoc(doc(db, livePath))).data();
     assert.equal(started.environment, "practice");
@@ -241,9 +243,15 @@ test("Practice kickoff, events and completion remain inside their session", asyn
     });
     assert.equal(completed.result.goalsA, 1);
     assert.equal(completed.result.status, "completed");
-    await api.markVenueLiveMatchCompleted({scope, summary, currentEvents: events});
+    const closedLive = (await getDoc(doc(db, livePath))).data();
+    assert.equal(closedLive.status, "completed");
+    assert.equal(closedLive.running, false);
+    assert.equal(closedLive.finalSummary.goalsA, 1);
+    assert.equal(closedLive.events.some(event => event.id === "goal-one"), true);
     const after = (await getDoc(doc(db, root))).data().league.activeSeason;
     assert.equal(after.results.length, 1);
+    assert.equal(after.results[0].events.some(event => event.id === "goal-one"), true);
+    assert.equal(after.allEvents.some(event => event.id === "goal-one"), true);
     assert.equal(after.fixtures[0].status, "completed");
 
     // Completed games must be archived before ending the season.

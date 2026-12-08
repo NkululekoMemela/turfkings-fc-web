@@ -1,3 +1,6 @@
+import FieldPageFrame from "./FieldPageFrame.jsx";
+import {fieldMatchColours,ownsReadyFieldBooth,validatedFieldLineupDraft} from "../core/fieldBoothPresentation.mjs";
+import FieldStartingBooth from "./FieldStartingBooth.jsx";
 import {resolveGameFormat} from "../core/matchConfig.js";
 import {boothRequest, readBooth, rememberBoothContext, rememberBoothState, finishBooth, queueBoothPatch, flushBooth, watchBooth, markBoothCancelled} from "../storage/fieldBoothJournal.js";
 import {recoverFieldClock} from "../core/fieldBoothRecovery.mjs";
@@ -26,7 +29,6 @@ import {
   completeVenueFixture,
 } from "../storage/leagueSeasonRepository.js";
 import {
-  markVenueLiveMatchCompleted,
   saveVenueLiveMatchState,
   subscribeVenueLiveMatch,
 } from "../storage/venueLiveMatchRepository.js";
@@ -36,6 +38,9 @@ function safeArray(value) {
 }
 
 export default function VenueLiveMatchRuntime({
+  initialBoothState = null,
+  initialLineupDraft = null,
+  onLineupDraftChange = null,
   dataScope = null,
   venue,
   season,
@@ -79,19 +84,36 @@ export default function VenueLiveMatchRuntime({
     []
   );
 
-  const [liveState, setLiveState] =
-    useState(null);
+  const [liveState, setLiveState] = useState(()=>{
+    const initial=initialBoothState;
+    const controller=initial?.liveMatchController;
+    if(scope.environment==="practice" && initial?.environment==="practice" &&
+      canOperateMatch && !viewerOnly && initial?.status==="live" &&
+      initial?.venueId===scope.venueId && initial?.seasonId===scope.seasonId &&
+      initial?.practiceSessionId===scope.practiceSessionId &&
+      controller?.uid===auth.currentUser?.uid && controller?.deviceId===refereeDeviceId)
+      return recoverFieldClock(initial);
+    if(scope.environment!=="official" || !canOperateMatch || viewerOnly ||
+      initial?.venueId!==scope.venueId ||
+      initial?.seasonId!==scope.seasonId ||
+      initial?.fixtureId!==scope.fixtureId ||
+      initial?.status!=="live" || initial?.boothVersion!==1 ||
+      !initial?.boothEpoch ||
+      controller?.uid!==auth.currentUser?.uid ||
+      controller?.deviceId!==refereeDeviceId)return null;
+    return recoverFieldClock(initial);
+  });
 
   const [loadError, setLoadError] =
     useState("");
 
   const [currentEvents, setCurrentEvents] =
-    useState([]);
+    useState(()=>safeArray(liveState?.currentEvents));
 
   const [
     confirmedLineupSnapshot,
     setConfirmedLineupSnapshot,
-  ] = useState(null);
+  ] = useState(()=>liveState?.confirmedLineupSnapshot || null);
 
   const [
     confirmedLineupsByMatchNo,
@@ -103,7 +125,7 @@ export default function VenueLiveMatchRuntime({
     setMatchTeamColorOverrides,
   ] = useState({});
 
-  const liveStateRef = useRef(null);
+  const liveStateRef = useRef(liveState);
   const currentEventsRef =
     useRef(currentEvents);
 
@@ -127,6 +149,13 @@ export default function VenueLiveMatchRuntime({
     return () => onPracticeProgress(null);
   }, [scope.environment, onPracticeProgress, practiceVerified, practiceHasGoal, practiceHasSubstitution, practiceHasCard, practiceHasInjury, practiceSecondHalf]);
 
+  const [boothContextReady,setBoothContextReady]=useState(scope.environment === "practice" ||
+    ownsReadyFieldBooth(initialBoothState,scope,auth.currentUser?.uid,refereeDeviceId));
+  const lineupDraftRef=useRef(initialLineupDraft);
+  const keepLineupDraft=useCallback(draft=>{
+    const scoped={...draft,uid:auth.currentUser?.uid};
+    lineupDraftRef.current=scoped;onLineupDraftChange?.(scoped);
+  },[onLineupDraftChange]);
   const [loadAttempt,setLoadAttempt]=useState(0);
   const [finishPending,setFinishPending]=useState(()=>scope.environment!=="practice" && Boolean(readBooth(scope)?.finishSummary));
   const [boothBlocked,setBoothBlocked]=useState(()=>scope.environment!=="practice" && Boolean(readBooth(scope)?.conflict));
@@ -163,9 +192,18 @@ export default function VenueLiveMatchRuntime({
     const unsubscribe=subscribeVenueLiveMatch({
       scope,
       onData: (nextState, metadata) => {
+        if(!nextState && metadata?.fromCache)return;
+        if(scope.environment!=="practice" && canUseRefereeControls && metadata?.fromCache!==true &&
+          ownsReadyFieldBooth(nextState,scope,auth.currentUser?.uid,refereeDeviceId)){
+          try{
+            nextState=rememberBoothContext(scope,{venue,season,live:nextState,teams:nextState.teams||[],guest:false});
+            setBoothContextReady(true);
+          }catch(error){setLoadError(error.message||"Could not prepare this phone to save match actions.");return;}
+        }
         if(nextState || !metadata?.fromCache)window.clearTimeout(timeout);
         setLiveState(previous => scope.environment === "practice" ? mergePracticeFieldClock(previous,nextState) : nextState);
-        setLoadError("");
+        setLoadError(previous=>scope.environment === "practice" || !canUseRefereeControls ||
+          ownsReadyFieldBooth(nextState,scope,auth.currentUser?.uid,refereeDeviceId) ? "" : previous);
 
         if (!nextState) {
           if(!metadata?.fromCache)setLoadError("No live match was found. Return to the Field and start the fixture again.");
@@ -243,19 +281,41 @@ export default function VenueLiveMatchRuntime({
 
   useEffect(() => {
     if (scope.environment === "practice" || !canUseRefereeControls) return;
+    setBoothContextReady(false);
     let active=true;
+    let initialContext=initialBoothState;
     const bootstrap=async()=>{
       try {
-        const context=await boothRequest(scope,"context");
+        const initial=initialContext;
+        initialContext=null;
+        const controller=initial?.liveMatchController;
+        const useInitial=initial?.boothVersion===1 && initial?.boothEpoch &&
+          initial?.status==="live" &&
+          initial?.venueId===scope.venueId &&
+          initial?.seasonId===scope.seasonId &&
+          initial?.fixtureId===scope.fixtureId &&
+          controller?.uid===auth.currentUser?.uid &&
+          controller?.deviceId===refereeDeviceId;
+        const context=useInitial
+          ? {venue,season,live:initial,teams:initial.teams||[],guest:false}
+          : await boothRequest(scope,"context");
         if(!active)return;
         const state=rememberBoothContext(scope,context);
+        setBoothContextReady(true);
+        setLoadError("");
         setLiveState(recoverFieldClock(state));
         setCurrentEvents(safeArray(state.currentEvents));
         setConfirmedLineupSnapshot(state.confirmedLineupSnapshot||null);
         setConfirmedLineupsByMatchNo(state.confirmedLineupsByMatchNo||{});
         setMatchTeamColorOverrides(state.matchTeamColorOverrides||{});
       } catch(error) {
-        if(active && !readBooth(scope)?.state)setLoadError(error.message);
+        if(!active)return;
+        const saved=readBooth(scope);
+        if(!saved?.conflict && ownsReadyFieldBooth(saved?.state,scope,auth.currentUser?.uid,refereeDeviceId)){
+          setBoothContextReady(true);
+        }else{
+          setLoadError("Could not unlock this referee booth. "+(error.message||"Please retry the connection."));
+        }
       }
     };
     bootstrap(); window.addEventListener("online",bootstrap);
@@ -784,12 +844,7 @@ export default function VenueLiveMatchRuntime({
             playedSeconds: Math.max(0,Number(snapshot?.matchSeconds||0)-Number(snapshot?.secondsLeft||0)),
           });
 
-          await markVenueLiveMatchCompleted({
-            scope,
-            summary,
-            currentEvents:
-              currentEventsRef.current,
-          });
+
 
           onBack?.();
         } catch (error) {
@@ -830,15 +885,21 @@ export default function VenueLiveMatchRuntime({
     );
   }
 
+  if(scope.environment!=="practice" && canUseRefereeControls && !boothContextReady){
+    const fixture=season?.fixtures?.find(item=>item.id===scope.fixtureId);
+    if(fixture)return <FieldStartingBooth fixture={fixture} venue={venue} season={season}
+      teams={teams} identity={identity} activeRole={activeRole} live={liveState} initialDraft={lineupDraftRef.current} onDraftChange={keepLineupDraft}/>;
+  }
+
   if (!liveState) {
-    return (
-      <main
-        className="venue-live-match-loading"
-        role="status"
-      >
-        Loading live Field match...
-      </main>
-    );
+    return <FieldPageFrame venue={venue} page="live" onHome={onBack}>
+      <section className="card" role="status" style={{padding:24,minHeight:220}}>
+        <h2 style={{marginTop:0}}>Preparing your match</h2>
+        <p>{season?.fixtures?.find(item=>item.id===scope.fixtureId)?.clubAName || teams[0]?.name || teams[0]?.label || "Home"}
+          {" vs "}{season?.fixtures?.find(item=>item.id===scope.fixtureId)?.clubBName || teams[1]?.name || teams[1]?.label || "Away"}</p>
+        <p className="muted small">Opening the match controls…</p>
+      </section>
+    </FieldPageFrame>;
   }
 
   /*
@@ -858,6 +919,7 @@ export default function VenueLiveMatchRuntime({
 
     return {
       ...team,
+      ...(fieldMatchColours({squads:liveState.paidSquads,assigned:liveState.matchTeamColorDefaults})[teamId]||{}),
       clubId:teamId,
       kitNumbers:Object.fromEntries(squadPlayers.map(player=>[player.sourcePlayerId,player.jerseyNumber??null])),
       players: squadPlayers.map((player) => {
@@ -889,6 +951,8 @@ export default function VenueLiveMatchRuntime({
     };
   });
 
+  const pendingLineups=canControlCurrentLiveMatch
+    ? validatedFieldLineupDraft(lineupDraftRef.current,liveState,scope,auth.currentUser?.uid) : null;
   const sharedProps = {
     isPracticeMode: scope.environment === "practice",
     awaitingKitVerification: liveState.awaitingKitVerification === true,
@@ -1031,7 +1095,7 @@ export default function VenueLiveMatchRuntime({
         liveState.gameFormat, season?.gameFormat, liveState.currentMatch?.gameFormat
       )}
       confirmedLineupSnapshot={
-        confirmedLineupSnapshot
+        pendingLineups || confirmedLineupSnapshot
       }
       confirmedLineupsByMatchNo={
         confirmedLineupsByMatchNo
@@ -1056,7 +1120,8 @@ export default function VenueLiveMatchRuntime({
         liveState.clockVersion === 1 ? undefined : handleUpdateMatchSeconds
       }
       matchTeamColorOverrides={
-        matchTeamColorOverrides
+        fieldMatchColours({squads:liveState.paidSquads,
+          assigned:liveState.matchTeamColorDefaults,overrides:matchTeamColorOverrides})
       }
       onUpdateMatchTeamColorOverride={
         handleUpdateTeamColor

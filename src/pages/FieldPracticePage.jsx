@@ -137,6 +137,7 @@ export default function FieldPracticePage({venue, session, onExit, onPageChange,
   const [data, setData] = useState(null);
   const [clubs, setClubs] = useState([]);
   const [page, setPage] = useState("landing");
+  const [initialPracticeLive,setInitialPracticeLive] = useState(null);
   const [showStart, setShowStart] = useState(false);
   const [showEndDay, setShowEndDay] = useState(false);
   const [showEndSeason, setShowEndSeason] = useState(false);
@@ -154,7 +155,7 @@ export default function FieldPracticePage({venue, session, onExit, onPageChange,
   const root = venueLeagueRootPath(scope);
 
   useEffect(() => {
-    setData(null); setClubs([]); setPage("landing");
+    setData(null); setClubs([]); setPage("landing"); setInitialPracticeLive(null);
     setError(""); setExpired(false);
     const stop = subscribeFieldPracticeWorkspace(
       root, setData, setClubs, failure => setError(failure.message)
@@ -215,10 +216,11 @@ export default function FieldPracticePage({venue, session, onExit, onPageChange,
         deviceId: getVenueRefereeDeviceId(),
         identity: auth.currentUser, user: auth.currentUser, role: "admin",
       });
-      await startPracticeFixture({
+      const started = await startPracticeFixture({
         scope, teams, controller,
         fixtureId: nextFixture?.id || "",
       });
+      setInitialPracticeLive(started.initialLiveState);
       setPage("live");
     } catch (failure) {
       setError(failure.message);
@@ -342,6 +344,7 @@ export default function FieldPracticePage({venue, session, onExit, onPageChange,
   } else if (page === "live" && season) {
     content = <VenueLiveMatchRuntime
       venue={practiceVenue} season={season} teams={teams} dataScope={scope}
+      initialBoothState={initialPracticeLive}
       identity={auth.currentUser} activeRole="admin"
       isAdmin canOperateMatch
       onPracticeProgress={setPracticeMatchProgress}

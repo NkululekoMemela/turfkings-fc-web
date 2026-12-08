@@ -1,4 +1,4 @@
-import {prepareLogoImage} from "../core/prepareLogoImage.js";
+import {prepareLogoImage,prepareCarouselLogo} from "../core/prepareLogoImage.js";
 import {clubKitColours} from "../core/clubKitColours.mjs";
 // src/storage/homePageHubClubRepository.js
 
@@ -127,6 +127,7 @@ async function uploadFileToStorage({ clubId, file, folder, prefix }) {
 
   const prepared=["branding","gallery"].includes(folder) ? await (await fetch(await prepareLogoImage(file))).blob() : file;
   await uploadBytes(fileRef, prepared, {
+    cacheControl: "public,max-age=31536000,immutable",
     contentType: prepared.type || "application/octet-stream",
   });
 
@@ -558,7 +559,10 @@ export async function updateHomePageHubClub({
       acceptingChallenges: true,
     };
 
+    const carouselLogo = uploadedLogoUrl
+      ? await prepareCarouselLogo(uploadedLogoUrl).catch(() => "") : "";
     payload.branding = {
+      carouselLogo,
       uploadedLogoUrl,
       selectedGeneratedLogo,
       generatedLogoPrompt,

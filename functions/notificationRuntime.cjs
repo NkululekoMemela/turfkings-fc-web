@@ -5,6 +5,7 @@ const {onSchedule}=require("firebase-functions/v2/scheduler");
 const {https,publicImage}=require("./notificationMedia.cjs");
 const valid=value=>typeof value==="string"&&/^[A-Za-z0-9_-]{1,150}$/.test(value);
 const hash=value=>createHash("sha256").update(value).digest("hex");
+const {notificationEventKey}=require("./notificationEventKey.cjs");
 const badge=group=>https(group?.branding?.logoUrl||group?.transparentLogoUrl||group?.logoUrl||group?.logo||"");
 async function groupImage(group){
  const builtIn={"turf-kings":"TurfKings_logo.jpeg","turf-dribblers":"TurfLegends_logo.jpeg"}[group?.id||group?.slug];
@@ -68,6 +69,7 @@ async function notificationSource(db,data={}){
 }
 async function sendMulticast(db,messaging,payload,records=[]){
  payload={...payload,data:await notificationSource(db,payload.data)};
+ if(payload.notification)payload.notification={...payload.notification,body:require("./notificationPresentation.cjs").readableBody(payload.notification.body)};
  const current=new Map();
  for(let i=0;i<payload.tokens.length;i+=30){
   const result=await db.collection("notificationRegistrations").where("token","in",payload.tokens.slice(i,i+30)).get();
@@ -80,7 +82,7 @@ async function sendMulticast(db,messaging,payload,records=[]){
   if(!expectedUid&&record?.ref)expectedUid=(await record.ref.get()).data()?.firebaseUid;
   if(registration&&(registration.enabled!==true||(expectedUid&&registration.firebaseUid!==expectedUid))){responses.push({success:true,messageId:"inactive-device-skipped"});continue;}
   const data=Object.fromEntries(Object.entries({...payload.data,recipientUid:expectedUid||registration?.firebaseUid||"",title:payload.notification?.title||payload.data?.title||"FANM update",body:payload.notification?.body||payload.data?.body||""}).map(([k,v])=>[k,String(v??"")]));
-  const key=[data.type,data.venueId||data.clubId,data.messageId||data.storyId||data.pollId||data.paymentId||data.matchDayId||data.seasonId||"",data.clubId||""].join(":");
+  const key=notificationEventKey(data);
   const native=registration?.rendererVersion==="2"&&registration.platform==="android";
   const {tokens,...base}=payload;void tokens;
   const message=native?{token,data:{...data,fanmRenderer:"2",notificationKey:hash(key)},android:{priority:"high"}}:{...base,token,data};
@@ -89,7 +91,7 @@ async function sendMulticast(db,messaging,payload,records=[]){
  return {responses,successCount:responses.filter(r=>r.success).length,failureCount:responses.filter(r=>!r.success).length};
 }
 async function reliableBatch({db,messaging,tokenRecords,title,body,data,imageUrl="",clock=Date.now}){
- const eventKey=[data.type,data.venueId||data.clubId,data.messageId||data.storyId||data.pollId||data.seasonId||"",data.clubId||""].join(":");
+ const eventKey=notificationEventKey(data);
  let successCount=0,failureCount=0;
  for(const record of tokenRecords){
   const ref=db.doc(`notificationReceipts/${hash(eventKey+":"+record.token)}`),claim=randomUUID(),now=clock();

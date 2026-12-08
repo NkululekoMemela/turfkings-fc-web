@@ -1,3 +1,4 @@
+import ReadyCrest from "./ReadyCrest.jsx";
 import RibbonArtwork from './RibbonArtwork.jsx';
 import {FieldRibbonContext} from "./FieldRibbonContext.jsx";
 import React, {useEffect, useState, useLayoutEffect, useRef} from "react";
@@ -33,7 +34,7 @@ export default function FieldPageFrame({
   const title = titleOverride || (page === "landing"
     ? venue?.name || "Your Field"
     : titles[page] || "Field League");
-  const logo = venue?.branding?.logoUrl || venue?.logoUrl ||
+  const logo = venue?.branding?.carouselLogo || venue?.branding?.logoUrl || venue?.logoUrl ||
     "/favicon_nobackground.png";
   const modeLipLabel = modeLabel;
   const modeLipDotColor = /^friendly$/i.test(String(modeLabel).trim()) ? "#38bdf8" : "#facc15";
@@ -66,11 +67,8 @@ export default function FieldPageFrame({
 
           <div className="header-title">
             <div className="field-ribbon-title-row">
-              <img src={logo} alt="" className="tk-logo field-ribbon-logo"
-                onError={event => {
-                  event.currentTarget.onerror = null;
-                  event.currentTarget.src = "/favicon_nobackground.png";
-                }} />
+              <ReadyCrest src={logo} className="tk-logo field-ribbon-logo"
+                fallback={(venue?.name||'FC').split(/\s+/).map(word=>word[0]).join('').slice(0,3)}/>
               <div className="field-ribbon-title-copy">
                 <small>{page === "landing" ? "FIELD MANAGEMENT CENTER" : venue?.name || "Your Field"}</small>
                 <h1>{title}</h1>

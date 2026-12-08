@@ -151,7 +151,7 @@ export default function PlayerProfilePage({clubId,clubName="Your club",identity,
         <div className="profile-summary-copy">
           <h2>{draft.fullName||"Player profile"}</h2>
           <p className="profile-statement">{!report.loading&&!report.error&&insights.statements.filter(item=>item.tone==="achievement").slice(0,2).map(item=>item.text).join(" · ") || (stats?.gamesPlayed>0?`${stats.gamesPlayed} recorded match appearances`:report.loading?"Loading your football story…":"Your football record")}</p>{season&&<small className="muted">{season.label||`Season ${season.seasonNo||season.seasonId}`} · {mode==="LEAGUE"?"League":"Friendly"}</small>}
-        </div><div className="profile-jersey" style={editing?{flexBasis:"100%",borderLeft:0,alignItems:"stretch"}:undefined}>{editing?<ProfileKitEditor draft={draft} club={club} disabled={disabled} onChange={next=>{dirty.current=true;setMessage("");setDraft(next);}}/>:<ProfileKitDisplay club={club} draft={draft} number={number} onOpenShop={onOpenShop}/>}</div>
+        </div><div className="profile-jersey" style={editing?{flexBasis:"100%",borderLeft:0,alignItems:"stretch"}:undefined}>{editing?<ProfileKitEditor draft={draft} club={club} disabled={disabled} onChange={next=>{dirty.current=true;setMessage("");setDraft(next);}}/>:<ProfileKitDisplay clubId={clubId} club={club} draft={draft} number={number} onOpenShop={onOpenShop}/>}</div>
       </section>
       <p className="muted profile-privacy-note">Contact and sign-in details: only you and club admins. Football details appear in squads and matches.</p>
       <div className="profile-form">

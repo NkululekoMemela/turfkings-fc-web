@@ -1,7 +1,10 @@
 import {Capacitor} from "@capacitor/core";
 import {openShopPaymentWindow} from "../core/shopPaymentWindow.mjs";
 import {auth,getActiveFirebaseFunctionsBaseUrl} from "../firebaseConfig.js";
+let shopClubScope=null;
+export function bindShopClub(clubId,userId){const scope={clubId,userId};shopClubScope=scope;return()=>{if(shopClubScope===scope)shopClubScope=null;};}
 async function performShopRequest(body){
+ if(!body.clubId&&shopClubScope?.userId===auth.currentUser?.uid)body={...body,clubId:shopClubScope.clubId};
  const user=auth.currentUser;if(!user?.uid||!user.emailVerified)throw new Error("Sign in with your verified Google account.");
  let response;
  try{response=await fetch(`${getActiveFirebaseFunctionsBaseUrl()}/kitShop`,{method:"POST",headers:{"Content-Type":"application/json",Authorization:`Bearer ${await user.getIdToken()}`},body:JSON.stringify(body),signal:AbortSignal.timeout(15000)});}
@@ -18,11 +21,7 @@ export async function kitShopRequest(body){
  const user=auth.currentUser;if(!user?.uid||!user.emailVerified)throw new Error("Sign in with your verified Google account.");
  const key=JSON.stringify([user.uid,getActiveFirebaseFunctionsBaseUrl(),body]);
  if(pendingShopReads.has(key))return pendingShopReads.get(key);
- const request=performShopRequest(body).then(async result=>{
-  if(result.isOperator&&!result.settings?.enabled&&!result.settings?.launchProfileVersion){
-    await performShopRequest({action:"activateLaunchShop"});return performShopRequest(body);
-  }return result;
- }).finally(()=>pendingShopReads.delete(key));pendingShopReads.set(key,request);return request;
+ const request=performShopRequest(body).finally(()=>pendingShopReads.delete(key));pendingShopReads.set(key,request);return request;
 }
 
 export async function openShopYocoPayment(orderId){

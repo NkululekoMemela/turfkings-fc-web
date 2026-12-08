@@ -1,3 +1,6 @@
+import CrestImage from "../components/CrestImage.jsx";
+import {fieldDayReadyToClose} from "../core/fieldBoothPresentation.mjs";
+import "../components/FieldBoothPolish.css";
 import {fieldFixturePreview} from "../core/fieldUpcomingMatch.js";
 import FixtureCrests from "../components/FixtureCrests.jsx";
 import {getFieldMatchDaySquads} from "../storage/fieldSeasonSquadRepository.js";
@@ -1206,7 +1209,9 @@ export default function VenueLandingPage({
     onGoToLiveAsSpectator();
   };
 
+  const matchDayReady=fieldDayReadyToClose(fieldSeason);
   const handleStartMatchClick = async () => {
+    if(matchDayReady)return;
     if (startingMatch) return;
     if (!canStartMatch || typeof onStartMatch !== "function") {
       await fieldAlert(startMatchDeniedMessage);
@@ -1597,7 +1602,7 @@ export default function VenueLandingPage({
               <button
                 type="button"
                 className="secondary-btn"
-                onClick={() => onGoToEntryDev?.()}
+                onClick={() => typeof onReturnToClub === "function" ? onReturnToClub() : onGoToEntryDev?.()}
                 style={{
                   minHeight: "30px",
                   padding: "0.28rem 0.68rem",
@@ -1607,7 +1612,7 @@ export default function VenueLandingPage({
                   whiteSpace: "nowrap",
                 }}
               >
-                👤 Change Profile
+                {typeof onReturnToClub === "function" ? "← Back to Club" : "👤 Change Profile"}
               </button>
             </div>
           </div>
@@ -1728,29 +1733,30 @@ export default function VenueLandingPage({
 
 {typeof onOpenBackupModal === "function" && (
 <button
-              className="secondary-btn"
+              className={matchDayReady ? "primary-btn field-day-ready" : "secondary-btn"}
               data-practice-guide="field-day-end"
+              data-day-ready={matchDayReady ? "true" : undefined}
               onClick={onOpenBackupModal}
               type="button"
-              style={tileButtonStyle(isMobile)}
+              style={tileButtonStyle(isMobile,matchDayReady ? activePrimaryStyle : {})}
             >
               {renderTileContent({
                 isMobile,
                 icon: "🏁",
-                desktopLines: ["End Match Day"],
-                mobileLines: ["End Match", "Day"],
+                desktopLines: [matchDayReady ? "All games complete · End Match Day" : "End Match Day"],
+                mobileLines: matchDayReady ? ["All games complete", "End Match Day"] : ["End Match", "Day"],
               })}
             </button>
 )}
 
-<div className="field-start-tile">
+<div className={`field-start-tile${matchDayReady ? " is-day-complete" : ""}`}>
             <button
-              className="primary-btn"
-              style={tileButtonStyle(isMobile, activePrimaryStyle)}
+              className={matchDayReady ? "secondary-btn" : "primary-btn"}
+              style={tileButtonStyle(isMobile, matchDayReady ? {} : activePrimaryStyle)}
               data-practice-guide="field-match-start"
-              aria-label={startingMatch ? "Opening referee booth" : `${replayReady ? "Replay Match" : "Start Match"}${nextFixtureLabel ? `: ${nextFixtureLabel}` : ""}`}
+              aria-label={matchDayReady ? "Match day complete. End this match day." : startingMatch ? "Opening referee booth" : `${replayReady ? "Replay Match" : "Start Match"}${nextFixtureLabel ? `: ${nextFixtureLabel}` : ""}`}
               aria-busy={startingMatch}
-              disabled={startingMatch}
+              disabled={startingMatch || matchDayReady}
               onClick={handleStartMatchClick}
               type="button"
             >
@@ -1762,8 +1768,8 @@ export default function VenueLandingPage({
                     <span className="field-start-crests"><FieldTileCrests ids={startTeamIds} teams={teams} colours={fixtureToday ? startColours : undefined} /></span>
                   </span>
                 ) : showTakeover ? null : "⚽",
-                desktopLines: [startingMatch ? "Opening referee booth…" : replayReady ? "Replay Match" : "Start Match"],
-                mobileLines: startingMatch ? ["Opening", "booth…"] : [replayReady ? "Replay" : "Start", "Match"],
+                desktopLines: [matchDayReady ? "Match day complete" : startingMatch ? "Opening referee booth…" : replayReady ? "Replay Match" : "Start Match"],
+                mobileLines: matchDayReady ? ["Match day", "complete"] : startingMatch ? ["Opening", "booth…"] : [replayReady ? "Replay" : "Start", "Match"],
               })}
             </button>
             {startTeamIds.length !== 2 && hasLiveMatch && (
@@ -1803,6 +1809,8 @@ export default function VenueLandingPage({
             <button
               type="button"
               onClick={() => onOpenHighlightsCamera?.()}
+              className="field-camera-tile"
+              aria-label="Open match camera"
               style={{
                 gridColumn: "1",
                 ...tileButtonStyle(isMobile, {
@@ -2000,6 +2008,8 @@ export default function VenueLandingPage({
               <button
                 type="button"
                 onClick={() => onOpenHighlightsCamera?.()}
+                className="field-camera-tile"
+                aria-label="Open match camera"
                 style={{
                 gridColumn: "1",
                   ...tileButtonStyle(isMobile, {
@@ -2702,7 +2712,7 @@ export default function VenueLandingPage({
 
                       <div className="fixture-premium-team">
                         {badgeA ? (
-                          <img src={badgeA} alt="" />
+                          <CrestImage src={badgeA} alt="" />
                         ) : (
                           <span className="fixture-badge-fallback">
                             {abbreviationA.slice(0, 1)}
@@ -2740,7 +2750,7 @@ export default function VenueLandingPage({
                         </div>
 
                         {badgeB ? (
-                          <img src={badgeB} alt="" />
+                          <CrestImage src={badgeB} alt="" />
                         ) : (
                           <span className="fixture-badge-fallback">
                             {abbreviationB.slice(0, 1)}

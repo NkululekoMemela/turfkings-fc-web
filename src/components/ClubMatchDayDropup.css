@@ -1,0 +1,10 @@
+.club-matchday-dropup{position:relative;width:172px;max-width:100%;font-size:12px;flex-shrink:0;}
+.club-matchday-dropup>summary{list-style:none;display:flex;align-items:center;justify-content:space-between;gap:12px;cursor:pointer;padding:7px 11px;border:1px solid #41627a;border-radius:10px;background:linear-gradient(135deg,#142e45,#0b1b30);color:#edfaff;}
+.club-matchday-dropup>summary::-webkit-details-marker{display:none;}
+.club-matchday-dropup[open]{z-index:30;}
+.club-matchday-dropup__dates{position:absolute;bottom:calc(100% + 5px);right:0;width:190px;max-width:80vw;max-height:160px;overflow-y:auto;overscroll-behavior:contain;padding:5px;border:1px solid #41627a;border-radius:12px;background:#0c2035;box-shadow:0 6px 18px #0007;}
+.club-matchday-dropup__dates button{display:flex;align-items:center;justify-content:space-between;gap:9px;width:100%;margin:0;padding:9px 10px;border:0;border-radius:7px;background:transparent;color:#dfedf7;font:inherit;text-align:left;cursor:pointer;}
+.club-matchday-dropup__dates button[aria-pressed="true"]{background:#163d50;color:#a3f2ec;}
+.club-matchday-dropup__dates button:hover{background:#1b344a;}
+.club-matchday-dropup summary:focus-visible,.club-matchday-dropup__dates button:focus-visible{outline:2px solid #64dcea;outline-offset:2px;}
+.stats-page>.card:has(.club-matchday-dropup){overflow:visible;}

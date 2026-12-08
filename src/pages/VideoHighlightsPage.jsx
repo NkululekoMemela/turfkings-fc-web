@@ -1,3 +1,6 @@
+import {loadProgressiveHighlights} from "../storage/progressiveHighlightFeed.js";
+import HighlightMatchCleanup from "../components/HighlightMatchCleanup.jsx";
+import HighlightGameNavigator from "../components/HighlightGameNavigator.jsx";
 import { partitionMatchHighlights, highlightMatchDay, highlightClipKey, UNASSIGNED_HIGHLIGHT_FIXTURE } from "../core/highlightFixtures.mjs";
 import ClubPageRibbon from '../components/ClubPageRibbon.jsx';
 import HighlightFilters from '../components/HighlightFilters.jsx';
@@ -808,7 +811,7 @@ function HighlightCard({
     if (!url) return;
 
     try {
-      if (canShare) {
+      if (shareType === "native" && canShare) {
         await navigator.share({
           title: highlight.title || "Club highlight",
           text: `${highlight.title || "Club highlight"} • ${matchupLabel}`,
@@ -938,15 +941,15 @@ function HighlightCard({
           <div className="fanm-clip-surface">
       <HighlightThumbnail highlight={highlight} onWatched={onWatched} onFinish={()=>setIsExpanded(false)}
         playerActions={<>
-          {eligibleForLike && canLike && (
-            <button type="button" className="fanm-highlight-player-like" aria-pressed={isLiked}
-              onPointerDown={startLikeLongPress} onPointerUp={cancelLikeLongPress}
-              onPointerCancel={cancelLikeLongPress} onPointerLeave={cancelLikeLongPress}
-              onContextMenu={handleLikeContextMenu} onClick={handleLikeClick}>
-              <span aria-hidden="true">{isLiked ? "♥" : "♡"}</span> {isLiked ? (voteLabel ? "Voted" : "Liked") : (voteLabel || "Like")}
-              {Number(likeCount || 0) > 0 ? ` · ${Number(likeCount || 0)}` : ""}
-            </button>
-          )}
+          <button type="button" className="fanm-highlight-player-like" aria-pressed={isLiked}
+            disabled={!eligibleForLike || !canLike}
+            title={!eligibleForLike ? "Likes are unavailable for this clip under the current voting rules." : !canLike ? "Sign in with an eligible account to like." : "Like this video"}
+            onPointerDown={startLikeLongPress} onPointerUp={cancelLikeLongPress}
+            onPointerCancel={cancelLikeLongPress} onPointerLeave={cancelLikeLongPress}
+            onContextMenu={handleLikeContextMenu} onClick={handleLikeClick}>
+            <span aria-hidden="true">{isLiked ? "♥" : "♡"}</span> {isLiked ? "Liked" : "Like"}
+            {Number(likeCount || 0) > 0 ? ` · ${Number(likeCount || 0)}` : ""}
+          </button>
           {canAttachToChat && (
             <button type="button" className="fanm-highlight-player-comment" onClick={()=>onAttachToClubChat?.(highlight)}>
               Comment
@@ -2200,7 +2203,9 @@ export function VideoHighlightsPage({
   }, []);
 
 
+  const feedGeneration=useRef(0);
   const loadHighlights = async () => {
+    const generation=++feedGeneration.current;
     if (!resolvedMatchId) {
       setLoadingHighlights(false);
       return;
@@ -2212,36 +2217,41 @@ export function VideoHighlightsPage({
       const legacyTurfKingsMatchId =
         "league__2026-S5__match_13__2026-S1-team-1_vs_2026-S1-team-2";
 
-      const [loaded, archived, recentClubClips, legacyTurfKingsRaw] =
+      const partial=new Map();
+      const publish=(source,clips)=>{
+        if(generation!==feedGeneration.current)return clips;
+        const list=Array.isArray(clips)?clips:[];
+        partial.set(source,list);
+        if(source==='archive')setArchivedHighlights(list);
+        else setFirebaseHighlights([...new Map(
+          [...partial].filter(([key])=>key!=='archive').flatMap(([,items])=>items)
+            .map((clip,index)=>[highlightClipKey(clip)||`unkeyed:${index}`,clip])
+        ).values()]);
+        setLoadingHighlights(false);
+        return clips;
+      };
+      const settled=(source,request)=>request.then(clips=>publish(source,clips)).catch(error=>{
+        console.warn('[Highlights] Feed unavailable:',source,error);
+        return partial.get(source)||[];
+      });
+      const progressive=loadProgressiveHighlights('clubs',activeClubId,{
+        isCancelled:()=>generation!==feedGeneration.current,
+        onBatch:clips=>{publish('discovery',clips.filter(clip=>!clip.archivedClubFeed));publish('archive',clips.filter(clip=>clip.archivedClubFeed));},
+      });
+      const [loaded, archived, recentClubClips, legacyTurfKingsRaw, discovered] =
         await Promise.all([
-          VideoHighlightsRepository.loadRawHighlightsFromFirebase(
-            resolvedMatchId,
-            activeClubId
-          ),
-          typeof VideoHighlightsRepository
-            .loadClubArchivedHighlightsFromFirebase === "function"
-            ? VideoHighlightsRepository
-                .loadClubArchivedHighlightsFromFirebase(
-                  activeClubId
-                )
-            : Promise.resolve([]),
-          typeof VideoHighlightsRepository
-            .loadAllClubHighlightsForAudit === "function"
-            ? VideoHighlightsRepository
-                .loadAllClubHighlightsForAudit(
-                  activeClubId
-                )
-            : Promise.resolve([]),
-          activeClubId === "turf-kings"
-            ? VideoHighlightsRepository
-                .loadRawHighlightsFromFirebase(
-                  legacyTurfKingsMatchId,
-                  activeClubId
-                )
-            : Promise.resolve([]),
+          settled('current',VideoHighlightsRepository.loadRawHighlightsFromFirebase(resolvedMatchId,activeClubId)),
+          settled('archive',progressive.then(clips=>clips.filter(clip=>clip.archivedClubFeed))),
+          settled('recent',progressive.then(()=>VideoHighlightsRepository.loadAllClubHighlightsForAudit(activeClubId))),
+          settled('legacy',activeClubId === 'turf-kings'
+            ? VideoHighlightsRepository.loadRawHighlightsFromFirebase(legacyTurfKingsMatchId,activeClubId)
+            : Promise.resolve([])),
+          settled('discovery',progressive.then(clips=>clips.filter(clip=>!clip.archivedClubFeed))),
         ]);
+      if(generation!==feedGeneration.current)return;
 
       const combinedRaw = [
+        ...(Array.isArray(discovered) ? discovered : []),
         ...(Array.isArray(loaded) ? loaded : []),
         ...(Array.isArray(recentClubClips)
           ? recentClubClips
@@ -2290,19 +2300,7 @@ export function VideoHighlightsPage({
         ),
       ];
 
-      const directArchiveResults =
-        typeof VideoHighlightsRepository
-          .loadArchivedHighlightsFromFirebase === "function"
-          ? await Promise.allSettled(
-              clubMatchIds.map((clubMatchId) =>
-                VideoHighlightsRepository
-                  .loadArchivedHighlightsFromFirebase(
-                    clubMatchId,
-                    activeClubId
-                  )
-              )
-            )
-          : [];
+      const directArchiveResults = [];
 
       const directlyLoadedArchives =
         directArchiveResults.flatMap((result) =>
@@ -2333,12 +2331,13 @@ export function VideoHighlightsPage({
         return true;
       });
 
+      if(generation!==feedGeneration.current)return;
       setArchivedHighlights(mergedArchives);
     } catch (error) {
       console.error("[TK HIGHLIGHTS] Failed to load highlights:", error);
-      setLoadError(error?.message || "Could not load highlights from the server.");
+      if(generation===feedGeneration.current)setLoadError(error?.message || "Could not load highlights from the server.");
     } finally {
-      setLoadingHighlights(false);
+      if(generation===feedGeneration.current)setLoadingHighlights(false);
     }
   };
 
@@ -2351,6 +2350,7 @@ export function VideoHighlightsPage({
     setClipPreviewsReady(false);
     setPreviewLoadStatus("Loading match clips…");
     loadHighlights();
+    return ()=>{feedGeneration.current++;};
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [resolvedMatchId, activeClubId]);
 
@@ -3251,16 +3251,19 @@ export function VideoHighlightsPage({
     if (!confirmed) return;
 
     try {
-      removeLocalHighlight(highlight);
 
-      if ((highlight?.matchId || resolvedMatchId) && highlight?.clipId) {
+      const deleteClipId=highlight?.clipId||highlight?.id;
+      if(!(highlight?.matchId||resolvedMatchId)||!deleteClipId)throw Error("This clip has no valid match reference. Its records have been kept.");
+      if ((highlight?.matchId || resolvedMatchId) && deleteClipId) {
         await VideoHighlightsRepository.deleteRawHighlightFromFirebase({
           matchId: highlight.matchId || resolvedMatchId,
           clubId: activeClubId,
-          clipId: highlight.clipId,
+          clipId: deleteClipId,
           storagePath: highlight.storagePath,
         });
       }
+
+      removeLocalHighlight(highlight);
 
       await onDeleteHighlight?.(highlight);
       await loadHighlights();
@@ -5196,7 +5199,19 @@ export function VideoHighlightsPage({
         </div>
 
         {(mainTab==='currentWeek'||mainTab==='throwback')&&<HighlightFilters type={selectedFilter} onType={setSelectedFilter} player={selectedPlayerFilter} onPlayer={setSelectedPlayerFilter} viewed={watchedFilter} onViewed={setWatchedFilter} review={selectedTab} onReview={setSelectedTab} moderator={isModerator} players={playerOptions} rejected={(mainTab === "throwback" ? throwbackHighlights : currentWeekHighlights).some(clip => clip.status === "rejected")}/>}
+        {(mainTab==='currentWeek'||mainTab==='throwback')&&<>
+          <HighlightGameNavigator fixtures={fixtureChoices} clips={categoryClips}
+            value={fixtureFilter} onChange={setFixtureFilter}
+            unassigned={UNASSIGNED_HIGHLIGHT_FIXTURE}/>
+          {isModerator&&<HighlightMatchCleanup kind="club" ownerId={activeClubId}
+            matchId={fixtureFilter&&fixtureFilter!==UNASSIGNED_HIGHLIGHT_FIXTURE?fixtureFilter:""}
+            label={fixtureChoices.find(game=>String(game.matchId)===String(fixtureFilter))?.label||"the selected game"}
+            onDeleted={loadHighlights}/>}
+          <details className="fanm-game-folder-browser">
+            <summary>Browse game folders</summary>
         {(mainTab==='currentWeek'||mainTab==='throwback')&&<HighlightMatchFolders kind="club" ownerId={activeClubId} voting={mainTab==='currentWeek'} fixtures={fixtureChoices} value={fixtureFilter} onChange={value=>{setFixtureFilter(value);}}/>}
+          </details>
+        </>}
 
         {(mainTab === "currentWeek" || mainTab === "throwback") && !isModerator && scopedPendingHighlights.length > 0 && (
           <div className="tkh-system-note">

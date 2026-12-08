@@ -1,3 +1,5 @@
+import {deleteHighlightRequest} from "./highlightDeletionGateway.js";
+import {mapConcurrent} from "../core/highlightFeedPolicy.mjs";
 import {captureHighlightPoster} from "../core/highlightPoster.js";
 // src/storage/VideoHighlightsRepository.js
 
@@ -1590,10 +1592,7 @@ export async function deleteRawHighlightFromFirebase({
   storagePath,
   clubId = "",
 }) {
-  const user=auth.currentUser;if(!user?.uid||!user.emailVerified)throw Error('Sign in with your verified account.');
-  const {getActiveFirebaseFunctionsBaseUrl}=await import('../firebaseConfig.js');
-  const response=await fetch(`${getActiveFirebaseFunctionsBaseUrl()}/permanentlyDeleteHighlight`,{method:'POST',headers:{'Content-Type':'application/json',Authorization:`Bearer ${await user.getIdToken()}`},body:JSON.stringify({kind:'club',ownerId:clubId || String(storagePath||'').match(/^clubs\/([^/]+)\//)?.[1] || DEFAULT_CLUB_ID,matchId,clipId}),signal:AbortSignal.timeout(45000)});
-  const result=await response.json();if(!response.ok||result.error)throw Error(result.error||'Could not permanently delete this clip.');return result;
+  return deleteHighlightRequest({kind:'club',ownerId:clubId || String(storagePath||'').match(/^clubs\/([^/]+)\//)?.[1] || DEFAULT_CLUB_ID,matchId,clipId});
 }
 
 // ============================
@@ -1851,9 +1850,9 @@ export async function loadRecentClubHighlightsFromFirebase(
 
     const matchSnap = await getDocs(clubMatchesRef);
 
-    for (const matchDoc of matchSnap.docs) {
+    await mapConcurrent(matchSnap.docs,4,async (matchDoc) => {
       const matchId = String(matchDoc.id || "").trim();
-      if (!matchId) continue;
+      if (!matchId) return;
 
       const rawSnap = await getDocs(
         collection(matchDoc.ref, "raw")
@@ -1905,7 +1904,7 @@ export async function loadRecentClubHighlightsFromFirebase(
           recentClubFeed: true,
         });
       }
-    }
+    });
 
     const seen = new Set();
 
@@ -2094,7 +2093,7 @@ export async function loadAllClubHighlightsForAudit(clubId) {
         matches.docs.map((d) => d.id)
       );
 
-      for (const matchSnap of matches.docs) {
+      await mapConcurrent(matches.docs,4,async (matchSnap) => {
         const matchId = matchSnap.id;
         const direct = matchSnap.data?.() || {};
 
@@ -2145,7 +2144,7 @@ export async function loadAllClubHighlightsForAudit(clubId) {
             });
           });
         }
-      }
+      });
     } catch (error) {
       console.warn("[VIDEO AUDIT] Skipped collection:", sourceLabel, error);
     }

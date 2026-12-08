@@ -13,8 +13,11 @@ function millis(value){
   return Number.isFinite(ms)?ms:null;
 }
 function dateOf(record={}){
-  for(const field of ["playedAt","endedAtISO","startedAtISO","date","kickoffAt","createdAt","timestamp","matchDayId","id"]){
-    const ms=millis(record[field]);
+  for(const field of ["playedAt","endedAtISO","startedAtISO","date","kickoffAt","matchDayId","createdAtISO","createdAt","timestamp","id"]){
+    const value=record[field];
+    const dateId=["matchDayId","id"].includes(field);
+    const embedded=dateId?text(value).match(/20\d{2}-\d{2}-\d{2}/)?.[0]:null;
+    const ms=dateId?millis(embedded):millis(value);
     if(ms!==null)return new Intl.DateTimeFormat("en-CA",{
       timeZone:"Africa/Johannesburg",year:"numeric",month:"2-digit",day:"2-digit"
     }).format(ms);
@@ -35,6 +38,7 @@ export function buildClubYearStats({state={},members=[],year,fallbackRows=[]}){
   }]));
   const events=[],seenEvents=new Set(),attendance=new Map(),years=new Set([year]);
   let undated=0;
+  const unmatched=new Map();
   const belongs=date=>{
     if(date)years.add(Number(date.slice(0,4)));
     return date&&Number(date.slice(0,4))===year;
@@ -75,14 +79,21 @@ export function buildClubYearStats({state={},members=[],year,fallbackRows=[]}){
     for(const entry of day.playerAppearances){
       const id=resolve(entry.playerName||entry.fullName||entry.shortName||entry.name,
         entry.memberId||entry.sourceMemberId||entry.playerId||entry.id||entry.uid);
-      if(!rows.has(id))continue;
       const raw=entry.matchesPlayed??entry.gamesPlayed;
       const count=Math.max(0,Number(raw)||0);
       const recorded=entry.attended??entry.isPresent??entry.present;
       const present=recorded==null?count>0:/^(true|1|yes)$/i.test(String(recorded));
+      if(!rows.has(id)){
+        const name=text(entry.playerName||entry.fullName||entry.shortName||entry.name)||"Unnamed player";
+        if(present){
+          if(!unmatched.has(name))unmatched.set(name,new Set());
+          unmatched.get(name).add(date);
+        }
+        continue;
+      }
       const key=JSON.stringify([id,mode,text(day.id||day.matchDayId),text(entry.teamId||entry.teamName)]);
       const old=entries.get(key);
-      entries.set(key,{id,count:Math.max(count,old?.count||0),present:present||old?.present});
+      entries.set(key,{id,mode,count:Math.max(count,old?.count||0),present:present||old?.present});
     }
   }
   for(const season of list(state.seasons)){
@@ -109,21 +120,29 @@ export function buildClubYearStats({state={},members=[],year,fallbackRows=[]}){
       }
     }
   }
-  // Match the existing attendance view's fallback only when no saved
-  // appearance days are available for the requested year.
-  if(!attendance.size){
+  // Merge missing historical attendance, preserving confirmed day-history entries.
+  const historyKeys=new Set(),historyPlayerDates=new Set();
+  for(const [date,entries] of attendance)for(const entry of entries.values())
+    {historyKeys.add(JSON.stringify([date,entry.id,entry.mode]));historyPlayerDates.add(JSON.stringify([date,entry.id]));}
+  {
     for(const row of fallbackRows){
+      const mode=text(row.matchType).toUpperCase()||"LEAGUE";
+      const memberId=resolve(row.playerName||row.fullName||row.shortName||row.name,
+        row.memberId||row.sourceMemberId||row.playerId||row.uid);
+      // Saved day history is authoritative for this player, date and format.
+      // Historical records can fill missing players and dates, never add a duplicate.
+      if(historyKeys.has(JSON.stringify([dateOf(row),memberId,mode]))||!row.matchType&&historyPlayerDates.has(JSON.stringify([dateOf(row),memberId])))continue;
       addAttendance({...row,id:row.matchDayId,playerAppearances:[row]},
         text(row.matchType).toUpperCase()||"LEAGUE");
     }
   }
-  for(const entries of attendance.values()){
+  for(const [date,entries] of attendance){
     const present=new Set();
     for(const entry of entries.values()){
       rows.get(entry.id).gamesPlayed+=entry.count;
       if(entry.present)present.add(entry.id);
     }
-    for(const id of present)rows.get(id).attended++;
+    for(const id of present){const row=rows.get(id);row.attended++;(row.dates??=[]).push(date);}
   }
   for(const stats of buildPlayerEventStats({events})){
     const row=rows.get(stats.name);
@@ -137,5 +156,5 @@ export function buildClubYearStats({state={},members=[],year,fallbackRows=[]}){
   return {year,years:[...years].filter(Number.isInteger).sort((a,b)=>b-a),
     attendance:all.sort((a,b)=>b.attended-a.attended||a.name.localeCompare(b.name)),
     goals:top("goals"),assists:top("assists"),cleanSheets:top("cleanSheets"),
-    recordedDays:attendance.size,undated};
+    recordedDays:attendance.size,undated,unmatchedAttendance:[...unmatched].map(([name,dates])=>({name,dates:[...dates].sort()}))};
 }

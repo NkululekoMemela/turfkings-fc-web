@@ -2679,3 +2679,49 @@ body .app-root .venue-stats-page .venue-match-results table.stats-table td .venu
 body .app-root .venue-stats-page .venue-match-results table.stats-table tbody tr:not(.match-details-row)>td:nth-child(2){padding-inline:4px!important;}
 
 .field-result-event-icon { display: inline-block; margin-inline: 3px 4px; font-size: .87em; }
+
+/* FANM Club A events towards scoreline */
+body .app-root .venue-stats-page .venue-match-results
+.field-result-events > section:first-child {
+  text-align: right;
+}
+
+body .app-root .venue-stats-page .venue-match-results
+.field-result-events > section:first-child .tk-event-line {
+  align-items: flex-end !important;
+}
+
+body .app-root .venue-stats-page .venue-match-results
+.field-result-events > section:first-child
+:is(.tk-event-line-text, .tk-expanded-scorer, .tk-expanded-assist) {
+  text-align: right !important;
+}
+
+body .app-root .venue-stats-page .venue-match-results
+.field-result-events > section:first-child .tk-expanded-assist {
+  padding-left: 0 !important;
+  padding-right: 0 !important;
+}
+
+/* Match event portraits share the player identities used in the stats tables. */
+body .app-root .venue-stats-page .field-result-events .venue-player-identity {display:inline-flex;align-items:center;gap:5px;vertical-align:middle;max-width:100%;white-space:normal;}
+body .app-root .venue-stats-page .field-result-events .venue-player-avatar {display:inline-grid;place-items:center;width:24px;height:24px;flex:0 0 24px;border-radius:50%;overflow:hidden;background:#18324e;border:1px solid #87afd066;font-size:9px;}
+body .app-root .venue-stats-page .field-result-events .venue-player-avatar img {width:100%;height:100%;object-fit:cover;}
+
+/* Fixed metadata at the centre edge; names can wrap without moving time or portraits. */
+body .app-root .venue-stats-page .venue-match-results .field-result-events .tk-expanded-scorer {
+ display:grid!important;grid-template-columns:auto minmax(0,1fr);align-items:center;gap:4px;
+}
+body .app-root .venue-stats-page .field-result-events .field-result-event-meta {display:inline-flex;align-items:center;white-space:nowrap;gap:2px;}
+body .app-root .venue-stats-page .field-result-events .tk-expanded-goal-minute {min-width:2ch;}
+body .app-root .venue-stats-page .field-result-events .venue-player-identity {min-width:0;}
+body .app-root .venue-stats-page .field-result-events .venue-player-identity>span:last-child {min-width:0;overflow-wrap:anywhere;}
+body .app-root .venue-stats-page .venue-match-results .field-result-events>section:first-child .tk-expanded-scorer {grid-template-columns:minmax(0,1fr) auto;}
+body .app-root .venue-stats-page .field-result-events>section:first-child .field-result-event-meta {grid-column:2;grid-row:1;flex-direction:row-reverse;}
+body .app-root .venue-stats-page .field-result-events>section:first-child .venue-player-identity {grid-column:1;grid-row:1;flex-direction:row-reverse;justify-content:flex-start;text-align:right;}
+
+body .app-root .venue-stats-page .field-result-events .field-result-event-meta {gap:3px;}
+body .app-root .venue-stats-page .field-result-events .tk-expanded-goal-minute {display:inline-block;width:20px;min-width:20px;margin:0;text-align:center;}
+body .app-root .venue-stats-page .field-result-events .field-result-event-icon {width:1.2em;margin:0;text-align:center;}
+body .app-root .venue-stats-page .venue-match-results .field-result-events .tk-expanded-assist {display:block!important;box-sizing:border-box;padding:0!important;padding-inline-start:23px!important;margin-top:3px;}
+body .app-root .venue-stats-page .venue-match-results .field-result-events>section:first-child .tk-expanded-assist {padding-inline-start:0!important;padding-inline-end:23px!important;}

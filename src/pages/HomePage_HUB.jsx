@@ -1,3 +1,4 @@
+import {warmCarouselLogos,clubCarouselLogo} from "../core/carouselLogoWarmup.mjs";
 import {fieldLogoStudioRequest} from "../storage/fieldLogoStudioGateway.js";
 import {challengeDistanceKm, FANM_CHALLENGE_ORGANISERS} from "../../functions/clubChallengeLocation.mjs";
 import {clubChallengeRequest, clubChallengesEnabled} from "../storage/clubChallengeGateway.js";
@@ -759,6 +760,12 @@ export default function HomePage_HUB({
             const status = String(club?.status || "").trim().toLowerCase();
             return status !== "deleted" && club?.deleted !== true;
           });
+        // Display cards while member counts refresh.
+        if(cancelled)return;
+        const initialClubs=firebaseClubsRaw.length?firebaseClubsRaw:FALLBACK_CLUBS;
+        warmCarouselLogos(initialClubs.map(clubCarouselLogo));
+        setClubs(initialClubs.map(hydrateClubHubStats));
+        setLoadingClubs(false);
         const firebaseClubs = await Promise.all(
           firebaseClubsRaw.map(async (club) => {
             const hydratedClub = hydrateClubHubStats(club);
@@ -2091,6 +2098,27 @@ export default function HomePage_HUB({
         </div>
       ) : null}
 
+
+      <div
+        aria-label="Public booking policies"
+        style={{
+          padding: "18px 16px",
+          textAlign: "center",
+          background: "transparent",
+          color: "#c8d9e5",
+          fontSize: 13,
+          lineHeight: 1.7,
+        }}
+      >
+        <a href="/terms.html" style={{ color: "#8ce5c1" }}>
+          Terms and Conditions · Refunds · Cancellation · Delivery
+        </a>
+        <br />
+        <a href="mailto:support@5asidesnearme.com"
+          style={{ color: "#c8d9e5" }}>
+          Contact 5 Asides Near Me support
+        </a>
+      </div>
     </main>
   );
 }

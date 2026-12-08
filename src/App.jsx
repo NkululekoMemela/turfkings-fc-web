@@ -1,3 +1,9 @@
+import {identityBelongsToUser, readReturningIdentity, saveReturningIdentity} from "./auth/returningSession.mjs";
+import FieldChatLauncher from "./components/FieldChatLauncher.jsx";
+import FieldCurtainReveal from "./components/FieldCurtainReveal.jsx";
+import useClubShopRelease from "./hooks/useClubShopRelease.js";
+import ExhibitionPaymentPage from "./components/ExhibitionPaymentPage.jsx";
+import {warmCachedCarouselLogos} from "./core/carouselLogoWarmup.mjs";
 import CompanyWeeklySignup from "./components/CompanyWeeklySignup.jsx";
 import ExhibitionPlayerNotice, {markExhibitionPushOpened} from "./components/ExhibitionPlayerNotice.jsx";
 import {useClubExhibition} from "./storage/useClubExhibition.js";
@@ -11,6 +17,10 @@ import PracticeGuide from "./components/PracticeGuide.jsx";
 import {clubGuideSteps} from "./components/practiceGuideSteps.js";
 import {ClubRibbonProvider} from "./components/ClubPageRibbon.jsx";
 import FieldRecoveryGate from "./components/FieldRecoveryGate.jsx";
+import {selectClubNextMatch,nextClubSignupWeek} from "./core/clubMatchReadiness.mjs";
+import useClubSignupCalendar from "./hooks/useClubSignupCalendar.js";
+import {clubCompletedMatchView} from "./core/clubCompletedMatchView.mjs";
+import {latestClubMatch, matchDateLabel} from "./core/clubMatchPreview.mjs";
 import {clubBrowseMode, exhibitionInClubBrowse} from "./core/clubBrowseMode.mjs";
 import PremiumSelect from "./components/PremiumSelect.jsx";
 import {emptyClubState} from "./core/clubStateBoundary.mjs";
@@ -68,7 +78,6 @@ import VideoHighlightsRepository from "./storage/VideoHighlightsRepository.js";
 import PlayerProfilePage from "./pages/PlayerProfilePage.jsx";
 import BottomNav from "./components/BottomNav.jsx";
 import FieldBottomNav from "./components/FieldBottomNav.jsx";
-import LegalAcceptanceGate from "./components/LegalAcceptanceGate.jsx";
 import { buildClubIdentity, DEFAULT_CLUB_ID } from "./core/clubIdentity.js";
 import {
   MATCH_MODE as MATCH_TYPE,
@@ -118,7 +127,7 @@ import {
 } from "./storage/cameraHandoffGateway.js";
 import { useAuth } from "./auth/AuthContext.jsx";
 import { Capacitor } from "@capacitor/core";
-import { initialiseNativePushNotifications } from "./core/notifications/nativePushNotifications.js";
+import { initialiseNativePushNotifications, pendingNativeNotificationOpen } from "./core/notifications/nativePushNotifications.js";
 import { FANM_PRO_CLUBS } from "./data/fanm/fanmTeamLibrary.js";
 
 import {
@@ -131,7 +140,7 @@ import {
 
 import { db, auth, activeFirebaseProjectId } from "./firebaseConfig.js";
 import { clubCollectionPath, clubDocPath } from "./core/clubPaths.js";
-import { getPlayerPhotosCollection } from "./core/clubFirestorePaths.js";
+import { getScopedMatchDoc, getPlayerPhotosCollection } from "./core/clubFirestorePaths.js";
 import {
   dataScopeDocPath,
   isPracticeDataScope,
@@ -2613,9 +2622,13 @@ const FANM_ENVIRONMENT_BADGE = FANM_DEVELOPMENT_DEPLOYMENT
       }
     : null;
 
-export default function App() { return <FieldRecoveryGate><MainApp /></FieldRecoveryGate>; }
+export default function App() {
+  useEffect(()=>{warmCachedCarouselLogos(activeFirebaseProjectId);},[]);
+  return <FieldRecoveryGate><MainApp /></FieldRecoveryGate>;
+}
 
 function MainApp() {
+  const shopReleased=useClubShopRelease();
   const [nearbyClubRequest, setNearbyClubRequest] = useState(false);
 
 
@@ -2648,6 +2661,19 @@ function MainApp() {
   }, [page]);
 
   const nativeStartupRoutedRef = useRef(false);
+  const nativeLaunchResolvedRef = useRef(false);
+  const [nativeLaunchChecked, setNativeLaunchChecked] = useState(() => !Capacitor.isNativePlatform());
+  const [nativeLaunchHasNotification, setNativeLaunchHasNotification] = useState(false);
+  useEffect(() => {
+    let active=true;
+    pendingNativeNotificationOpen().then(notification => {
+      if(active){setNativeLaunchHasNotification(Boolean(notification)&&!nativeLaunchResolvedRef.current);setNativeLaunchChecked(true);}
+    });
+    return () => {active=false;};
+  }, []);
+
+  const nativeNotificationOpenedRef = useRef(false);
+  const nativeNotificationEpochRef = useRef(0);
   const [nativeStartupReady, setNativeStartupReady] = useState(
     () => !Capacitor.isNativePlatform()
   );
@@ -2662,6 +2688,12 @@ function MainApp() {
   const [selectedHomeClub, setSelectedHomeClub] = useState(null);
   const [selectedLeagueVenue, setSelectedLeagueVenue] = useState(null);
   const [portalOriginClubId, setPortalOriginClubId] = useState("");
+  const [clubReturnSplash,setClubReturnSplash]=useState(false);
+  const returnFromFieldToClub=()=>{
+    setLandingVisualReady(false);
+    setClubReturnSplash(true);
+    setPage(PAGE_LANDING);
+  };
   const [challengeInvitationOpen, setChallengeInvitationOpen] = useState(null);
   const [fieldNav, setFieldNav] = useState({ ready: false, page: "landing" });
   const fieldRefereeLockedRef=useRef(false);fieldRefereeLockedRef.current=fieldNav.refereeLocked===true;
@@ -2677,6 +2709,7 @@ function MainApp() {
 
 
   const [clubBrowseChoice,setClubBrowseChoice]=useState(null);
+  const [clubCompletedView,setClubCompletedView]=useState(null);
   const [sessionMode, setSessionMode] = useState("official");
   const [practiceRuntime, setPracticeRuntime] = useState(null);
   const [practiceBootstrapping, setPracticeBootstrapping] = useState(false);
@@ -2802,22 +2835,29 @@ function MainApp() {
 
   const activeClubId = activeClubIdentity.id;
 
-  /*
-   * Native startup:
-   * - signed-out users start at their club Entry page;
-   * - returning players, captains and spectators skip discovery/Entry;
-   * - real administrators remain on Entry so they can choose Official
-   *   or Practice intentionally.
-   *
-   * This runs once per native launch. Notification taps can still
-   * override it afterwards and open their requested destination.
-   */
+  // Returning native users resume Official football without another entry flow.
+  useEffect(() => {
+    if (authLoading || !authUser?.uid || !identity || !nativeStartupReady) return;
+    saveReturningIdentity(window.localStorage, activeFirebaseProjectId, authUser, identity);
+  }, [authLoading, authUser?.uid, authUser?.email, identity, nativeStartupReady]);
+
   useEffect(() => {
     if (
       !Capacitor.isNativePlatform() ||
-      authLoading ||
+      authLoading || !nativeLaunchChecked || (authUser?.uid && nativeLaunchHasNotification) ||
       nativeStartupRoutedRef.current
     ) {
+      return;
+    }
+
+    const remembered = readReturningIdentity(window.localStorage, activeFirebaseProjectId, authUser);
+    if (remembered && (identity?._sessionUid !== authUser.uid || identity?.clubId !== remembered.clubId)) {
+      setIdentity(ensureIdentityShape(remembered));
+      setSelectedHomeClub(buildClubIdentity({
+        id: remembered.clubId, name: remembered.clubName,
+        shortName: remembered.clubShortName, logoUrl: remembered.clubLogoUrl,
+        heroImage: remembered.clubHeroImage,
+      }));
       return;
     }
 
@@ -2832,41 +2872,21 @@ function MainApp() {
 
     let lastField='';try{lastField=localStorage.getItem(`fanm-last-field:${activeFirebaseProjectId}:${authUser.uid}`)||'';}catch{}
     if(/^[A-Za-z0-9_-]{1,150}$/.test(lastField)&&authUser.emailVerified){
-      import('firebase/firestore').then(async({getDoc,getDocFromCache,doc})=>{const ref=doc(db,'leagueVenues',lastField);let snapshot;try{snapshot=await getDocFromCache(ref);}catch{}if(!snapshot?.exists())snapshot=await Promise.race([getDoc(ref),new Promise((_,reject)=>setTimeout(()=>reject(Error('Field connection timed out.')),5000))]);if(auth.currentUser?.uid!==authUser.uid)return;if(snapshot.exists()&&!snapshot.data().deleted){setPortalOriginClubId('');setSelectedLeagueVenue({...snapshot.data(),id:snapshot.id});setPage(PAGE_VENUE_ENTRY);}else setPage(PAGE_ENTRY);}).catch(()=>setPage(PAGE_ENTRY)).finally(()=>setNativeStartupReady(true));
+      import('firebase/firestore').then(async({getDoc,getDocFromCache,doc})=>{const ref=doc(db,'leagueVenues',lastField);let snapshot;try{snapshot=await getDocFromCache(ref);}catch{}if(!snapshot?.exists())snapshot=await Promise.race([getDoc(ref),new Promise((_,reject)=>setTimeout(()=>reject(Error('Field connection timed out.')),5000))]);if(auth.currentUser?.uid!==authUser.uid||nativeNotificationOpenedRef.current)return;if(snapshot.exists()&&!snapshot.data().deleted){setPortalOriginClubId('');setSelectedLeagueVenue({...snapshot.data(),id:snapshot.id});setPage(PAGE_VENUE_ENTRY);}else setPage(PAGE_ENTRY);}).catch(()=>{if(!nativeNotificationOpenedRef.current)setPage(PAGE_ENTRY);}).finally(()=>setNativeStartupReady(true));
       return;
     }
 
-    const storedEmail = String(identity?.email || "")
-      .trim()
-      .toLowerCase();
-    const authenticatedEmail = String(authUser?.email || "")
-      .trim()
-      .toLowerCase();
-
-    const identityMatchesAuthenticatedUser =
-      !storedEmail ||
-      !authenticatedEmail ||
-      storedEmail === authenticatedEmail;
-
-    if (!identity || !identityMatchesAuthenticatedUser) {
+    if (!identityBelongsToUser(identity, authUser)) {
       setNativeStartupReady(true);
       setEntryPageIntent(null);
       setPage(PAGE_ENTRY);
       return;
     }
 
-    const storedRealRole = getRealStoredRole(identity);
-
     setSessionMode("official");
     writeSessionModeIntent("official");
     setShowSessionSelector(false);
     setEntryPageIntent(null);
-
-    if (storedRealRole === "admin") {
-      setPage(PAGE_ENTRY);
-      setNativeStartupReady(true);
-      return;
-    }
 
     setPage(PAGE_LANDING);
     setNativeStartupReady(true);
@@ -2875,6 +2895,8 @@ function MainApp() {
     authUser?.uid,
     authUser?.email,
     identity,
+    nativeLaunchChecked,
+    nativeLaunchHasNotification,
   ]);
 
   useEffect(() => {
@@ -2884,13 +2906,22 @@ function MainApp() {
 
     let disposed = false;
     let removePushListeners = () => {};
+    const notificationController = new AbortController();
 
     initialiseNativePushNotifications({
+      signal: notificationController.signal,
+      onNotificationIgnored: () => { if(!nativeNotificationOpenedRef.current){nativeLaunchResolvedRef.current=true;setNativeLaunchHasNotification(false);} },
       authUser,
       identity,
       activeClubId,
       onNotificationOpened: async notification => {
+        const notificationEpoch=++nativeNotificationEpochRef.current;
+        const notificationUid=auth.currentUser?.uid;
+        try {
         const data = notification?.data || {};
+        if (data.recipientUid && data.recipientUid !== auth.currentUser?.uid) return;
+        nativeNotificationOpenedRef.current = true;
+
         if(data.type === "facebook_highlight_ready" && /^[a-f0-9]{64}$/.test(data.draftId||"")){
           if(data.recipientUid && data.recipientUid !== auth.currentUser?.uid)return;
           const url=new URL(window.location.href);url.searchParams.set("facebookReview",data.draftId);
@@ -2910,7 +2941,12 @@ function MainApp() {
           setNativeChatOpenRequest(null);
           setSessionMode("official");writeSessionModeIntent("official");setShowSessionSelector(false);
           if(directDestination.clubId!==activeClubId)setSelectedHomeClub(buildClubIdentity({id:directDestination.clubId}));
-          if(directDestination.kind==="challenge-invitation"){
+          if(directDestination.kind==="club-page"){
+            setNativePollOpenRequest(null);setNativeTicketOpenRequest(null);
+            const pages={squads:PAGE_SQUADS,formations:PAGE_FORMATIONS,payments:PAGE_MATCH_SIGNUP,signup:PAGE_MATCH_SIGNUP,highlights:PAGE_VIEW_HIGHLIGHTS,league:PAGE_CLUB_LEAGUE_SEASON,shop:PAGE_SHOP};
+            setPage(pages[directDestination.page] || PAGE_LANDING);
+          }else if(directDestination.kind==="challenge-invitation"){
+
             setExhibitionDesk(null);
             setChallengeInvitationOpen({...directDestination,openedAt:Date.now()});
             setPage(PAGE_LANDING);
@@ -2949,6 +2985,7 @@ function MainApp() {
               "./storage/fieldSeasonSquadRepository.js"
             );
             const view = await getSeasonSquadView(scope);
+            if(notificationEpoch!==nativeNotificationEpochRef.current||auth.currentUser?.uid!==notificationUid)return;
             if ((data.type === "field_squad_ready_reminder" && !view.canManage) ||
                 (!view.canManage && (
                   view.invitation?.memberId !== memberId ||
@@ -2975,6 +3012,7 @@ function MainApp() {
                 }));
               } catch {}
             }
+            nativeStartupRoutedRef.current=true;setNativeStartupReady(true);
             setPage(PAGE_CLUB_LEAGUE_SEASON);
           } catch (error) {
             console.error("[League invitation navigation]", error);
@@ -2986,7 +3024,7 @@ function MainApp() {
           return;
         }
         if(data.type==="field_live_score"&&fieldRefereeLockedRef.current){setFieldNavTarget({page:"live",id:Date.now()});return;}
-        if (data.type === "field_live_score" || data.type === "field_audit" || data.type === "field_team_accepted" || data.type === "field_chat" || data.type === "field_club_chat" || data.type === "field_match_day_review" || data.type === "field_match_day_squads" ||
+        if (data.type === "field_live_score" || data.type === "field_season_celebration" || data.type === "field_audit" || data.type === "field_team_accepted" || data.type === "field_chat" || data.type === "field_club_chat" || data.type === "field_match_day_review" || data.type === "field_match_day_squads" ||
             data.type === "field_manager_approval" || data.type === "field_story" || data.type === "field_poll" || data.type === "field_winners_story_request") {
           const venueId = String(data.venueId || "").trim();
           if (!/^[A-Za-z0-9_-]{1,150}$/.test(venueId)) return;
@@ -2994,6 +3032,7 @@ function MainApp() {
             const snapshot = await loadNotificationFieldDoc(
               notificationFieldDoc(notificationFieldDb, "leagueVenues", venueId)
             );
+            if(notificationEpoch!==nativeNotificationEpochRef.current||auth.currentUser?.uid!==notificationUid)return;
             if (!snapshot.exists()) {
               window.alert("This Field is no longer available.");
               return;
@@ -3015,10 +3054,10 @@ function MainApp() {
             setShowSessionSelector(false);
             setPortalOriginClubId("");
             setFieldNavTarget({
-              page: data.type==="field_live_score" ? "liveSpectator" : data.type==="field_audit" ? "actionLog" : data.type==="field_match_day_squads" ? "squads" : ["field_chat","field_club_chat"].includes(data.type) ? "chat" : ["field_story","field_poll","field_winners_story_request"].includes(data.type) ? "news" : data.approvalKind === "banking_activation" ? "signup" : "landing",
+              page: data.type==="field_live_score" ? "liveSpectator" : data.type==="field_audit" ? "actionLog" : data.type==="field_season_celebration" ? "stats" : data.type==="field_match_day_squads" ? "squads" : ["field_chat","field_club_chat"].includes(data.type) ? "chat" : ["field_story","field_poll","field_winners_story_request"].includes(data.type) ? "news" : data.approvalKind === "banking_activation" ? "signup" : "landing",
               privateChat:data.type==="field_club_chat"?{clubId:String(data.clubId||""),openedAt:Date.now()}:null,
-              entryRequest:["field_live_score","field_chat","field_club_chat"].includes(data.type)?{
-                kind:data.type==="field_live_score"?"live_score":"chat",fixtureId:String(data.fixtureId||""),seasonId:String(data.seasonId||""),
+              entryRequest:!["field_story","field_poll"].includes(data.type)?{
+                kind:data.type==="field_live_score"?"live_score":"destination",fixtureId:String(data.fixtureId||""),seasonId:String(data.seasonId||""),
                 venueId,privateClubId:data.type==="field_club_chat"?String(data.clubId||""):"",
                 preferredClubId:activeClubId,preferredMemberId:identity?.memberId||"",openedAt:Date.now(),
               }:null,
@@ -3044,7 +3083,7 @@ function MainApp() {
           data.route === "club-poll" || data.type === "club_story" || data.route === "club-story";
 
         const opensAdminEntry =
-          data.type === "club_member_pending" ||
+          data.type === "club_member_pending" || data.type === "field_season_invitation" ||
           data.type === "incoming_club_challenge" ||
           data.route === "admin-entry";
 
@@ -3064,7 +3103,10 @@ function MainApp() {
           data.clubId || ""
         ).trim();
 
-        if (!notificationClubId) return;
+        if (!/^[A-Za-z0-9_-]{1,150}$/.test(notificationClubId)) return;
+        nativeStartupRoutedRef.current=true;setNativeStartupReady(true);
+        setSessionMode("official");writeSessionModeIntent("official");setShowSessionSelector(false);
+
 
         if (notificationClubId !== activeClubId) {
           setSelectedHomeClub(
@@ -3125,7 +3167,7 @@ function MainApp() {
         }
 
         setNativePollOpenRequest(null);
-        setPage(data.type === "bib_pack_ready" ? PAGE_SHOP : PAGE_LANDING);
+        setPage(opensClubChat ? PAGE_CLUB_CHAT : data.type === "bib_pack_ready" ? PAGE_SHOP : PAGE_LANDING);
 
         if (opensClubChat) {
           setNativeChatOpenRequest({
@@ -3137,6 +3179,13 @@ function MainApp() {
           });
         } else {
           setNativeChatOpenRequest(null);
+        }
+        } finally {
+          if(notificationEpoch===nativeNotificationEpochRef.current){
+            nativeLaunchResolvedRef.current=true;
+            setNativeLaunchHasNotification(false);
+            if(!nativeStartupRoutedRef.current) nativeNotificationOpenedRef.current=false;
+          }
         }
       },
     })
@@ -3157,6 +3206,7 @@ function MainApp() {
 
     return () => {
       disposed = true;
+      notificationController.abort();
       removePushListeners();
     };
   }, [
@@ -4422,8 +4472,26 @@ function MainApp() {
   const isAdmin = activeRole === "admin";
   const isCaptain = activeRole === "captain";
   const canChooseSessionMode = isAdmin || isCaptain;
+  const exhibition = useClubExhibition({
+    enabled: clubChallengesEnabled && !isPracticeMode && !isCompanyClub && Boolean(auth.currentUser?.emailVerified),
+    clubId: activeClubId, userId: authUser?.uid,
+  });
+  const clubSignupWeeks=useClubSignupCalendar({clubId:activeClubId,uid:authUser?.uid,practice:isPracticeMode,
+    weeklyText:activeClubIdentity?.weeklyPlayTime||activeClubIdentity?.schedule?.weeklyPlayTime||activeClubIdentity?.schedule?.playTime||activeClubIdentity?.playTime||""});
+  const signupWeeksWithCounts=clubSignupWeeks.map(week=>{
+    if(!week.isChallenge)return week;
+    const fixture=(exhibition.fixtures||[]).find(item=>item.fixtureId===(week.fixtureId||week.id));
+    return fixture?{...week,signupCount:fixture.count,fixturePayload:{...week.fixturePayload,...fixture}}:week;
+  });
+  const nextSignupWeek=nextClubSignupWeek(signupWeeksWithCounts,matchType);
+  const clubViewerKey=JSON.stringify([activeClubId,authUser?.uid||null,isPracticeMode,activeRole]);
+  const clubViewerKeyRef=useRef(clubViewerKey);clubViewerKeyRef.current=clubViewerKey;
+  const selectedClubView=clubCompletedView?.key===clubViewerKey?clubCompletedView:null;
   const publishedMatchType=matchType;
-  const browseMatchType=clubBrowseMode({published:publishedMatchType,choice:clubBrowseChoice,clubId:activeClubId,uid:authUser?.uid,canManage:isAdmin||isCaptain});
+  const nextMatchReadiness=selectClubNextMatch({preferred:publishedMatchType,week:nextSignupWeek,
+    liveMode:(isPracticeMode||isCompanyClub)?publishedMatchType:hasLiveMatch?(liveMatchDraft?.matchType||publishedMatchType):null});
+  const effectiveNextMode=nextMatchReadiness.mode||publishedMatchType;
+  const browseMatchType=clubBrowseMode({published:publishedMatchType,choice:clubBrowseChoice,clubId:activeClubId,uid:authUser?.uid,canManage:isAdmin||isCaptain,fallback:effectiveNextMode});
   useEffect(() => {
     setClubBrowseChoice(choice => choice && (choice.clubId !== activeClubId ||
       choice.uid !== (authUser?.uid ?? null) || choice.published !== publishedMatchType) ? null : choice);
@@ -5477,10 +5545,6 @@ function MainApp() {
   ]);
 
   const canAccessMatchSignup = isAdmin || isCaptain || isPlayer;
-  const exhibition = useClubExhibition({
-    enabled: clubChallengesEnabled && !isPracticeMode && !isCompanyClub && Boolean(auth.currentUser?.emailVerified),
-    clubId: activeClubId, userId: authUser?.uid,
-  });
   const [exhibitionDesk, setExhibitionDesk] = useState(null);
   const [assignedFanm,setAssignedFanm]=useState(null);
   useEffect(()=>{
@@ -5509,16 +5573,17 @@ function MainApp() {
     return () => {controller.abort(); window.clearInterval(timer);};
   }, [page, isPracticeMode, activeClubId, exhibitionVideoIds, exhibitionVideoScope]);
 
-  const nextExhibition = !hasLiveMatch && !running && exhibition.nextMatch &&
-    (exhibition.nextMatch.status === "live" || exhibition.nextMatch.kickoffMs <= nextClubKickoff(activeClubIdentity?.weeklyPlayTime))
-    ? exhibition.nextMatch : null;
+  const nextExhibition = nextMatchReadiness.ready && nextSignupWeek?.isChallenge && !hasLiveMatch && !running
+    ? (exhibition.fixtures || []).find(fixture=>fixture.fixtureId===(nextSignupWeek.fixtureId||nextSignupWeek.id)) ||
+      (exhibition.nextMatch?.fixtureId===(nextSignupWeek.fixtureId||nextSignupWeek.id)?exhibition.nextMatch:null)
+    : null;
   useEffect(() => {
     if (!nextExhibition || isAdmin || isCaptain) return;
     setClubBrowseChoice(current => current || {
       clubId:activeClubId, uid:authUser?.uid ?? null, published:publishedMatchType, value:MATCH_TYPE.FRIENDLY,
     });
   }, [nextExhibition?.fixtureId, activeClubId, authUser?.uid, publishedMatchType, isAdmin, isCaptain]);
-  const isBrowsingPublishedMode = browseMatchType === publishedMatchType;
+  const isBrowsingPublishedMode = browseMatchType === effectiveNextMode;
   const browsedExhibition = exhibitionInClubBrowse({exhibition:nextExhibition,published:publishedMatchType,browsing:browseMatchType});
   const exhibitionSignupHint = exhibition.fixtures.some((fixture) => fixture.canBook) ? "Book challenge" : "";
   const exhibitionPrep = exhibition.canManage && exhibition.fixtures
@@ -6149,21 +6214,32 @@ function MainApp() {
     setPage(PAGE_LANDING);
   };
 
-  const handleGoToLiveAsSpectator = async () => {
-    if (browsedExhibition && (!canStartMatch || browsedExhibition.status === "live")) {
+  const handleGoToLiveAsSpectator = async (completedPreview = null) => {
+    const requestKey=clubViewerKey;
+    const stillHere=()=>clubViewerKeyRef.current===requestKey;
+    setClubCompletedView(null);
+    if (matchType === MATCH_TYPE.FRIENDLY && browsedExhibition && browsedExhibition.status === "live") {
       setExhibitionDesk({fixtureId:browsedExhibition.fixtureId,clubId:activeClubId,userId:authUser?.uid,viewerOnly:!canStartMatch});
       setPage(PAGE_LANDING);
       return;
     }
-    if (!canStartMatch && isBrowsingPublishedMode && clubChallengesEnabled && !isPracticeMode && !hasLiveMatch && !running) {
+    if (!canStartMatch && matchType === MATCH_TYPE.FRIENDLY && clubChallengesEnabled && !isPracticeMode && !hasLiveMatch && !running) {
       try {
         const live = await clubChallengeRequest("watch",{clubId:activeClubId});
+        if(!stillHere())return;
         if (live?.fixtureId) {
           setExhibitionDesk({fixtureId:live.fixtureId,clubId:activeClubId,userId:authUser?.uid,viewerOnly:true,publicViewer:true});
           setPage(PAGE_LANDING);
           return;
         }
       } catch {}
+    }
+    if(!stillHere())return;
+    if(!canStartMatch){
+      const match=clubCompletedMatchView(completedPreview,[
+        ...(safeV2ForStats?.seasons||[]).flatMap(season=>[...(season.matchDayHistory||[]),...(season.friendlyMatchDayHistory||[]),{results:season.results,allEvents:season.allEvents}]),
+        ...matchDayHistory,...friendlyMatchDayHistory,{results,allEvents}]);
+      setClubCompletedView({key:requestKey,match,mode:matchType});
     }
     setPage(canStartMatch ? PAGE_LIVE : PAGE_SPECTATOR);
   };
@@ -6391,6 +6467,7 @@ function MainApp() {
 
         const newResult = {
           ...matchMeta,
+          kickoffAt: prevSeason.liveMatchDraft?.startedAtISO || null,
           videoHighlightsMatchId: liveVideoHighlightsMatchId || null,
           videoHighlightsMatchDate: prevSeason.liveMatchDraft?.startedAtISO || new Date().toISOString(),
           matchNo,
@@ -6662,6 +6739,7 @@ function MainApp() {
 
       const newResult = {
         ...matchMeta,
+        kickoffAt: prev.liveMatchDraft?.startedAtISO || null,
         matchNo,
         teamAId,
         teamBId,
@@ -9834,6 +9912,15 @@ function MainApp() {
         }
       `}</style>
 
+      {clubReturnSplash && page===PAGE_LANDING && <FieldCurtainReveal
+        ready={landingVisualReady && footballStateReady}
+        destination={activeClubName || "your Club"}
+        destinationKind="club"
+        onComplete={()=>{
+          setClubReturnSplash(false);
+          setPortalOriginClubId("");
+        }}
+      />}
       {IS_STAGING && <div className="tk-staging-badge">Testing Version</div>}
 
       {isAdminPreviewingAnotherRole && showAdminReclaimNudge && (
@@ -9961,10 +10048,11 @@ function MainApp() {
             } : null}
             onBack={() => fieldNav.refereeLocked
               ? setFieldNavTarget({page:"live",id:Date.now()})
-              : setPage(portalOriginClubId ? PAGE_LANDING : PAGE_LEAGUE_VENUES)}
+              : portalOriginClubId ? returnFromFieldToClub() : setPage(PAGE_LEAGUE_VENUES)}
           />
           </FieldRouteBoundary>
           </FieldPageFrame>
+          {portalOriginClubId && <FieldCurtainReveal key={selectedLeagueVenue?.id} ready={fieldNav.ready} destination={selectedLeagueVenue?.name || "your Field"}/> }
 
         </>
       )}
@@ -10002,11 +10090,17 @@ function MainApp() {
       {page === PAGE_CLUB_CHAT && (
         <ClubChatPage
           exhibitionRoom={exhibition.nextMatch}
-          onBack={() => setPage(PAGE_ENTRY)}
+          onBack={() => setPage(identity ? PAGE_LANDING : PAGE_ENTRY)}
           activeClubId={activeClubId}
           activeClubName={activeClub?.name || activeClubIdentity?.name || "Club"}
-          currentUser={null}
-          selectedMember={null}
+          currentUser={authUser?.firebaseUser || null}
+          selectedMember={identity?.clubId === activeClubId && identity?.memberId ? {
+            id: identity.memberId, fullName: identity.fullName || "",
+            shortName: identity.shortName || "", email: identity.email || "",
+            role: identity.role || identity.actingRole || "player",
+          } : null}
+          nativeOpenRequest={nativeChatOpenRequest}
+          onNativeOpenRequestHandled={request => setNativeChatOpenRequest(pending => pending === request ? null : pending)}
           identity={identity}
           isAdminViewer={isAdmin}
         />
@@ -10222,12 +10316,29 @@ function MainApp() {
             setPortalOriginClubId("");
             setPage(PAGE_LEAGUE_VENUES);
           }}
-          teams={!canManageSquads && browseMatchType === MATCH_TYPE.FRIENDLY ? getActiveFriendlyTeams(fiveVFiveTeams) : teams}
+          teams={browseMatchType === MATCH_TYPE.FRIENDLY ? getActiveFriendlyTeams(fiveVFiveTeams) : teams}
           currentMatchNo={activeMatchNo}
           currentMatch={effectiveLiveMatch}
+          publishedMatchType={publishedMatchType}
+          previewIsUpcoming={nextMatchReadiness.ready && browseMatchType === effectiveNextMode}
+          previewHasBooking={nextMatchReadiness.ready}
+          matchReadiness={isPracticeMode||isCompanyClub?null:nextMatchReadiness}
+          configuredGameFormat={regularClubGameFormat(regularFormatState,publishedMatchType)}
+          miniLeagueHasSetup={(teams || []).filter(team => (team.players || []).length > 0).length >= 3 || Boolean(latestClubMatch({mode:MATCH_TYPE.LEAGUE,seasons:safeV2ForStats?.seasons||[],results,leagueHistory:matchDayHistory}))}
+          latestMatch={latestClubMatch({
+            mode: browseMatchType,
+            seasons: safeV2ForStats?.seasons || [],
+            results, leagueHistory: matchDayHistory, friendlyHistory: friendlyMatchDayHistory,
+            teams: browseMatchType === MATCH_TYPE.FRIENDLY ? getActiveFriendlyTeams(fiveVFiveTeams) : teams,
+          })}
+          upcomingDateLabel={matchDateLabel(
+            hasLiveMatch && liveMatchDraft?.startedAtISO
+              ? liveMatchDraft.startedAtISO
+              : nextSignupWeek?.kickoffMs
+          )}
           results={fullResults}
           streaks={streaks}
-          hasLiveMatch={isBrowsingPublishedMode && hasLiveMatch}
+          hasLiveMatch={hasLiveMatch}
           matchType={browseMatchType}
           onBrowseMatchType={browseClubMode}
           gameFormat={gameFormat}
@@ -10330,7 +10441,10 @@ function MainApp() {
         />
       )}
 
-      {page === PAGE_PAYMENT && (!isCompanyClub || isPracticeMode) && (
+      {page===PAGE_PAYMENT&&paymentContext?.purpose==="exhibition"&&!isPracticeMode&&<ExhibitionPaymentPage
+        key={`${activeClubId}:${authUser?.uid}:${paymentContext.fixtureId}`} clubId={activeClubId} fixtureId={paymentContext.fixtureId}
+        onBack={handleBackFromPayment} onDone={()=>{exhibition.refresh().catch(()=>{});setPage(PAGE_MATCH_SIGNUP);}}/>}
+      {page === PAGE_PAYMENT && paymentContext?.purpose!=="exhibition" && (!isCompanyClub || isPracticeMode) && (
         <PaymentPage
           identity={pageIdentity}
           activeRole={activeRole}
@@ -10445,12 +10559,13 @@ function MainApp() {
 
       {page === PAGE_SPECTATOR && (
         <SpectatorPage
+          completedMatchView={selectedClubView?.match||null}
           teams={matchType === MATCH_TYPE.FRIENDLY ? getActiveFriendlyTeams(fiveVFiveTeams) : teams}
           currentMatchNo={activeMatchNo}
           currentMatch={effectiveLiveMatch}
           currentEvents={currentEvents}
           results={results}
-          matchType={matchType}
+          matchType={selectedClubView?.mode||matchType}
           activeClubId={activeClubId}
           dataScope={footballDataScope}
           activeSeasonId={activeSeasonId}
@@ -10540,7 +10655,7 @@ function MainApp() {
       )}
 
       {isCompanyClub&&page === PAGE_SHOP&&<main className="page"><section className="card"><h2>Company-funded football</h2><p>Your company covers approved games and merchandise. Players and captains do not pay personally.</p><p>Company merchandise ordering is not available yet. You can accept your Field season invitation and confirm availability now.</p><button className="secondary-btn" onClick={handleBackToLanding}>Back to Club</button></section></main>}
-      {page === PAGE_SHOP && !isCompanyClub && <KitShopPage clubId={activeClubId} key={`shop:${activeClubId}:${authUser?.uid || "guest"}`} preferredColor={shopPreference} canCreatePoll={Boolean(authUser && !authUser.isAnonymous && pageIdentity && ["admin","captain"].includes(String(pageIdentity.role||"").toLowerCase()))} onCreatePoll={(merchandiseId)=>{setShopPollDraft({clubId:activeClubId,merchandiseId,requestId:Date.now()});setPage(PAGE_NEWS);window.scrollTo(0,0);}} club={{...activeClubIdentity?.raw,name:activeClubName,logoUrl:activeClubIdentity?.logoUrl}} isPracticeMode={isPracticeMode} onBack={handleBackToLanding}/>}
+      {page === PAGE_SHOP && !isCompanyClub && <KitShopPage canManageShop={Boolean(authUser?.emailVerified&&["admin","captain"].includes(String(pageIdentity?.role||activeRole||"").toLowerCase()))} clubId={activeClubId} key={`shop:${activeClubId}:${authUser?.uid || "guest"}`} preferredColor={shopPreference} canCreatePoll={Boolean(authUser && !authUser.isAnonymous && pageIdentity && ["admin","captain"].includes(String(pageIdentity.role||"").toLowerCase()))} onCreatePoll={(merchandiseId)=>{setShopPollDraft({clubId:activeClubId,merchandiseId,requestId:Date.now()});setPage(PAGE_NEWS);window.scrollTo(0,0);}} club={{...activeClubIdentity?.raw,name:activeClubName,logoUrl:activeClubIdentity?.logoUrl}} isPracticeMode={isPracticeMode} onBack={handleBackToLanding}/>}
       {page === PAGE_PLAYER_PROFILE && !canAccessPlayerFeatures && <main className="page"><section className="card"><h1>Player Profile</h1><p>Enter your club as a verified player to open your profile. Spectator mode does not use player details.</p><button type="button" className="primary-btn" onClick={()=>setPage(PAGE_ENTRY)}>Go to club sign-in</button><button type="button" className="secondary-btn" onClick={handleBackToLanding}>Back to Home</button></section></main>}
       {page === PAGE_PLAYER_PROFILE && canAccessPlayerFeatures && (
         <PlayerProfilePage
@@ -10554,7 +10669,7 @@ function MainApp() {
           user={authUser}
           isPracticeMode={isPracticeMode}
           onBack={handleBackToLanding}
-          onOpenShop={color=>{setShopPreference(color||"");setPage(PAGE_SHOP);}}
+          onOpenShop={shopReleased&&authUser?.emailVerified&&["admin","captain"].includes(String(pageIdentity?.role||activeRole||"").toLowerCase())?color=>{setShopPreference(color||"");setPage(PAGE_SHOP);}:undefined}
           onProfileUpdated={patch => {
             if(patch.photoUrl)setNavPlayerPortrait({key:navPortraitKey,photo:patch.photoUrl});
             setIdentity(previous =>
@@ -11905,13 +12020,6 @@ function MainApp() {
         />
       ) : null}
 
-      {!authLoading && authUser?.uid && page !== PAGE_WELCOME &&
-        page !== PAGE_LEAGUE_VENUES && (
-        <LegalAcceptanceGate
-          user={authUser}
-          scope={page === PAGE_VENUE_ENTRY ? "field" : "club"}
-        />
-      )}
 
       {page === PAGE_VENUE_ENTRY &&
         fieldNav.ready &&
@@ -11926,16 +12034,9 @@ function MainApp() {
               }
             />
             {fieldNav.page !== "chat" && !fieldNav.refereeLocked && (
-              <button
-                type="button"
-                className="field-chat-launcher"
-                aria-label="Open Field chat"
-                onClick={() =>
-                  setFieldNavTarget({ page: "chat", id: Date.now() })
-                }
-              >
-                <span aria-hidden="true">💬</span>
-              </button>
+              <FieldChatLauncher onOpen={() =>
+                setFieldNavTarget({ page: "chat", id: Date.now() })
+              } />
             )}
           </>
         )}
@@ -11969,6 +12070,7 @@ function MainApp() {
           canAccessLive={Boolean(canStartMatch || hasLiveMatch || running)}
           canManageSquads={canManageSquads}
           canAccessProfile={canAccessPlayerFeatures}
+          canAccessShop={Boolean(shopReleased&&authUser?.emailVerified&&["admin","captain"].includes(String(pageIdentity?.role||activeRole||"").toLowerCase()))}
           canAccessPayments={canAccessMatchSignup}
           companyBookings={isCompanyClub}
           canAccessPeerReview={activeRole !== "spectator"}

@@ -245,3 +245,53 @@
 .field-match-report__score-side>span{min-width:0;overflow-wrap:anywhere;}
 /* Keep the two disciplinary cards together beside the second event row. */
 .field-match-report__badges:has(.is-goals):has(.is-assists)>.is-cards{grid-row:2;grid-column:2/span 2;}
+
+/* Recorded lineups: a softly lit grass surface, distinct from the navy surrounds. */
+.field-match-report__pitch {
+ background:radial-gradient(ellipse at 50% 45%,#a5d69526,transparent 75%),repeating-linear-gradient(0deg,#426f50 0%,#426f50 10%,#4a7b58 10%,#4a7b58 20%);
+ border-color:#b7d9b9a6;
+ box-shadow:inset 0 0 35px #102e2138;
+}
+.field-match-report__half-line,.field-match-report__centre,.field-match-report__box {border-color:#d6efcf94;}
+
+/* Portraits and recorded numbered shirts share one reversible face. */
+.field-match-report .field-match-report__portrait.is-recorded-kit {background:none;border:0;box-shadow:none;overflow:visible;}
+.field-match-report__flip {display:block;width:100%;height:100%;perspective:300px;}
+.field-match-report__flip-inner {display:block;position:relative;width:100%;height:100%;transform-style:preserve-3d;transition:transform .4s ease;}
+.field-match-report__flip.is-kits .field-match-report__flip-inner {transform:rotateY(180deg);}
+.field-match-report__flip-front,.field-match-report__flip-back {position:absolute;inset:0;display:grid;place-items:center;backface-visibility:hidden;-webkit-backface-visibility:hidden;}
+.field-match-report__flip-back {transform:rotateY(180deg);}
+.field-match-report__flip-front img {box-sizing:border-box;width:100%;height:100%;object-fit:cover;border-radius:8px;border:2px solid var(--recorded-kit);}
+.field-match-report .recorded-player-shirt {display:block;width:100%;height:100%;overflow:visible;filter:drop-shadow(0 2px 2px #0005);}
+.field-match-report__appearance-tools {display:flex;justify-content:center;padding:14px 12px 0;}
+.field-match-report__appearance-tools button {border:1px solid #7299bf66;border-radius:12px;background:#18334d;color:#edf6ff;padding:9px 14px;font:inherit;font-size:12px;font-weight:700;cursor:pointer;}
+.field-match-report__appearance-tools button[aria-pressed="true"] {background:#176aa0;border-color:#67c9ff;}
+@media(prefers-reduced-motion:reduce){.field-match-report__flip-inner{transition:none;}}
+
+/* Forest turf and separated player details keep every kit readable. */
+.field-match-report__pitch {
+ background:radial-gradient(ellipse at 50% 45%,#b4e1a60b,transparent 75%),repeating-linear-gradient(0deg,#183f2d 0%,#183f2d 10%,#1e4933 10%,#1e4933 20%);
+ border-color:#cee6d080;
+}
+.field-match-report__half-line,.field-match-report__centre,.field-match-report__box {border-color:#d6efcf66;}
+.field-match-report__flip-front img {box-shadow:0 0 0 1px #effff4,0 2px 4px #0009;}
+.field-match-report .recorded-player-shirt {filter:drop-shadow(0 2px 2px #000a);}
+.field-match-report .field-match-report__rating {background:#101e2c;color:#fff;border:1px solid #e9fff38c;font-size:9px;min-width:20px;text-align:center;box-shadow:0 1px 3px #0009;}
+.field-match-report .field-match-report__rating.is-good {background:#6ee7b7;color:#08271c;}
+.field-match-report .field-match-report__rating.is-excellent {background:#a7f3d0;color:#08271c;}
+.field-match-report .field-match-report__rating.is-low {background:#fda4af;color:#3c0711;}
+.field-match-report .field-match-report__badges {grid-template-rows:repeat(2,13px);gap:3px;font-size:9px;}
+.field-match-report .field-match-report__badges>.field-match-report__event:not(.is-cards),
+.field-match-report .field-match-report__badges>.is-cards>span {height:13px;line-height:11px;background:#0b1b29ed;border:1px solid #d9f5e170;border-radius:4px;padding:0 2px;box-sizing:border-box;color:#fff;box-shadow:0 1px 2px #0006;}
+.field-match-report .field-match-report__name {color:#fff;text-shadow:0 1px 2px #000,0 0 4px #0009;}
+
+/* Cards stay bare; photos remain inside a fixed portrait box above the name. */
+.field-match-report .field-match-report__badges>.is-cards,
+.field-match-report .field-match-report__badges>.is-cards>span,
+.field-match-report .field-match-report__badges>.is-yellow,
+.field-match-report .field-match-report__badges>.is-red {background:none;border:0;box-shadow:none;padding:0;}
+.field-match-report .field-match-report__player-content {gap:3px;}
+.field-match-report .field-match-report__portrait.is-recorded-kit {display:block;flex:0 0 40px;width:38px;height:40px;min-height:40px;margin-bottom:2px!important;}
+.field-match-report__flip,.field-match-report__flip-inner,.field-match-report__flip-front,.field-match-report__flip-back {min-width:0;min-height:0;}
+.field-match-report__flip-front:has(img) {overflow:hidden;border-radius:8px;}
+.field-match-report .field-match-report__flip-front img {position:absolute;inset:0;display:block;width:100%;height:100%;max-width:100%;max-height:100%;object-fit:cover;box-sizing:border-box;}

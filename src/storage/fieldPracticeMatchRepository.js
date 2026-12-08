@@ -119,7 +119,7 @@ export async function startPracticeFixture({scope, fixtureId = "", teams, contro
       matchSeconds: Number(fixture.matchSeconds || season.matchSeconds) || 2400,
       startedByUid: auth.currentUser.uid,
     });
-    tx.set(liveRef, {
+    const initialLiveState = {
       ...data, environment: "practice",
       practiceSessionId: scope.practiceSessionId,
       paidSquads: squads,
@@ -129,13 +129,14 @@ export async function startPracticeFixture({scope, fixtureId = "", teams, contro
       clockVersion: 1, clockPhase: "first_half", practiceHalfTicks: 0,
       halftimeSeconds: Math.min(20, Number(season.scheduleSettings?.halftimeMinutes ?? 5) * 60),
       halftimeEndsAtMs: 0,
-    });
+    };
+    tx.set(liveRef, initialLiveState);
     tx.update(rootRef, {
       "league.activeSeason": {
         ...season, currentMatchNo: matchNo,
         liveMatches: {...season.liveMatches, [fixture.id]: match},
       },
     });
-    return match;
+    return {...match, initialLiveState};
   });
 }
