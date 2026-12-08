@@ -30,8 +30,8 @@ export function selectClubNextMatch({preferred="FRIENDLY",week=null,liveMode=nul
   return {mode:count>=minimum?"FRIENDLY":null,ready:count>=minimum,count,minimum,reason:"exhibition"};
  }
  if(count<10)return {mode:null,ready:false,count,minimum:10,reason:"short"};
- const mode=preferred==="LEAGUE"&&count>=14?"LEAGUE":"FRIENDLY";
- return {mode,ready:true,count,minimum:mode==="LEAGUE"?14:10,reason:preferred==="LEAGUE"&&mode==="FRIENDLY"?"friendly-fallback":"selected"};
+ const mode=preferred==="LEAGUE"&&count>=15?"LEAGUE":"FRIENDLY";
+ return {mode,ready:true,count,minimum:mode==="LEAGUE"?15:10,reason:preferred==="LEAGUE"&&mode==="FRIENDLY"?"friendly-fallback":"selected"};
 }
 
 export function nextClubSignupWeek(weeks=[],preferred="FRIENDLY"){

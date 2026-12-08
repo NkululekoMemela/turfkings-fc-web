@@ -1,3 +1,4 @@
+import {useLayoutEffect} from "react";
 import {fieldFormat} from "../../functions/fieldBoothShared/fieldFormat.mjs";
 import {fixtureColours} from "../../functions/automaticFixtureKit.mjs";
 import PracticeHighlights from "../components/PracticeHighlights.jsx";
@@ -169,7 +170,7 @@ export default function FieldPracticePage({venue, session, onExit, onPageChange,
   const practiceVenue = data ? {...data, id: venue.id} : null;
   const teams = clubs.map(buildFieldClubTeam);
 
-  useEffect(() => {onPageChange?.(page);}, [page, onPageChange]);
+  useLayoutEffect(() => {onPageChange?.(page);}, [page, onPageChange]);
   useEffect(() => {
     if (fieldNavTarget?.page) navigate(fieldNavTarget.page);
   }, [fieldNavTarget]);
@@ -410,7 +411,7 @@ export default function FieldPracticePage({venue, session, onExit, onPageChange,
     "field-day-end": Boolean(season?.matchDayHistory?.length),
     "field-season-end": !announced && Boolean(season?.previousSeasonId),
   };
-  return <div style={{paddingBottom: 90}}>
+  return <div style={{paddingBottom: page==="live"?0:90}}>
     <PracticeGuide sessionKey={`field:${venue.id}:${auth.currentUser?.uid}:${session.sessionId}`}
       steps={fieldGuideSteps.map(step => ({...step, completed:guideCompletion[step.target]}))}
       page={page} onNavigate={navigate} ready={Boolean(practiceVenue) && !["videos","news"].includes(page)}/>

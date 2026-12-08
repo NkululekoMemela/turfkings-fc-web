@@ -118,3 +118,13 @@
 .landing-page .match-setup-row .match-team-chooser .match-team-chooser__card {min-height:0!important;padding-top:6px!important;padding-bottom:3px!important;gap:6px;}
 .landing-page .club-match-date {margin:3px 0 6px!important;line-height:1.35;}
 .landing-page .club-match-readiness {margin:3px 0 10px;}
+.club-day-summary{padding:12px;border:1px solid #385269;border-radius:14px;background:#0c1e32;color:#e7f3fc;margin:10px 0;}
+.club-day-summary>p{font-size:12px;color:#bdd4e4;margin:0 0 6px;}
+.club-day-summary__score{display:grid;grid-template-columns:minmax(0,1fr) auto minmax(0,1fr);align-items:center;gap:10px;padding:9px 0;border-bottom:1px solid #ffffff12;font-size:12px;}
+.club-day-summary__score>span:last-child{text-align:right;}
+.club-day-summary__score b{white-space:nowrap;color:#a6f0ed;}
+.club-match-readiness--blocked{animation:club-signup-nudge .55s ease-in-out 2;color:#ffdb93!important;}
+.club-match-start-hint{text-align:center;font-size:12px;color:#f2d4a2;margin:3px 10px 12px;}
+.club-end-day-attention{border-color:#f3c35c!important;box-shadow:0 0 0 2px #f3c35c66,0 0 18px #f3c35c55!important;}
+@keyframes club-signup-nudge{0%,100%{transform:scale(1)}50%{transform:scale(1.07);color:#fff3b7}}
+@media(prefers-reduced-motion:reduce){.club-match-readiness--blocked{animation:none;outline:2px solid #f3c35c;outline-offset:3px;}}

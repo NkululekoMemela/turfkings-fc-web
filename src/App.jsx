@@ -1,3 +1,6 @@
+import {buildDefaultParticipationEntries} from "../functions/clubMatchDayParticipation.mjs";
+import ClubMatchDaySummary from "./components/ClubMatchDaySummary.jsx";
+import {clubStartAvailability,clubDayNeedsAttention,clubScheduledDayEnd,clubResultDay,clubDayScoreRows,sastDay,clubOpenDayResults} from "../functions/clubMatchDayPolicy.mjs";
 import {identityBelongsToUser, readReturningIdentity, saveReturningIdentity} from "./auth/returningSession.mjs";
 import FieldChatLauncher from "./components/FieldChatLauncher.jsx";
 import FieldCurtainReveal from "./components/FieldCurtainReveal.jsx";
@@ -1154,46 +1157,6 @@ function buildParticipationEntryKey(teamId, playerId) {
   return `${String(teamId || "").trim()}__${String(playerId || "").trim()}`;
 }
 
-function buildDefaultParticipationEntries({
-  teams = [],
-  results = [],
-  members = [],
-}) {
-  const safeTeams = Array.isArray(teams) ? teams : [];
-  const safeResults = Array.isArray(results) ? results : [];
-  const memberLookup = buildMemberLookup(members);
-  const matchCounts = countTeamMatches(safeResults);
-
-  const out = [];
-
-  safeTeams.forEach((team) => {
-    const teamId = team?.id || "";
-    if (!teamId) return;
-
-    const teamName = team?.label || teamId;
-    const players = normalizeTeamPlayersForParticipation(team, memberLookup);
-    const squadSize = players.length;
-    const teamMatches = matchCounts[teamId] || 0;
-    const expectedFullMatches = computeExpectedFullMatches(teamMatches, squadSize);
-
-    players.forEach((player) => {
-      out.push({
-        key: buildParticipationEntryKey(teamId, player.playerId),
-        playerId: player.playerId,
-        playerName: player.playerName,
-        shortName: player.shortName || player.playerName,
-        teamId,
-        teamName,
-        squadSize,
-        teamMatches,
-        expectedFullMatches,
-        matchesPlayed: expectedFullMatches,
-      });
-    });
-  });
-
-  return out;
-}
 
 
 
@@ -3924,7 +3887,8 @@ function MainApp() {
           safe,
           footballStateClubId,
           footballDataScope
-        ).catch(() => {
+        ).catch((error) => {
+          if(error?.latestClubState&&footballLoadedScopeRef.current===footballScopeKey){pendingStateWriteUpdatedAtRef.current=null;setState(ensureV2StateShape(error.latestClubState));}
           if (
             pendingStateWriteUpdatedAtRef.current ===
             writeVersion
@@ -5882,11 +5846,38 @@ function MainApp() {
     }));
   };
 
+  const [clubBlockedStarts,setClubBlockedStarts]=useState(0);
+  const [clubDayClock,setClubDayClock]=useState(Date.now());
+  const [clubDayRecap,setClubDayRecap]=useState(null);
+  useEffect(()=>{const timer=setInterval(()=>setClubDayClock(Date.now()),30000);return()=>clearInterval(timer);},[]);
+  useEffect(()=>{setClubBlockedStarts(0);setClubDayRecap(null);},[activeClubId,isPracticeMode,authUser?.uid]);
+  useEffect(()=>setClubBlockedStarts(0),[nextSignupWeek?.id,matchType]);
+  const clubStartGate=clubStartAvailability({mode:matchType,count:nextSignupWeek?.signupCount||0,
+    practice:isPracticeMode||isCompanyClub,exhibition:Boolean(browsedExhibition),
+    exhibitionMinimum:nextMatchReadiness.reason==="exhibition"?nextMatchReadiness.minimum:5,
+    live:hasLiveMatch||browsedExhibition?.status==="live"});
+  const openClubDayResults=clubOpenDayResults(activeSeasonForPracticeUi||{results});
+  const openClubDayId=openClubDayResults.map(clubResultDay).filter(Boolean).sort().at(-1)||'';
+  const openClubDayRows=clubDayScoreRows(openClubDayResults.filter(r=>clubResultDay(r)===openClubDayId),[...teams,...getActiveFriendlyTeams(fiveVFiveTeams)]);
+  const clubDayFinish=clubScheduledDayEnd({day:openClubDayId,
+    text:activeClubIdentity?.weeklyPlayTime||activeClubIdentity?.schedule?.weeklyPlayTime||activeClubIdentity?.schedule?.playTime||activeClubIdentity?.playTime||'',
+    endTime:activeClubIdentity?.schedule?.playEndTime||activeClubIdentity?.playEndTime||''})||liveMatchDraft?.scheduledFinishAtISO;
+  const clubEndDayAttention=clubDayNeedsAttention({results:openClubDayResults,finishAt:clubDayFinish,now:clubDayClock});
+  useEffect(()=>{
+    if(!canStartMatch||isPracticeMode)return;
+    const recap=state?.lastAutoClosedMatchDay;if(!recap?.id)return;
+    const key=`club-day-recap:${activeClubId}:${authUser?.uid}:${recap.id}`;
+    try{if(localStorage.getItem(key))return;}catch{}
+    setClubDayRecap({...recap,key});
+  },[state?.lastAutoClosedMatchDay?.id,canStartMatch,isPracticeMode,activeClubId,authUser?.uid]);
+
   const handleStartMatch = () => {
     if (!canStartMatch) {
       window.alert("Only captains or admin can start a match.");
       return;
     }
+
+    if(!clubStartGate.allowed){setClubBlockedStarts(n=>n+1);return;}
 
     if (
       matchType === MATCH_TYPE.LEAGUE &&
@@ -7600,21 +7591,23 @@ function MainApp() {
   };
 
   const openBackupModal = () => {
-    if (!isAdmin) {
-      window.alert("Only admin can open save / clear tools.");
+    if (!canStartMatch) {
+      window.alert("Only admin or captains can end the match day.");
       return;
     }
+
+    if(hasLiveMatch){window.alert("Finish the current match before ending the match day.");return;}
 
     const participationTeams =
       matchType === MATCH_TYPE.FRIENDLY
         ? getActiveFriendlyTeams(fiveVFiveTeams)
         : teams;
 
-    const defaults = buildDefaultParticipationEntries({
+    const defaults = results.length ? buildDefaultParticipationEntries({
       teams: participationTeams,
       results,
       members,
-    });
+    }) : (friendlyMatchDayHistory||[]).filter(d=>(d.results||[]).some(r=>clubResultDay(r)===openClubDayId)).flatMap(d=>d.playerAppearances||[]);
 
     setPendingParticipationEntries(defaults);
     setBackupCode("");
@@ -7624,6 +7617,7 @@ function MainApp() {
 
   const closeBackupModal = () => {
     setShowBackupModal(false);
+    setShowSaveConfirmModal(false);
     setBackupCode("");
     setBackupError("");
     setShowClearOnlyConfirmModal(false);
@@ -7778,18 +7772,14 @@ function MainApp() {
   };
 
   const handleSaveAndClearMatchDay = async () => {
-    if (!isAdmin || saveConfirmCode.trim().toUpperCase() !== "ADMIN") {
+    if (!canStartMatch || saveConfirmCode.trim().toUpperCase() !== "ADMIN") {
       setSaveConfirmError("Type ADMIN to confirm. Nothing has been saved or cleared.");
       return;
     }
 
     const now = new Date();
-    const id =
-      now.getFullYear().toString() +
-      "-" +
-      String(now.getMonth() + 1).padStart(2, "0") +
-      "-" +
-      String(now.getDate()).padStart(2, "0");
+    const id = openClubDayId||sastDay(now.getTime());
+    const recapRows=openClubDayRows;
 
     try {
       const highlightsArchivePayload = buildHighlightsArchivePayload();
@@ -7895,7 +7885,7 @@ function MainApp() {
           return {
             ...prevSeason,
             matchDayHistory: newLeagueHistory,
-            friendlyMatchDayHistory: newFriendlyHistory,
+            friendlyMatchDayHistory: newFriendlyHistory.map(d=>!d.closedAt&&(d.results||[]).some(r=>clubResultDay(r)===id)?{...d,closedAt:now.toISOString()}:d),
             matchType: MATCH_TYPE.FRIENDLY,
             gameFormat: resolveGameFormat(prevSeason.gameFormat, prevSeason.cameraGameFormat),
             activeTeamIds: (prevSeason.teams || []).map((team) => team?.id).filter(Boolean).slice(0, 2),
@@ -7925,6 +7915,7 @@ function MainApp() {
         setHighlightVotesByUser({});
         setHighlightArchiveSelection(null);
         closeBackupModal();
+        setClubDayRecap({day:id,rows:recapRows,automatic:false});
         return;
       }
 
@@ -7987,7 +7978,7 @@ function MainApp() {
         return {
           ...prev,
           matchDayHistory: newLeagueHistory,
-          friendlyMatchDayHistory: newFriendlyHistory,
+          friendlyMatchDayHistory: newFriendlyHistory.map(d=>!d.closedAt&&(d.results||[]).some(r=>clubResultDay(r)===id)?{...d,closedAt:now.toISOString()}:d),
           matchType: MATCH_TYPE.FRIENDLY,
           gameFormat: resolveGameFormat(prev.gameFormat, prev.cameraGameFormat),
           activeTeamIds: (prev.teams || []).map((team) => team?.id).filter(Boolean).slice(0, 2),
@@ -8016,6 +8007,7 @@ function MainApp() {
       setHighlightVotesByUser({});
       setHighlightArchiveSelection(null);
       closeBackupModal();
+      setClubDayRecap({day:id,rows:recapRows,automatic:false});
     } catch (err) {
       console.error("[TK] Failed to save participation records:", err);
       setSaveConfirmError(
@@ -10353,6 +10345,10 @@ function MainApp() {
           smartOffset={smartOffset}
           smartTarget={smartTarget}
           onUpdatePairing={handleUpdatePairing}
+          startGate={clubStartGate}
+          blockedStartAttempts={clubBlockedStarts}
+          onBlockedStart={()=>setClubBlockedStarts(n=>n+1)}
+          endDayAttention={clubEndDayAttention}
           onStartMatch={handleStartMatch}
           onSetMatchType={handleSetMatchType}
           onForceSetMatchType={handleForceSetMatchType}
@@ -11075,6 +11071,11 @@ function MainApp() {
         </div>
       )}
 
+      {clubDayRecap&&canStartMatch&&page!==PAGE_VENUE_ENTRY&&<div className="modal-backdrop"><div className="modal" role="dialog" aria-modal="true" aria-label="Match day complete">
+        <h3>{clubDayRecap.automatic?'Match day closed automatically':'Match day complete'}</h3>
+        <ClubMatchDaySummary day={clubDayRecap.day} rows={clubDayRecap.rows}/>
+        <button type="button" className="primary-btn" onClick={()=>{if(clubDayRecap.key)try{localStorage.setItem(clubDayRecap.key,'seen');}catch{}setClubDayRecap(null);}}>Got it</button>
+      </div></div>}
       {showBackupModal && (
         <div className="modal-backdrop">
           <div
@@ -11097,6 +11098,7 @@ function MainApp() {
               }}
             >
               <h3 style={{ marginBottom: "0.45rem" }}>End Match Day</h3>
+              <ClubMatchDaySummary day={openClubDayId} rows={openClubDayRows}/>
               <p
                 style={{
                   marginTop: 0,
@@ -12023,7 +12025,7 @@ function MainApp() {
 
       {page === PAGE_VENUE_ENTRY &&
         fieldNav.ready &&
-        (fieldNav.page !== "live" || !fieldNav.canAccessSettings) &&
+        !["live","liveSpectator"].includes(fieldNav.page) &&
         fieldNav.page !== "chat" && (
           <>
             <FieldBottomNav

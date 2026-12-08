@@ -28,7 +28,7 @@ export default function FieldPageFrame({
   venue, page = "landing", onHome, children, refereeMode = false, titleOverride = "", modeLabel = "LEAGUE MODE", homeLabel = "Field home",
 }) {
   const frameRef=useRef(null);
-  const isRefereeView=page==="live"&&refereeMode;
+  const isRefereeView=["live","liveSpectator"].includes(page);
   const [headerScrolled, setHeaderScrolled] = useState(false);
   const [ribbonHost, setRibbonHost] = useState(null);
   const title = titleOverride || (page === "landing"
@@ -87,7 +87,7 @@ export default function FieldPageFrame({
 
         </header>
       </div>}
-      <div className={page === "live" ? "field-referee-booth-content" : "field-ribbon-content"}>{children}</div>
+      <div className={isRefereeView ? "field-referee-booth-content" : "field-ribbon-content"}>{children}</div>
     </div>
     </FieldRibbonContext.Provider>
   );

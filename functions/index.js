@@ -6021,3 +6021,6 @@ exports.yearEndShare = onRequest({region: REGION, invoker: "public"}, async (req
 });
 
 exports.clubMerchants = require("./clubMerchantsHttp.cjs").clubMerchants;
+
+// Daily closing is also retried after midnight for completed late finishes.
+exports.closeClubMatchDays = onSchedule({region:REGION,schedule:"*/5 * * * *",timeZone:"Africa/Johannesburg",retryCount:3,timeoutSeconds:540},()=>require("./clubMatchDayClose.cjs").closeClubMatchDays(db));

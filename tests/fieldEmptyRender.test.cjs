@@ -5,7 +5,7 @@ test('a newly created Field squads page renders safely without teams, players, s
   const html=renderToStaticMarkup(React.createElement(Page,props));assert.match(html,/No upcoming published match day yet/);
  }
 });
-test('spectator live views retain the Field ribbon while the referee booth keeps its dedicated canvas',async()=>{
- const Frame=await component('components/FieldPageFrame.jsx');const spectator=renderToStaticMarkup(React.createElement(Frame,{venue:{name:'Field'},page:'live'},'Live scores'));assert.match(spectator,/field-ribbon-logo/);assert.match(spectator,/Live scores/);
+test('all live Field views use the dedicated canvas without a ribbon',async()=>{
+ const Frame=await component('components/FieldPageFrame.jsx');const spectator=renderToStaticMarkup(React.createElement(Frame,{venue:{name:'Field'},page:'live'},'Live scores'));assert.doesNotMatch(spectator,/field-ribbon-logo/);assert.match(spectator,/Live scores/);
  const referee=renderToStaticMarkup(React.createElement(Frame,{venue:{name:'Field'},page:'live',refereeMode:true},'Referee controls'));assert.doesNotMatch(referee,/field-ribbon-logo/);assert.match(referee,/Referee controls/);
 });
