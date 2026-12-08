@@ -770,12 +770,19 @@ export default function VenueLeagueStatsPage({
                             <div className="tk-event-line">
                               <div className="tk-event-line-text tk-expanded-goal-line">
                                 <span className="tk-expanded-scorer">
-                                  <span className="tk-expanded-goal-minute">
+                                  <span className="field-result-event-meta"><span className="tk-expanded-goal-minute">
                                     {minute}
                                   </span>
                                   <span className="field-result-event-icon" role="img" aria-label={RESULT_EVENTS[event.type][1]}
-                                    title={RESULT_EVENTS[event.type][1]}>{RESULT_EVENTS[event.type][0]}</span>
-                                  {playerLabel(event.scorer || event.playerName)}
+                                    title={RESULT_EVENTS[event.type][1]}>{RESULT_EVENTS[event.type][0]}</span></span>
+                                  <PlayerTableIdentity
+                                    name={playerLabel(event.scorer || event.playerName)}
+                                    image={resolvePlayerPortrait(event.playerId || event.scorer || event.playerName,
+                                      playerProfiles.filter(profile => String(profile.clubId) === String(teamId)),
+                                      playerPhotos[teamId] || {}) || resolvePlayerPortrait(event.scorer || event.playerName,
+                                      playerProfiles.filter(profile => String(profile.clubId) === String(teamId)),
+                                      playerPhotos[teamId] || {})}
+                                  />
                                 </span>
                                 {event.type === "goal" && event.assist && (
                                   <span className="tk-expanded-assist">

@@ -1,3 +1,4 @@
+import ClubMatchDayDropup from "../components/ClubMatchDayDropup.jsx";
 import ClubPageRibbon from '../components/ClubPageRibbon.jsx';
 import PremiumSelect from "../components/PremiumSelect.jsx";
 // src/pages/StatsPage.jsx
@@ -1253,8 +1254,51 @@ export function StatsPage({
     friendlyMonthScope,
   ]);
 
-  const statsResultsRawForView = visibleResultsRaw;
-  const statsEventsRawForView = visibleEventsRaw;
+  const matchDayOptions = useMemo(() => {
+    const map = new Map();
+    (visibleResultsRaw || []).forEach((r) => {
+      const id = r?._tkMatchDayId || "UNKNOWN";
+      const label =
+        isoDateOnly(r?._tkMatchDayLabel) ||
+        isoDateOnly(id) ||
+        r?._tkMatchDayLabel ||
+        id;
+      if (!map.has(id)) map.set(id, label);
+    });
+
+    const arr = Array.from(map.entries()).map(([id, label]) => ({ id, label }));
+
+    const toSortable = (val) => {
+      const d = isoDateOnly(val);
+      if (!d) return 0;
+      const dt = new Date(d);
+      return Number.isNaN(dt.getTime()) ? 0 : dt.getTime();
+    };
+
+    arr.sort((a, b) => toSortable(b.id) - toSortable(a.id));
+    return arr;
+  }, [visibleResultsRaw]);
+
+  const [matchDayFilter, setMatchDayFilter] = useState("ALL");
+
+  useEffect(() => {
+    setMatchDayFilter("ALL");
+  }, [seasonScope, viewMode]);
+
+  const leagueDateFilterEnabled = !showFriendlyStats &&
+    (viewMode === "season" || isViewingPreviousSeason);
+  const effectiveMatchDayFilter = leagueDateFilterEnabled &&
+    matchDayOptions.some((day) => day.id === matchDayFilter)
+      ? matchDayFilter : "ALL";
+
+  const statsResultsRawForView = effectiveMatchDayFilter === "ALL"
+    ? visibleResultsRaw
+    : (visibleResultsRaw || []).filter((r) =>
+        (r?._tkMatchDayId || "UNKNOWN") === effectiveMatchDayFilter);
+  const statsEventsRawForView = effectiveMatchDayFilter === "ALL"
+    ? visibleEventsRaw
+    : (visibleEventsRaw || []).filter((e) =>
+        (e?._tkMatchDayId || "UNKNOWN") === effectiveMatchDayFilter);
 
   const visibleEvents = useMemo(() => {
     return dedupeEvents(
@@ -1811,50 +1855,38 @@ export function StatsPage({
     return arr;
   }, [playerStats]);
 
-  const matchDayOptions = useMemo(() => {
-    const map = new Map();
-    (statsResultsRawForView || []).forEach((r) => {
-      const id = r?._tkMatchDayId || "UNKNOWN";
-      const label =
-        isoDateOnly(r?._tkMatchDayLabel) ||
-        isoDateOnly(id) ||
-        r?._tkMatchDayLabel ||
-        id;
-      if (!map.has(id)) map.set(id, label);
-    });
-
-    const arr = Array.from(map.entries()).map(([id, label]) => ({ id, label }));
-
-    const toSortable = (val) => {
-      const d = isoDateOnly(val);
-      if (!d) return 0;
-      const dt = new Date(d);
-      return Number.isNaN(dt.getTime()) ? 0 : dt.getTime();
-    };
-
-    arr.sort((a, b) => toSortable(b.id) - toSortable(a.id));
-    return arr;
-  }, [statsResultsRawForView]);
-
-  const [matchDayFilter, setMatchDayFilter] = useState("ALL");
-
-  useEffect(() => {
-    setMatchDayFilter("ALL");
-  }, [seasonScope, viewMode]);
+  const matchDayControl = leagueDateFilterEnabled ? (
+    <div className="tk-matchday-card-control">
+      <span id="club-matchday-label">Match day</span>
+      <ClubMatchDayDropup
+        value={effectiveMatchDayFilter}
+        onChange={setMatchDayFilter}
+        options={[{value:"ALL",label:"Full season"},...matchDayOptions.map(day=>{
+          const date=isoDateOnly(day.label)||isoDateOnly(day.id);
+          const label=date ? new Intl.DateTimeFormat("en-GB",{
+            day:"numeric",month:"short",year:"numeric",timeZone:"Africa/Johannesburg",
+          }).format(new Date(date+"T12:00:00+02:00")) :
+            day.id==="CURRENT" ? "Current match day" :
+            day.id==="UNKNOWN" ? "Undated matches" : day.label;
+          return {value:day.id,label};
+        })]}
+      />
+    </div>
+  ) : null;
 
   const filteredResults = useMemo(() => {
-    if (matchDayFilter === "ALL") return statsResultsRawForView || [];
+    if (effectiveMatchDayFilter === "ALL") return statsResultsRawForView || [];
     return (statsResultsRawForView || []).filter(
-      (r) => (r?._tkMatchDayId || "UNKNOWN") === matchDayFilter
+      (r) => (r?._tkMatchDayId || "UNKNOWN") === effectiveMatchDayFilter
     );
-  }, [statsResultsRawForView, matchDayFilter]);
+  }, [statsResultsRawForView, effectiveMatchDayFilter]);
 
   const filteredEvents = useMemo(() => {
-    if (matchDayFilter === "ALL") return visibleEvents || [];
+    if (effectiveMatchDayFilter === "ALL") return visibleEvents || [];
     return (visibleEvents || []).filter(
-      (e) => (e?._tkMatchDayId || "UNKNOWN") === matchDayFilter
+      (e) => (e?._tkMatchDayId || "UNKNOWN") === effectiveMatchDayFilter
     );
-  }, [visibleEvents, matchDayFilter]);
+  }, [visibleEvents, effectiveMatchDayFilter]);
 
   const friendlyDisplayResults = useMemo(() => {
     if (!showFriendlyStats) return [];
@@ -3446,6 +3478,7 @@ export function StatsPage({
           </h2>
           <div className="muted stats-subtitle-tight">{headerRangeText}</div>
 
+          {matchDayControl}
           <div className="table-wrapper tk-scroll-table-wrapper tk-team-identity-table">
             <table className="stats-table">
               <thead>
@@ -3512,6 +3545,7 @@ export function StatsPage({
                   ? "Player Rankings — Current Season"
                   : "Player Rankings — Current Week"}
           </h2>
+          {matchDayControl}
           <div className="table-wrapper tk-scroll-table-wrapper tk-player-identity-table tk-player-summary-table">
             <table className="stats-table">
               <thead>
@@ -3576,6 +3610,7 @@ export function StatsPage({
                   ? "Top Scorers — Current Season"
                   : "Top Scorers — Current Week"}
           </h2>
+          {matchDayControl}
           <div className="table-wrapper tk-scroll-table-wrapper tk-player-identity-table tk-player-small-table">
             <table className="stats-table">
               <thead>
@@ -3634,6 +3669,7 @@ export function StatsPage({
                   ? "Top Playmakers — Current Season"
                   : "Top Playmakers — Current Week"}
           </h2>
+          {matchDayControl}
           <div className="table-wrapper tk-scroll-table-wrapper tk-player-identity-table tk-player-small-table">
             <table className="stats-table">
               <thead>
@@ -3692,6 +3728,7 @@ export function StatsPage({
                   ? "Clean Sheets — Current Season"
                   : "Clean Sheets — Current Week"}
           </h2>
+          {matchDayControl}
           <div className="table-wrapper tk-scroll-table-wrapper tk-defensive-stats-table-wrap">
             <table className="stats-table tk-defensive-stats-table">
               <thead>
@@ -3777,34 +3814,8 @@ export function StatsPage({
             </div>
           )}
 
-          {viewMode === "season" && !showFriendlyStats && (
-            <div className="tk-matchday-filter-row">
-              <button
-                className={matchDayFilter === "ALL" ? "tk-md-btn active" : "tk-md-btn"}
-                onClick={() => setMatchDayFilter("ALL")}
-                type="button"
-                title="Show all matchdays in this view"
-              >
-                <span className="tk-md-label">All</span>
-              </button>
 
-              {matchDayOptions.map((md) => {
-                const label = isoDateOnly(md.label) || isoDateOnly(md.id) || md.label;
-                return (
-                  <button
-                    key={md.id}
-                    className={matchDayFilter === md.id ? "tk-md-btn active" : "tk-md-btn"}
-                    onClick={() => setMatchDayFilter(md.id)}
-                    type="button"
-                    title={`Filter to match day: ${label}`}
-                  >
-                    <span className="tk-md-label">{label}</span>
-                  </button>
-                );
-              })}
-            </div>
-          )}
-
+          {matchDayControl}
           {false ? (
             <div className="tk-friendly-recap-wrap">
               {sortedResults.length === 0 ? (
@@ -5390,6 +5401,24 @@ export function StatsPage({
       )}
 
       <style>{`
+        .stats-page .tk-matchday-card-control {
+          display:flex; align-items:center; justify-content:flex-end;
+          gap:8px; min-height:0; margin:4px 0 6px;
+        }
+        .stats-page .tk-matchday-card-control > span:first-child {
+          white-space:nowrap; font-size:11px; font-weight:600; color:#afcadb;
+        }
+        .stats-page .tk-matchday-card-control .fanm-premium-select__trigger {
+          min-height:30px; padding:5px 10px; border-radius:10px;
+          background:linear-gradient(135deg,#142e45,#0b1b30);
+          border:1px solid rgba(111,215,230,.38); color:#edfaff;
+          box-shadow:inset 0 1px 0 rgba(255,255,255,.07),0 3px 10px rgba(0,0,0,.18);
+          font-size:12px;
+        }
+        .stats-page .tk-matchday-card-control .fanm-premium-select__trigger:focus-visible {
+          outline:2px solid #64dcea; outline-offset:3px;
+        }
+
 
         .tk-friendly-admin-ethics-banner {
           margin: 0 0 0.9rem;

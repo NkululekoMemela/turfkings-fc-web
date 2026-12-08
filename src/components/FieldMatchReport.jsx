@@ -1,6 +1,7 @@
 import React,{useEffect,useMemo,useRef,useState} from 'react';
 import {createPortal} from 'react-dom';
-import {getDocs} from 'firebase/firestore';
+import {doc,getDoc,getDocs} from 'firebase/firestore';
+import RecordedPlayerShirt from './RecordedPlayerShirt.jsx';
 import {db,auth} from '../firebaseConfig.js';
 import {toPng} from 'html-to-image';
 import {getPlayerPhotosCollection} from '../core/clubFirestorePaths.js';
@@ -8,7 +9,7 @@ import {indexPlayerPortraits,resolvePlayerPortrait} from '../core/playerPortrait
 import {buildFieldMatchReport} from '../core/fieldMatchReport.mjs';
 import CompactPlayerNumber from './CompactPlayerNumber.jsx';
 import './FieldMatchReport.css';
-function Player({player,photos={}}){
+function Player({player,photos={},showKits=false}){
  const [failed,setFailed]=useState('');
  const image=player.photoData||resolvePlayerPortrait(player.playerId||player.name,[{id:player.playerId,fullName:player.name}],photos);
  const icons=player.decor?.icons||{},rating=player.decor?.rating;
@@ -22,7 +23,13 @@ function Player({player,photos={}}){
  ].filter(Boolean);
 
  return <div className="field-match-report__player-content">
-  <span className="field-match-report__portrait">{image&&image!==failed?<img src={image} alt="" onError={()=>setFailed(image)}/>:<span aria-hidden="true">{player.name.split(/\s+/).map(n=>n[0]).slice(0,2).join('')}</span>}
+  <span className="field-match-report__portrait is-recorded-kit" style={{"--recorded-kit":player.kit?.color||"#94a3b8"}}>
+   <span className={`field-match-report__flip${showKits?" is-kits":""}`} role="img" aria-label={`${player.name}${player.number!=null?`, number ${player.number}`:""}${!player.kit?.known?", kit colour not recorded":""}`}>
+    <span className="field-match-report__flip-inner">
+     <span className="field-match-report__flip-front" aria-hidden="true">{image&&image!==failed?<img src={image} alt="" onError={()=>setFailed(image)}/>:<RecordedPlayerShirt color={player.kit?.color} number={player.number}/>}</span>
+     <span className="field-match-report__flip-back" aria-hidden="true"><RecordedPlayerShirt color={player.kit?.color} number={player.number}/></span>
+    </span>
+   </span>
    {rating!=null&&<b className={`field-match-report__rating ${rating>9?'is-excellent':rating<5?'is-low':rating>=7?'is-good':''}`}>{Number(rating).toFixed(1)}</b>}
   </span>
   {!!badges.length&&<span className="field-match-report__badges" aria-label={badges.map(b=>`${b.label}: ${b.text}`).join(', ')}>{badges.filter(b=>!['yellow','red'].includes(b.key)).map(b=><span key={b.key} title={b.label} className={`field-match-report__event is-${b.key}`}>{b.text}</span>)}{badges.some(b=>['yellow','red'].includes(b.key))&&<span className="field-match-report__event is-cards">{badges.filter(b=>['yellow','red'].includes(b.key)).map(b=><span key={b.key} title={b.label}>{b.text}</span>)}</span>}</span>}
@@ -30,7 +37,21 @@ function Player({player,photos={}}){
  </div>;
 }
 export default function FieldMatchReport({season,resultId,teams=[],venueId,onShareReport,onStandings,onHighlights,onClose}){
- const model=useMemo(()=>buildFieldMatchReport({season,resultId}),[season,resultId]);
+ const [recordedMatch,setRecordedMatch]=useState(null),[showKits,setShowKits]=useState(false);
+ const model=useMemo(()=>buildFieldMatchReport({season,resultId,recordedMatch}),[season,resultId,recordedMatch]);
+ useEffect(()=>{
+  let active=true;setRecordedMatch(null);setShowKits(false);
+  const safe=value=>typeof value==="string"&&/^[A-Za-z0-9_-]{1,150}$/.test(value);
+  const id=String(resultId||"");
+  if(!safe(venueId)||!safe(season?.id)||!safe(id))return;
+  // Only use a completed record for this exact fixture; never borrow a later match's kit.
+  Promise.all([...new Set([id,"current"])].map(async matchId=>{
+   try{const snap=await getDoc(doc(db,"leagueVenues",venueId,"seasons",season.id,"matches",matchId));
+    const data=snap.data();return data?.fixtureId===id&&data?.status==="completed"?data:null;
+   }catch{return null;}
+  })).then(rows=>{if(active)setRecordedMatch(rows.find(Boolean)||null);});
+  return()=>{active=false;};
+ },[venueId,season?.id,resultId]);
  const [photos,setPhotos]=useState({}),[photoError,setPhotoError]=useState(false);
  const close=useRef(null),dialog=useRef(null),capture=useRef(null);
  const [sharing,setSharing]=useState(false),[shareError,setShareError]=useState('');
@@ -74,11 +95,11 @@ export default function FieldMatchReport({season,resultId,teams=[],venueId,onSha
    {band(model.sides[0])}
    <div className="field-match-report__pitch" aria-label="Full pitch with both recorded team lineups">
     <div className="field-match-report__half-line"/><div className="field-match-report__centre"/><div className="field-match-report__box is-top"/><div className="field-match-report__box is-bottom"/>
-    {model.sides.map((side,index)=><React.Fragment key={side.clubId}>{side.hasSnapshot?side.players.map(p=><div key={p.slotId} className="field-match-report__player" style={{left:`${p.x}%`,top:`${p.y}%`}}><Player player={p} photos={photos[side.clubId]}/></div>):<p className="field-match-report__missing" style={{top:index===0?'22%':'72%'}}>No lineup was recorded for {side.name}.</p>}</React.Fragment>)}
+    {model.sides.map((side,index)=><React.Fragment key={side.clubId}>{side.hasSnapshot?side.players.map(p=><div key={p.slotId} className="field-match-report__player" style={{left:`${p.x}%`,top:`${p.y}%`}}><Player player={p} photos={photos[side.clubId]} showKits={showKits}/></div>):<p className="field-match-report__missing" style={{top:index===0?'22%':'72%'}}>No lineup was recorded for {side.name}.</p>}</React.Fragment>)}
    </div>
    {band(model.sides[1])}
    </div>
-   <div className="field-match-report__details"><div className="field-match-report__benches">{model.sides.map(side=><section key={side.clubId}><h3>{side.name} · Substitutes</h3>{side.bench.length?side.bench.map(p=><Player key={p.playerId||p.name} player={p} photos={photos[side.clubId]}/>):<p>No substitutes recorded.</p>}</section>)}</div>
+   <div className="field-match-report__details"><div className="field-match-report__appearance-tools"><button type="button" aria-pressed={showKits} onClick={()=>setShowKits(value=>!value)}>{showKits?"Show player photos":"Show numbered kits"}</button></div><div className="field-match-report__benches">{model.sides.map(side=><section key={side.clubId}><h3>{side.name} · Substitutes</h3>{side.bench.length?side.bench.map(p=><Player key={p.playerId||p.name} player={p} photos={photos[side.clubId]} showKits={showKits}/>):<p>No substitutes recorded.</p>}</section>)}</div>
    <p className="field-match-report__note">Recorded match lineups · Final player ratings and match statistics.{photoError?' Some player photos are unavailable.':''}</p></div>
   </>}
  </section></div>,document.body);

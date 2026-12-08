@@ -133,3 +133,22 @@ body .hire-stock-note{display:block;margin-top:10px;color:#aebfd2;font-size:12px
     box-sizing: border-box;
   }
 }
+
+/* Crisp blue stock tables with distinct headers, totals and alternating rows. */
+.field-bib-inventory > section {background:linear-gradient(145deg,#111d32,#101629);border-color:#8caaca40;}
+.field-bib-inventory .bib-inventory-scroll {border-color:#7ea5d044;}
+.field-bib-inventory .bib-inventory-table {background:#101c30;color:#edf4ff;}
+.field-bib-inventory .bib-inventory-table thead {background:#204b78;color:#edf6ff;}
+.field-bib-inventory .bib-inventory-table :is(th,td) {border-bottom-color:#759acb24;}
+.field-bib-inventory .bib-inventory-table tbody tr:nth-child(even) {background:#192a44;}
+.field-bib-inventory .bib-inventory-table th:first-child {background:#192b45;}
+.field-bib-inventory .bib-inventory-table thead th {background:#204b78;}
+.field-bib-inventory .bib-inventory-table :is(.bib-total-column,tfoot th,tfoot td) {background:#23456b;color:#f2f7ff;}
+
+/* One deep navy surface throughout the stock and assignment tables. */
+.field-bib-inventory .bib-inventory-table,
+.field-bib-inventory .bib-inventory-table :is(thead,tbody,tfoot,tr,th,td),
+.field-bib-inventory .bib-inventory-table tbody tr:nth-child(even),
+.field-bib-inventory .bib-inventory-table :is(.bib-total-column,tfoot th,tfoot td),
+.field-bib-inventory .bib-inventory-table thead th {background:#101c30;color:#edf4ff;}
+.field-bib-inventory .bib-inventory-table :is(th,td) {border-bottom-color:#7d9ab529;}
