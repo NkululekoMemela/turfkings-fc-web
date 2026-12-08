@@ -286,6 +286,7 @@ export function LandingPage({
   smartTarget = null,
   onUpdatePairing,
   onStartMatch,
+  startGate=null,blockedStartAttempts=0,onBlockedStart,endDayAttention=false,
   onSetMatchType,
   onBrowseMatchType,
   onForceSetMatchType,
@@ -1119,6 +1120,7 @@ export function LandingPage({
       window.alert("Only captains or admin can start a match.");
       return;
     }
+    if(startGate&&!startGate.allowed){onBlockedStart?.();return;}
     if (nextExhibition) onOpenExhibition?.(nextExhibition.fixtureId);
     else onStartMatch();
   };
@@ -2095,12 +2097,12 @@ export function LandingPage({
           <span aria-hidden="true">🏆</span><div><h3>Three teams. Everyone gets a turn.</h3>
           <p>Have 15 or more players? Set up three squads and rotate through your own mini-league.</p></div>
         </section>}
-        {matchReadiness && !hasLiveMatch && !nextExhibition && <p className="club-match-readiness">
-          {isThreeTeamLeague && matchReadiness.count < 14 && !["exhibition","no-date"].includes(matchReadiness.reason) ? `${matchReadiness.count} signed up · 15 needed for a mini-league` :
-            matchReadiness.ready ? `${matchReadiness.count} signed up${matchReadiness.reason === "friendly-fallback" ? " · Friendly this week" : ""}` :
-            matchReadiness.reason === "no-date" ? "No match day open for signup yet." :
-            `${matchReadiness.count} signed up · ${matchReadiness.minimum} needed${matchReadiness.reason === "exhibition" ? " from your club" : " for a match"}`}
-        </p>}
+        {startGate&&!startGate.allowed ? <>
+          <p key={blockedStartAttempts} className={`club-match-readiness ${blockedStartAttempts?'club-match-readiness--blocked':''}`} role="status" aria-live="polite">
+            {startGate.count} signed up · {startGate.minimum} needed {isThreeTeamLeague?'for a mini-league':'for a match'}
+          </p>
+          {blockedStartAttempts>1&&<p className="club-match-start-hint">Ask your players to sign up, or try practice mode if you wanted to test this button.</p>}
+        </> : matchReadiness&&!hasLiveMatch&&!nextExhibition ? <p className="club-match-readiness">{matchReadiness.count} signed up</p> : null}
 
         {canStartMatch ? (
           <div
@@ -2120,6 +2122,7 @@ export function LandingPage({
               style={tileButtonStyle(isMobile, activePrimaryStyle)}
               data-practice-guide="club-match-start"
               aria-label={nextExhibition ? `Start Match: ${nextExhibition.home.name} vs ${nextExhibition.away.name}` : undefined}
+              aria-disabled={startGate?!startGate.allowed:undefined}
               onClick={handleStartMatchClick}
               type="button"
             >
@@ -2281,10 +2284,11 @@ export function LandingPage({
 
 
 
-            {isThreeTeamLeague && isAdmin && (
+            {canStartMatch && typeof onOpenBackupModal === "function" && (
               <button
-                className="secondary-btn"
+                className={`secondary-btn ${endDayAttention?"club-end-day-attention":""}`}
                 data-practice-guide="club-day-end"
+                aria-label={endDayAttention?"End Match Day, overdue":"End Match Day"}
                 onClick={onOpenBackupModal}
                 type="button"
                 style={tileButtonStyle(isMobile)}

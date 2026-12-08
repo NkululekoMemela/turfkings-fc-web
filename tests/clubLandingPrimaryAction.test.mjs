@@ -26,7 +26,7 @@ test('Role or club changes during a live check cannot navigate the new session',
 test('Admin primary action remains Start Match independently of the preview state',()=>{
  const source=readFileSync(new URL('../src/pages/LandingPage.jsx',import.meta.url),'utf8');assert(source.includes('{canStartMatch ? ('));
  const a=source.indexOf('  const handleStartMatchClick = () => {'),b=source.indexOf('\n  const canSeeCaptainStyleControls',a);let started=0;
- new Function('canStartMatch','nextExhibition','onStartMatch',source.slice(a,b).replace('const handleStartMatchClick =','return'))(true,null,()=>started++)();assert.equal(started,1);
+ new Function('canStartMatch','nextExhibition','onStartMatch','startGate','onBlockedStart',source.slice(a,b).replace('const handleStartMatchClick =','return'))(true,null,()=>started++,null,()=>{})();assert.equal(started,1);
 });
 test('Completed view uses its own archived events, never another match’s events',()=>{
  const history=[{id:'2026-11-11',results:[preview.result],allEvents:[...preview.events,{id:'other',matchNo:3,type:'goal'}]}];const view={...preview,events:undefined};assert.equal(clubCompletedMatchView(view,history).events[0].id,'g');assert.equal(clubCompletedMatchView(view,history).events.length,1);

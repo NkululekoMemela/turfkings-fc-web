@@ -5,6 +5,7 @@ import { db, auth } from "../firebaseConfig.js";
 import {
   doc,
   getDoc,
+  runTransaction,
   setDoc,
   onSnapshot,
   collection,
@@ -265,20 +266,22 @@ export async function saveStateToFirebaseV2(
     console.table(seasonSizes);
 
     if (dataScope?.environment !== "practice") await prepareClubStateOperator(clubId);
-    await setDoc(
-      ref,
-      {
-        state: cleanedState,
-        updatedAt: new Date().toISOString(),
-        clubId,
-      },
-      { merge: true }
-    );
+    const payload={state:cleanedState,updatedAt:new Date().toISOString(),clubId};
+    if(dataScope?.environment==="practice")await setDoc(ref,payload,{merge:true});
+    else await runTransaction(db,async transaction=>{
+      const snapshot=await transaction.get(ref);
+      const cloud=snapshot.data()?.state;
+      if(cloud?.lastAutoClosedMatchDay?.id&&cloud.lastAutoClosedMatchDay.id!==cleanedState.lastAutoClosedMatchDay?.id){
+        const error=new Error("The match day has closed. Synchronising its saved results.");
+        error.code="club/match-day-closed";error.latestClubState=cloud;throw error;
+      }
+      transaction.set(ref,payload,{merge:true});
+    });
 
     console.log("[FIREBASE SAVE V2] success");
   } catch (err) {
     console.error("[FIREBASE SAVE V2] FAILED:", err);
-    window.alert(`Firebase save failed: ${err?.code || ""} ${err?.message || err}`);
+    if(err?.code!=="club/match-day-closed")window.alert(`Firebase save failed: ${err?.code || ""} ${err?.message || err}`);
     throw err;
   }
 }

@@ -1,3 +1,4 @@
+import {useLayoutEffect} from "react";
 import FieldResumeStatus from "../components/FieldResumeStatus.jsx";
 import {warmCrest} from "../core/crestImages.mjs";
 import {flushSync} from "react-dom";
@@ -1071,8 +1072,8 @@ export default function VenueEntryPage({
 
   const canViewFieldBibStock=canAccessFieldSettings||Boolean(currentUser?.emailVerified&&enteredIdentity?.uid===currentUser.uid&&['club_member','club_rep'].includes(enteredIdentity?.role));
 
-  useEffect(() => {
-    const requestedPage = fieldSessionChoice === "practice" && canAccessFieldSettings ? practicePage : venuePage;
+  useLayoutEffect(() => {
+    const requestedPage = fieldSessionChoice === "practice" ? practicePage : venuePage;
     onFieldNavState?.({
       ready: fieldNavigationReady({identity:enteredIdentity,choice:fieldSessionChoice,canChooseSession:canAccessFieldSettings}),
       page: (requestedPage==="settings"&&!canAccessFieldSettings)||(requestedPage==="hireStock"&&!canViewFieldBibStock) ? "landing" : requestedPage,
