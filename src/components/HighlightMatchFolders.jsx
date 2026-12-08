@@ -20,7 +20,7 @@ function FixtureScore({fixture}) {
   <strong>{crest(fixture.teamBLogoUrl,nameB)}{nameB}</strong></>}
  </span>;
 }
-export default function HighlightMatchFolders({fixtures=[],value='',onChange,kind='field',ownerId='',voting=true}){
+export default function HighlightMatchFolders({fixtures=[],value='',onChange,kind='field',ownerId='',voting=true,compact=false}){
  if(value){
   const available=fixtures.filter(f=>f.clipCount>0);
   const index=available.findIndex(f=>f.matchId===value);
@@ -40,7 +40,7 @@ export default function HighlightMatchFolders({fixtures=[],value='',onChange,kin
    return <button type="button" key={f.matchId} className={`highlight-match-folder${value===f.matchId?' is-selected':''}`} aria-pressed={value===f.matchId} onClick={()=>onChange(value===f.matchId?'':f.matchId)}>
     <span className="highlight-folder-date">{f.date||'Recorded match'}</span>
     <FixtureScore fixture={f}/>
-    <span className="highlight-folder-previews">{(f.previews||[]).map((clip,index)=><span className="highlight-folder-preview" key={clip.id||index}>{clip.poster?<img src={clip.poster} alt="" loading={folderIndex < 2 ? "eager" : "lazy"} decoding="async"/>:clip.src?<VideoFramePreview src={clip.src} muted tabIndex={-1} aria-hidden="true"/>:<span className="highlight-preview-placeholder" aria-hidden="true">▶</span>}<span>{clip.type==='goal'?'⚽ ':''}{clip.label}</span></span>)}</span>
+    {!compact&&<span className="highlight-folder-previews">{(f.previews||[]).map((clip,index)=><span className="highlight-folder-preview" key={clip.id||index}>{clip.poster?<img src={clip.poster} alt="" loading={folderIndex < 2 ? "eager" : "lazy"} decoding="async"/>:clip.src?<VideoFramePreview src={clip.src} muted tabIndex={-1} aria-hidden="true"/>:<span className="highlight-preview-placeholder" aria-hidden="true">▶</span>}<span>{clip.type==='goal'?'⚽ ':''}{clip.label}</span></span>)}</span>}
     {voting&&ownerId&&<MatchVotingCountdown kind={kind} ownerId={ownerId} matchId={f.matchId}/>}
     <span className="highlight-folder-count">{f.clipCount} {f.clipCount===1?'clip':'clips'} <span>{value===f.matchId?'Viewing this match':'View highlights →'}</span></span>
    </button>;

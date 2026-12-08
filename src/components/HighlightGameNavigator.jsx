@@ -4,7 +4,7 @@ import {highlightFixtureId} from "../core/highlightFixtures.mjs";
 import "./HighlightGameNavigator.css";
 
 export default function HighlightGameNavigator({
-  fixtures=[],clips=[],value,onChange,unassigned
+  fixtures=[],clips=[],value,onChange,unassigned,searchable=true
 }){
   const [open,setOpen]=useState(false);
   const [query,setQuery]=useState("");
@@ -39,7 +39,8 @@ export default function HighlightGameNavigator({
     const previous=document.activeElement;
     const overflow=document.body.style.overflow;
     document.body.style.overflow="hidden";
-    search.current?.focus();
+    if(searchable)search.current?.focus();
+    else dialog.current?.querySelector('button[aria-pressed="true"],button')?.focus();
     const key=event=>{
       if(event.key==="Escape"){event.preventDefault();setOpen(false);}
       if(event.key==="Tab"){
@@ -60,7 +61,7 @@ export default function HighlightGameNavigator({
       document.removeEventListener("keydown",key);
       if(previous?.isConnected)previous.focus();
     };
-  },[open]);
+  },[open,searchable]);
 
   return <section className="fanm-game-navigator" aria-label="Browse highlights by game">
     <div className="fanm-game-navigator-heading">
@@ -93,12 +94,12 @@ export default function HighlightGameNavigator({
             <button type="button" aria-label="Close game picker"
               onClick={()=>setOpen(false)}>×</button>
           </header>
-          <label className="fanm-game-sheet-search">
+          {searchable&&<label className="fanm-game-sheet-search">
             <span>Search games</span>
             <input ref={search} value={query} type="search"
               placeholder="Team name or date"
               onChange={event=>setQuery(event.target.value)}/>
-          </label>
+          </label>}
           <div className="fanm-game-sheet-list">
             {visible.map(game=>{
               const selected=String(game.matchId)===String(value);

@@ -196,3 +196,22 @@ export function partitionMatchHighlights(raw, archives, { now, fixtures = [], re
   }
   return { current, throwbacks };
 }
+
+
+// Never infer an old clip's competition from the club's currently selected mode.
+export function clubHighlightMode(clip = {}, fixtures = [], results = []) {
+  const modeOf = value => {
+    const text = String(value || '').toUpperCase();
+    return text.includes('FRIENDLY') || text.includes('EXHIBITION') ? 'FRIENDLY' :
+      text.includes('LEAGUE') ? 'LEAGUE' : '';
+  };
+  const id = highlightFixtureId(clip);
+  if (/^friendly[_-]/i.test(id)) return 'FRIENDLY';
+  if (/^league[_-]|^venue__/i.test(id)) return 'LEAGUE';
+  const explicit = modeOf(clip.matchContext?.matchType || clip.matchType || clip.metadata?.matchType || clip.uploadedInMode);
+  if (explicit) return explicit;
+  const matches = [...fixtures, ...results].filter(item =>
+    id && String(item.matchId || item.id || item.videoHighlightsMatchId || '') === id);
+  const modes = new Set(matches.map(item => modeOf(item.matchType)).filter(Boolean));
+  return modes.size === 1 ? [...modes][0] : 'UNSORTED';
+}
