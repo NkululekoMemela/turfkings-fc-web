@@ -259,6 +259,14 @@ export function LandingPage({
   teams,
   currentMatchNo,
   currentMatch,
+  publishedMatchType = null,
+  configuredGameFormat = null,
+  matchReadiness = null,
+  previewIsUpcoming = true,
+  previewHasBooking = false,
+  miniLeagueHasSetup = false,
+  latestMatch = null,
+  upcomingDateLabel = "",
   results,
   streaks,
   hasLiveMatch,
@@ -601,9 +609,9 @@ export function LandingPage({
   const defaultDurationLabel = formatMatchDurationLabel(resolvedDefaultMatchSeconds);
   const durationIsCustom =
     Math.round(resolvedMatchSeconds) !== Math.round(resolvedDefaultMatchSeconds);
-  const settingsSummary = nextExhibition?.format === "11v11" ? "Exhibition • 11 v 11 • 90 min" : isThreeTeamLeague
-    ? `League • ${resolvedLeagueMode === "scheduled_target" ? "Fixtured" : "Round Robin"} • ${activeGameFormatLabel} • ${matchDurationLabel}`
-    : `Friendly • ${activeGameFormatLabel} • ${matchDurationLabel}`;
+  const configuredMode = normalizeMatchMode(publishedMatchType || resolvedMatchType);
+  const configuredFormatLabel = GAME_FORMAT_OPTIONS.find(option=>option.value===normalizeGameFormat(configuredGameFormat||gameFormat))?.label || activeGameFormatLabel;
+  const settingsSummary = `${configuredMode === MATCH_MODE.LEAGUE ? "League" : "Friendly"} • ${configuredFormatLabel} • ${matchDurationLabel}`;
   const fixturedMode =
     isThreeTeamLeague && resolvedLeagueMode === "scheduled_target";
 
@@ -1102,8 +1110,8 @@ export function LandingPage({
     isMobile ? team.label : matchTeamCaption(team);
 
   const handleSpectatorLiveClick = () => {
-    if (nextExhibition) onOpenExhibition?.(nextExhibition.fixtureId, true);
-    else onGoToLiveAsSpectator();
+    if (nextExhibition?.status === "live") onOpenExhibition?.(nextExhibition.fixtureId, true);
+    else onGoToLiveAsSpectator(latestMatch);
   };
 
   const handleStartMatchClick = () => {
@@ -1126,7 +1134,7 @@ export function LandingPage({
 
     const currentValue =
       change.kind === "matchType"
-        ? resolvedMatchType
+        ? normalizeMatchMode(publishedMatchType || resolvedMatchType)
         : change.kind === "gameFormat"
           ? resolvedGameFormat
           : resolvedLeagueMode;
@@ -1140,6 +1148,7 @@ export function LandingPage({
   };
 
   const requestMatchTypeChange = (nextMatchType) => {
+    if (!canSeeCaptainStyleControls && onBrowseMatchType) { onBrowseMatchType(nextMatchType); return; }
     requestProtectedFormatChange({
       kind: "matchType",
       value: normalizeMatchMode(nextMatchType),
@@ -1758,7 +1767,7 @@ export function LandingPage({
                 }}
               >
                 {MATCH_MODE_OPTIONS.map((option) => {
-                  const active = resolvedMatchType === option.value;
+                  const active = normalizeMatchMode(publishedMatchType || resolvedMatchType) === option.value;
                   return (
                     <button
                       key={option.value}
@@ -2000,14 +2009,14 @@ export function LandingPage({
 
         <header className="match-preview-heading">
           <div className="match-preview-heading__title">
-            <h2>Upcoming match:</h2>
+            <h2>{isThreeTeamLeague && !miniLeagueHasSetup ? "Your first mini-league" : !previewIsUpcoming && !latestMatch && !isThreeTeamLeague ? "Friendly squads" : previewIsUpcoming ? "Upcoming match:" : "Latest match:"}</h2>
           </div>
           <div className="match-preview-heading__details">
             <span className="match-preview-heading__mode">
               {nextExhibition ? "Exhibition" : isThreeTeamLeague ? "Mini-league" : "Friendly"}
             </span>
             <span>{nextExhibition ? nextExhibition.format : activeGameFormatLabel}</span>
-            {!nextExhibition && (isThreeTeamLeague || (!canSeeCaptainStyleControls && isFriendlyMatch && teams.length >= 2)) && (
+            {previewIsUpcoming && !nextExhibition && (isThreeTeamLeague ? miniLeagueHasSetup : (!canSeeCaptainStyleControls && isFriendlyMatch && teams.length >= 2)) && (
               <span className="match-preview-heading__number">
                 Match #{currentMatchNo}
               </span>
@@ -2031,10 +2040,10 @@ export function LandingPage({
               </div>
             </React.Fragment>)}
           </div>
-          <p className="exhibition-landing-kickoff">{new Intl.DateTimeFormat("en-ZA",{weekday:"short",day:"numeric",month:"short",timeZone:"UTC"}).format(new Date(`${nextExhibition.proposedDate}T12:00:00Z`))} · {nextExhibition.proposedKickoff} SAST · {nextExhibition.venue}</p>
+          <p className="exhibition-landing-kickoff">{new Intl.DateTimeFormat("en-ZA",{weekday:"short",day:"numeric",month:"short",timeZone:"UTC"}).format(new Date(`${nextExhibition.proposedDate}T12:00:00Z`))} · {nextExhibition.proposedKickoff} SAST</p>
         </>}
 
-        {!nextExhibition && (isThreeTeamLeague || (teamAId && teamBId)) && (
+        {(previewIsUpcoming || (!isThreeTeamLeague && !latestMatch)) && !nextExhibition && (!isThreeTeamLeague || miniLeagueHasSetup) && (isThreeTeamLeague || (teamAId && teamBId)) && (
           <div
             className="match-setup-row"
           >
@@ -2070,6 +2079,28 @@ export function LandingPage({
 
 
 
+
+        {!nextExhibition && !previewIsUpcoming && (!isThreeTeamLeague || miniLeagueHasSetup) && (latestMatch ? <>
+          <div className="match-setup-row club-latest-match">
+            <MatchTeamChooser label="Team 1" value={latestMatch.teams[0]?.id} teams={[latestMatch.teams[0]]} disabled compactFixture side="a" fallbackTone={isFriendlyMatch ? "dark" : undefined} />
+            <strong className="club-latest-score" aria-label="Final score">{latestMatch.result.goalsA} – {latestMatch.result.goalsB}<small>FT</small></strong>
+            <MatchTeamChooser label="Team 2" value={latestMatch.teams[1]?.id} teams={[latestMatch.teams[1]]} disabled compactFixture side="b" fallbackTone={isFriendlyMatch ? "light" : undefined} />
+          </div>
+          {latestMatch.dateLabel && <p className="club-match-date">{latestMatch.dateLabel}</p>}
+        </> : isThreeTeamLeague ? <p className="club-match-date">No completed mini-league matches yet.</p> : null)}
+        {!nextExhibition && previewIsUpcoming && previewHasBooking &&
+          (isThreeTeamLeague ? miniLeagueHasSetup : teams.some(team => (team.players || []).length > 0)) &&
+          upcomingDateLabel && <p className="club-match-date">{upcomingDateLabel}</p>}
+        {!nextExhibition && isThreeTeamLeague && !miniLeagueHasSetup && <section className="club-first-league">
+          <span aria-hidden="true">🏆</span><div><h3>Three teams. Everyone gets a turn.</h3>
+          <p>Have 15 or more players? Set up three squads and rotate through your own mini-league.</p></div>
+        </section>}
+        {matchReadiness && !hasLiveMatch && !nextExhibition && <p className="club-match-readiness">
+          {isThreeTeamLeague && matchReadiness.count < 14 && !["exhibition","no-date"].includes(matchReadiness.reason) ? `${matchReadiness.count} signed up · 15 needed for a mini-league` :
+            matchReadiness.ready ? `${matchReadiness.count} signed up${matchReadiness.reason === "friendly-fallback" ? " · Friendly this week" : ""}` :
+            matchReadiness.reason === "no-date" ? "No match day open for signup yet." :
+            `${matchReadiness.count} signed up · ${matchReadiness.minimum} needed${matchReadiness.reason === "exhibition" ? " from your club" : " for a match"}`}
+        </p>}
 
         {canStartMatch ? (
           <div
@@ -2241,8 +2272,8 @@ export function LandingPage({
                     📰
                   </span>
                 ),
-                desktopLines: ["News &", "Highlights"],
-                mobileLines: ["News &", "Highlights"],
+                desktopLines: ["News &", "Polls"],
+                mobileLines: ["News &", "Polls"],
               })}
             </button>
 
@@ -2323,8 +2354,8 @@ export function LandingPage({
                 {renderTileContent({
                   isMobile,
                   icon: "⚽",
-                  desktopLines: [hasLiveMatch || nextExhibition?.status === "live" ? "View Live Match" : "Live Match"],
-                  mobileLines: ["Live", "Match"],
+                  desktopLines: [hasLiveMatch && previewIsUpcoming || nextExhibition?.status === "live" ? "Live Match" : latestMatch ? "Latest Match" : "Match Centre"],
+                  mobileLines: hasLiveMatch && previewIsUpcoming || nextExhibition?.status === "live" ? ["Live", "Match"] : latestMatch ? ["Latest", "Match"] : ["Match", "Centre"],
                 })}
               </button>
 
@@ -2464,8 +2495,8 @@ export function LandingPage({
                     📰
                   </span>
                 ),
-                  desktopLines: ["News &", "Highlights"],
-                  mobileLines: ["News &", "Highlights"],
+                  desktopLines: ["News &", "Polls"],
+                  mobileLines: ["News &", "Polls"],
                 })}
               </button>
 

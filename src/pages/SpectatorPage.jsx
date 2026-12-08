@@ -1,3 +1,4 @@
+import {clubViewerMatch,clubViewerSeconds} from "../core/clubCompletedMatchView.mjs";
 import FriendlyKitShield from "../components/FriendlyKitShield.jsx";
 import {clubFixtureHighlightMatchId,clipBelongsToLiveFixture} from "../core/liveFixtureClips.mjs";
 // src/pages/SpectatorPage.jsx
@@ -494,7 +495,10 @@ export function SpectatorPage(props) {
   const [matchReelIndex, setMatchReelIndex] = useState(0);
 
   const external = props.externalView;
-  const displayMatchDoc = external ? external.match : matchDoc || matchDaySnapshot;
+  const completedMatchView=props.completedMatchView||null;
+  const displayMatchDoc = external ? external.match : clubViewerMatch({
+    current:matchDoc,completed:completedMatchView||matchDaySnapshot,mode:expectedMatchType,
+  });
   const highlightsMatchId = clubFixtureHighlightMatchId(
     displayMatchDoc, dataScope?.seasonId || props.activeSeasonId,
   );
@@ -504,11 +508,11 @@ export function SpectatorPage(props) {
     displayMatchDoc?.teamAId, displayMatchDoc?.teamBId,
   ].join(":");
 
-  // local countdown state for smoother timer
-  const [localSecondsLeft, setLocalSecondsLeft] = useState(null);
 
   useEffect(() => {
-    if (external) return;
+    setMatchDoc(null);
+    if (external) {setLoading(false);return;}
+    setLoading(true);
     const ref = dataScope
       ? getScopedMatchDoc(db, "current", dataScope)
       : getMatchDoc(db, "current", activeClubId);
@@ -527,22 +531,13 @@ export function SpectatorPage(props) {
           if (isSelectedFixture) {
             setMatchDoc(data);
 
-            if (
-              typeof data.secondsLeft === "number" &&
-              Number.isFinite(data.secondsLeft)
-            ) {
-              setLocalSecondsLeft(Math.max(data.secondsLeft, 0));
-            } else {
-              setLocalSecondsLeft(null);
-            }
+
           } else {
             // The shared current document still belongs to the other mode.
             setMatchDoc(null);
-            setLocalSecondsLeft(null);
           }
         } else {
           setMatchDoc(null);
-          setLocalSecondsLeft(null);
         }
 
         setErrorText("");
@@ -744,31 +739,9 @@ export function SpectatorPage(props) {
     upcomingMatch?.teamBLabel ||
     "Team B";
 
-  // 🔁 Local 1-second countdown for smoother timer
-  useEffect(() => {
-    if (!matchDoc) return;
-    if (isFinished) return;
-    if (
-      localSecondsLeft == null ||
-      !Number.isFinite(localSecondsLeft) ||
-      localSecondsLeft <= 0
-    ) {
-      return;
-    }
-
-    const id = setInterval(() => {
-      setLocalSecondsLeft((prev) => {
-        if (prev == null) return prev;
-        const next = prev - 1;
-        return next >= 0 ? next : 0;
-      });
-    }, 1000);
-
-    return () => clearInterval(id);
-  }, [matchDoc, isFinished, localSecondsLeft]);
-
-  const displaySeconds = external ? external.secondsLeft : localSecondsLeft;
-  const hasLiveTimer = Number.isFinite(displaySeconds);
+  // Only display the referee's published clock. A viewer never advances it.
+  const displaySeconds = external ? external.secondsLeft : clubViewerSeconds(displayMatchDoc);
+  const hasLiveTimer = !isFinished && Number.isFinite(displaySeconds);
 
   const timerText = hasLiveTimer ? formatSeconds(displaySeconds) : "--:--";
   const regulationTimeComplete =
@@ -791,9 +764,9 @@ export function SpectatorPage(props) {
           {external?.backLabel || "← Back to Home"}
         </button>
 
-        <h1>Spectator View</h1>
+        <h1>{isFinished ? "Latest Match" : displayMatchDoc ? "Live Match" : "Match Centre"}</h1>
         {matchNumber ? (
-          <p>Watching match #{matchNumber}</p>
+          <p>{isFinished ? "Result" : "Watching match"} #{matchNumber}</p>
         ) : (
           <p>Live score tracker</p>
         )}
@@ -820,7 +793,7 @@ export function SpectatorPage(props) {
               📅
             </div>
             <strong style={{ display: "block", marginBottom: "0.35rem" }}>
-              The match day has ended
+              No match is live right now
             </strong>
             <p className="muted" style={{ margin: 0, lineHeight: 1.55 }}>
               Tune in on{" "}
@@ -873,6 +846,9 @@ export function SpectatorPage(props) {
               {external?.phase && !isFinished && <span className="muted"> · {external.phase}</span>}
             </div>
 
+            {isFinished && displayMatchDoc.dateLabel && (
+              <p className="muted" style={{textAlign:"center",margin:"0 0 0.75rem"}}>{displayMatchDoc.dateLabel}</p>
+            )}
             {isFinished && (!external || nextMatchDaySchedule) && (
               <div
                 style={{

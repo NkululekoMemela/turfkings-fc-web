@@ -96,3 +96,25 @@
   .match-setup-row .match-team-chooser .match-team-chooser__identity { align-items: center; text-align: center; }
   .match-setup-row:has(.match-team-chooser) .match-team-versus { width: 40px; }
 }
+
+/* Shared upcoming and completed Club match captions. */
+.landing-page .club-match-date {margin: .3rem 0 1rem;text-align:center;color:#d4deec;font-size:.78rem;line-height:1.5;}
+.landing-page .club-latest-score {display:flex;flex-direction:column;align-items:center;gap:4px;font-size:1.5rem;white-space:nowrap;}
+.landing-page .club-latest-score small {font-size:.65rem;letter-spacing:.1em;color:#aabbd0;}
+
+.landing-page .match-setup-row:has(.match-team-chooser) {margin-bottom:0!important;}
+.landing-page .match-setup-row .match-team-chooser__card {padding-bottom:5px!important;}
+.landing-page .club-match-date {margin:0 0 .7rem;}
+.landing-page .club-first-league {display:flex;align-items:center;gap:14px;margin:.6rem 0 1rem;padding:18px;border:1px solid #78b2dc40;border-radius:18px;background:linear-gradient(135deg,#173451,#101c30);}
+.landing-page .club-first-league>span {font-size:2rem;}
+.landing-page .club-first-league h3 {font-size:1rem;margin:0 0 6px;color:#ecf5ff;}
+.landing-page .club-first-league p {font-size:.82rem;line-height:1.5;margin:0;color:#c0d2e6;}
+.landing-page .club-plan-mode {display:block;margin:0 auto .9rem;}
+
+.landing-page .club-match-readiness {margin:0 0 .8rem;text-align:center;font-size:.74rem;line-height:1.4;color:#b5cbe0;}
+
+/* Let the pairing determine its height instead of reserving empty card space. */
+.landing-page .match-setup-row:has(.match-team-chooser) {margin-top:10px!important;margin-bottom:0!important;align-items:center;}
+.landing-page .match-setup-row .match-team-chooser .match-team-chooser__card {min-height:0!important;padding-top:6px!important;padding-bottom:3px!important;gap:6px;}
+.landing-page .club-match-date {margin:3px 0 6px!important;line-height:1.35;}
+.landing-page .club-match-readiness {margin:3px 0 10px;}
