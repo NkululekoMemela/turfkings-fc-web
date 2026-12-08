@@ -10278,7 +10278,7 @@ function MainApp() {
             setExhibitionDesk({fixtureId:fixture.fixtureId,clubId:activeClubId,userId:authUser.uid,viewerOnly:fixture.role!=="referee"})}>
             {fixture.role==="referee"?"Referee booth":"Camera match view"} · {fixture.label}
           </button>)}
-        {!showExhibitionDesk && <LandingPage
+        {!showExhibitionDesk && footballStateReady && footballLoadedScopeRef.current === footballScopeKey && <LandingPage
           nextExhibition={browsedExhibition}
           onOpenExhibition={(fixtureId, viewerOnly = false) => setExhibitionDesk({fixtureId, clubId: activeClubId, userId: authUser?.uid, viewerOnly})}
           leagueSeasonEntry={isPracticeMode && canManageSquads && (

@@ -311,8 +311,13 @@ export function subscribeToStateV2(
 ) {
  if(dataScope?.clubId&&dataScope.clubId!==clubId)throw Error("Club and data scope do not match.");
  let stopped=false;
- const stop=onSnapshot(resolveV2StateDoc(clubId,dataScope),snap=>{
+ let serverStateReceived=false;
+ const stop=onSnapshot(resolveV2StateDoc(clubId,dataScope),{includeMetadataChanges:true},snap=>{
   if(stopped)return;
+  // Initial cached documents can contain the old Dark/Light bootstrap state.
+  // Wait for server confirmation once per Club/session, including existing cache entries.
+  if(!serverStateReceived && snap.metadata.fromCache)return;
+  if(!snap.metadata.fromCache)serverStateReceived=true;
   const state=snap.exists()?snap.data()?.state:null;
   let scopedState;
   try{scopedState=state?bindClubState(state,clubId):null;}catch(error){

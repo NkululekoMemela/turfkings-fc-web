@@ -2659,20 +2659,8 @@ export function VideoHighlightsPage({
     }
   }, [initialMatchFilter, loadingHighlights, currentWeekHighlights, throwbackHighlights]);
 
-  const scrollingHighlights = useMemo(() => {
-    const dated = new Map([...currentWeekHighlights, ...throwbackHighlights].map(clip => [highlightClipKey(clip), clip]));
-    const seen = new Set();
-    return [...allHighlights, ...archivedHighlights.map(normalizeHighlight)]
-      .filter(clip => {
-        const key = highlightClipKey(clip);
-        if (seen.has(key) || clip.deleted || clip.deletedAt || clip.status === 'deleted' ||
-            clip.highlightEra === 'throwback' || clip.isThrowback === true || !clip.mediaUrl) return false;
-        seen.add(key);
-        return true;
-      })
-      .map(clip => dated.get(highlightClipKey(clip)) || {...clip, votingLocked: true})
-      .sort((a,b) => new Date(b.createdAt || 0).getTime() - new Date(a.createdAt || 0).getTime());
-  }, [allHighlights, archivedHighlights, currentWeekHighlights, throwbackHighlights]);
+  // Throwbacks and archived winners have their own categories.
+  const scrollingHighlights = currentWeekHighlights;
 
   const scopedPendingHighlights = (mainTab === "throwback" ? throwbackHighlights : scrollingHighlights)
     .filter(clip => clip.status === "pending");
@@ -5182,10 +5170,10 @@ export function VideoHighlightsPage({
               type="button"
               className={`pill-toggle ${mainTab === "currentWeek" ? "pill-toggle-active" : ""}`}
               onClick={() => setMainTab("currentWeek")}
-              title="Scroll through videos from this side of the club."
+              title="Matches played this week, Monday to Sunday in South Africa."
             >
-              <span className="tkh-category-title">Videos</span>
-              <small>Scroll all clips</small>
+              <span className="tkh-category-title">This Week</span>
+              <small>Fresh competition</small>
               <span className="tkh-category-count">
                 {scrollingHighlights.filter(clip => isModerator || clip.status === "approved").length}
               </span>
