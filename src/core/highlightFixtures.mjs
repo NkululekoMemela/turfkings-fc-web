@@ -65,8 +65,23 @@ export function clubHighlightResults(seasons = []) {
           : (season.seasonId && result.matchNo &&
             `league__${season.seasonId}__match_${result.matchNo}__${clean(teamAId)}_vs_${clean(teamBId)}`));
         if (!id) continue;
-        const nameA = result.teamALabel || result.teamASnapshot?.label;
-        const nameB = result.teamBLabel || result.teamBSnapshot?.label;
+        const meaningfulName = value => {
+          const text = String(value || '').trim();
+          return text && !/^team\s*(?:[ab]|\d+)$/i.test(text) && !/-team-\d+$/i.test(text) ? text : '';
+        };
+        const teamName = side => {
+          const id = result[`team${side}Id`];
+          const snapshot = result[`team${side}Snapshot`] || {};
+          const saved = [...(day.teams || []), ...(day.fiveVFiveTeams || []),
+            ...(season.teams || []), ...(season.fiveVFiveTeams || [])]
+            .find(team => String(team.id) === String(id)) || {};
+          return [result[`team${side}Label`], result[`team${side}Name`], snapshot.label,
+            snapshot.name, snapshot.teamIdentity?.name, snapshot.teamName, saved.label, saved.name,
+            saved.teamIdentity?.name, saved.teamName].filter(value => String(value || '') !== String(id))
+            .map(meaningfulName).find(Boolean) || '';
+        };
+        const nameA = teamName('A');
+        const nameB = teamName('B');
         entries.push({id, date, teamAId, teamBId, matchNo: result.matchNo,
           matchType: isFriendly ? "FRIENDLY" : "LEAGUE", gameFormat: result.gameFormat || day.gameFormat || season.gameFormat,
           seasonId: isFriendly ? null : season.seasonId, goalsA: Number(goalsA), goalsB: Number(goalsB),
