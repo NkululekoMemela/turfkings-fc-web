@@ -933,7 +933,7 @@ export default function VenueLeagueStatsPage({
                       className="venue-player-name-cell"
                       title={player.displayName || player.name}
                     >
-                      <div className="fanm-player-cell"><PlayerTableIdentity name={player.displayName||player.name} label={compactPlayerName(player.displayName||player.name)} image={resolvePlayerPortrait(player.name,playerProfiles.filter(profile=>profile.clubId===player.teamId),playerPhotos[player.teamId]||{})}/>
+                      <div className="fanm-player-cell"><PlayerTableIdentity name={player.displayName||player.name} label={compactPlayerName(player.displayName||player.name)} image={resolvePlayerPortrait(player.playerId || player.memberId || player.name,playerProfiles.filter(profile=>String(profile.clubId)===String(player.teamId)),playerPhotos[player.teamId]||{}) || resolvePlayerPortrait(player.name,playerProfiles.filter(profile=>String(profile.clubId)===String(player.teamId)),playerPhotos[player.teamId]||{})}/>
                       {activeTab==="combined"&&<span className="summary-player-club" title={player.teamName}>{clubLogos[player.teamId]?<img src={clubLogos[player.teamId]} alt={player.teamName}/>:<span role="img" aria-label={player.teamName}>⚽</span>}</span>}</div>
                     </td>
 

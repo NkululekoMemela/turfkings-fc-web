@@ -1,3 +1,4 @@
+import PlayerTableIdentity from '../components/PlayerTableIdentity.jsx';
 import ClubMatchDayDropup from "../components/ClubMatchDayDropup.jsx";
 import ClubPageRibbon from '../components/ClubPageRibbon.jsx';
 import PremiumSelect from "../components/PremiumSelect.jsx";
@@ -1571,6 +1572,8 @@ export function StatsPage({
   const [cloudPhotosIndex, setCloudPhotosIndex] = useState({});
 
   useEffect(() => {
+    let cancelled = false;
+    setCloudPhotosIndex({});
     async function loadPhotos() {
       try {
         const snap = await getDocs(getPlayerPhotosCollection(db, safeActiveClubId));
@@ -1585,8 +1588,8 @@ export function StatsPage({
         snap.forEach((docSnap) => {
           const data = docSnap.data() || {};
           const docId = docSnap.id;
-          const name = toTitleCase(data.name || "");
-          const photoData = data.photoData || null;
+          const name = toTitleCase(data.name || data.fullName || data.displayName || "");
+          const photoData = data.photoData || data.photoUrl || data.photoURL || data.profilePhotoUrl || data.avatarUrl || null;
           if (!photoData) return;
 
           if (name) {
@@ -1599,13 +1602,14 @@ export function StatsPage({
           if (docId) add(docId, photoData);
         });
 
-        setCloudPhotosIndex(idx);
+        if (!cancelled) setCloudPhotosIndex(idx);
       } catch (err) {
         console.error("Failed to load playerPhotos for StatsPage:", err);
       }
     }
     loadPhotos();
-  }, []);
+    return () => { cancelled = true; };
+  }, [safeActiveClubId]);
 
   const mergedPhotoIndex = useMemo(() => {
     const idx = {};
@@ -3570,7 +3574,7 @@ export function StatsPage({
                 {combinedLeaderboard.map((p, idx) => (
                   <tr key={p.name + "-combined"}>
                     <td>{idx + 1}</td>
-                    <td>{p.displayName || p.name}</td>
+                    <td><PlayerTableIdentity name={p.name} label={p.displayName || p.name} image={getPlayerPhotoLikeCards(p.name)}/></td>
                     <td>
                       {p.teamName ? (
                         <StatsTeamBadge
@@ -3632,7 +3636,7 @@ export function StatsPage({
                 {goalLeaderboard.map((p, idx) => (
                   <tr key={p.name + "-g"}>
                     <td>{idx + 1}</td>
-                    <td>{p.displayName || p.name}</td>
+                    <td><PlayerTableIdentity name={p.name} label={p.displayName || p.name} image={getPlayerPhotoLikeCards(p.name)}/></td>
                     <td>
                       {p.teamName ? (
                         <StatsTeamBadge
@@ -3691,7 +3695,7 @@ export function StatsPage({
                 {assistLeaderboard.map((p, idx) => (
                   <tr key={p.name + "-a"}>
                     <td>{idx + 1}</td>
-                    <td>{p.displayName || p.name}</td>
+                    <td><PlayerTableIdentity name={p.name} label={p.displayName || p.name} image={getPlayerPhotoLikeCards(p.name)}/></td>
                     <td>
                       {p.teamName ? (
                         <StatsTeamBadge
@@ -3760,7 +3764,7 @@ export function StatsPage({
                 {cleanSheetLeaderboard.map((p, idx) => (
                   <tr key={p.name + "-cs"}>
                     <td>{idx + 1}</td>
-                    <td>{p.displayName || p.name}</td>
+                    <td><PlayerTableIdentity name={p.name} label={p.displayName || p.name} image={getPlayerPhotoLikeCards(p.name)}/></td>
                     <td>
                       {p.teamName ? (
                         <StatsTeamBadge
