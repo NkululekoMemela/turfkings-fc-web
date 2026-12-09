@@ -6024,3 +6024,8 @@ exports.clubMerchants = require("./clubMerchantsHttp.cjs").clubMerchants;
 
 // Daily closing is also retried after midnight for completed late finishes.
 exports.closeClubMatchDays = onSchedule({region:REGION,schedule:"*/5 * * * *",timeZone:"Africa/Johannesburg",retryCount:3,timeoutSeconds:540},()=>require("./clubMatchDayClose.cjs").closeClubMatchDays(db));
+
+exports.clubAuthority=require("./clubAuthorityHttp.cjs").clubAuthority;
+exports.onClubAuthorityRequest=require("./clubAuthorityNotifications.cjs").buildHandler({db,region:REGION,sendBatch:options=>require("./notificationRuntime.cjs").reliableBatch({db,messaging:admin.messaging(),...options})});
+
+exports.remindClubAuthorityChecks=onSchedule({region:REGION,schedule:"* * * * *",timeZone:"Africa/Johannesburg",retryCount:3,timeoutSeconds:120},()=>require("./clubAuthorityReminders.cjs").deliverDue({db,sendBatch:options=>require("./notificationRuntime.cjs").reliableBatch({db,messaging:admin.messaging(),...options})}));

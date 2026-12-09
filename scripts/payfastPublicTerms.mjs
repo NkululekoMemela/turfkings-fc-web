@@ -1,12 +1,12 @@
 import {BOOKING_TERMS,getBookingTerms,BOOKING_TERMS_VERSION,BOOKING_SUPPORT} from '../src/legal/bookingTerms.js';
-import {LEGAL,OPERATOR} from '../src/legal/policies.js';
+import {publicLegalGroups,OPERATOR} from '../src/legal/policies.js';
 const escape=value=>String(value??'').replace(/[&<>"']/g,char=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[char]));
 const anchor=title=>title.toLowerCase().replace(/[^a-z0-9]+/g,'-').replace(/^-|-$/g,'');
 export function publicTermsPage(){
  const renderSections=terms=>terms.map(([title,body])=>`<section id="${anchor(title)}"><h2>${escape(title)}</h2><p>${escape(body)}</p></section>`).join('\n');
  const sections=renderSections(BOOKING_TERMS);
  const openSections=renderSections(getBookingTerms(true));
- const privacy=Object.values(LEGAL).map(policy=>`<details><summary>${escape(policy.title)}</summary>${policy.sections.filter(section=>!BOOKING_TERMS.some(([title])=>title===section[0])).map(([title,body])=>`<h3>${escape(title)}</h3><p>${escape(body)}</p>`).join('')}</details>`).join('\n');
+ const privacy=publicLegalGroups().map(policy=>`<details><summary>${escape(policy.title)}</summary>${policy.sections.filter(section=>!BOOKING_TERMS.some(([title])=>title===section[0])).map(([title,body])=>`<h3>${escape(title)}</h3><p>${escape(body)}</p>`).join('')}</details>`).join('\n');
  return `<!doctype html>
 <html lang="en-ZA"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="description" content="FANM terms and conditions, refund, cancellation and delivery policies for football bookings in South Africa."><title>Terms, Refunds, Cancellation &amp; Delivery | 5 Asides Near Me</title><style>
 :root{color-scheme:dark;font-family:system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;background:#081221;color:#eaf4fa}*{box-sizing:border-box}body{margin:0;line-height:1.75}a{color:#8ce5c1;text-underline-offset:4px}header,main,footer{max-width:900px;margin:auto;padding:24px}header{padding-top:40px}header>a{font-weight:750;text-decoration:none}h1{font-size:clamp(1.8rem,5vw,2.7rem);line-height:1.2;margin:22px 0 14px}h2{font-size:1.15rem;margin-top:0}h3{font-size:1rem}p{margin:10px 0;color:#c8d9e5}nav{display:flex;flex-wrap:wrap;gap:10px;margin-top:22px}nav a{padding:9px 15px;background:#12302f;border:1px solid #60d9a83b;border-radius:12px;text-decoration:none;font-size:.9rem}section,details{padding:24px;margin-bottom:16px;border:1px solid #88b5c329;border-radius:18px;background:#102133;scroll-margin-top:20px}summary{cursor:pointer;font-weight:700}small{color:#a7c0cd}footer{padding-bottom:45px}.contact{background:#12302f}a:focus-visible,summary:focus-visible{outline:3px solid #8ce5c1;outline-offset:5px}@media(max-width:500px){header,main,footer{padding:20px}section,details{padding:18px}}

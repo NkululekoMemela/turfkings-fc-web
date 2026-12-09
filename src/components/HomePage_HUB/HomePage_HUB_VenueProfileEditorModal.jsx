@@ -71,6 +71,7 @@ function getDraftFromClub(club = {}, adminIdentity = {}) {
     operatingHours: source.operatingHours || source.schedule?.operatingHours || {},
     timezone: source.timezone || source.schedule?.timezone || "Africa/Johannesburg",
     websiteUrl: source.websiteUrl || source.website || "",
+    managementPhone: source.managementPhone || source.managerContact?.phoneNumber || source.managerContact?.whatsappNumber || "",
     playDay: source?.schedule?.playDay || source.playDay || parsedWeekly.playDay,
     playTime: source?.schedule?.playTime || source.playTime || parsedWeekly.playTime,
     playEndTime: source?.schedule?.playEndTime || source.playEndTime || "",

@@ -598,11 +598,15 @@ export async function createLeagueVenue({
   suburb = "",
   address = "",
   websiteUrl = "",
+  managementPhone = "",
   creatorRole,
 }) {
   const user = auth.currentUser;
   if (!user?.uid) throw new Error("Sign in before registering a league venue.");
 
+  const {normaliseManagementPhone}=await import("../../functions/fieldManagementPhone.mjs");
+  const verifiedPhone=normaliseManagementPhone(managementPhone);
+  if(!verifiedPhone)throw new Error("Enter the Field management phone number.");
   const venueName = clean(name);
   const venueCity = clean(city);
   const selectedRole = clean(creatorRole);
@@ -641,6 +645,7 @@ export async function createLeagueVenue({
       address: clean(address),
       country: "South Africa",
     },
+    managementPhone: verifiedPhone,
     websiteUrl: website,
     ownerUid: user.uid,
     createdByUid: user.uid,

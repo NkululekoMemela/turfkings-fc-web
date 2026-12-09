@@ -67,11 +67,30 @@ service cloud.firestore {
         );
     }
 
+    // Only the server can issue an independent Club-authority grant.
+    function confirmedClubCreator(clubId) {
+      let path = /databases/$(database)/documents/clubAuthorityGrants/$(request.auth.uid + "__" + clubId);
+      let grant = get(path).data;
+      return request.auth.token.email_verified == true && exists(path) && grant.status == "approved"
+        && grant.ownerUid == request.auth.uid && grant.clubId == clubId
+        && grant.clubName == request.resource.data.name
+        && (grant.method == "community" || (grant.method == "field"
+          && get(/databases/$(database)/documents/clubAuthorityVerifiers/$(grant.venueId)).data.status == "approved"
+          && get(/databases/$(database)/documents/clubAuthorityVerifiers/$(grant.venueId)).data.ownerUid
+            == get(/databases/$(database)/documents/leagueVenues/$(grant.venueId)).data.ownerUid
+          && get(/databases/$(database)/documents/clubAuthorityVerifiers/$(grant.venueId)).data.managementPhone
+            == get(/databases/$(database)/documents/leagueVenues/$(grant.venueId)).data.managementPhone
+          && get(/databases/$(database)/documents/leagueVenues/$(grant.venueId)).data.ownerUid != request.auth.uid
+          && get(/databases/$(database)/documents/leagueVenues/$(grant.venueId)).data.get("deleted",false) != true
+          && get(/databases/$(database)/documents/leagueVenues/$(grant.venueId)).data.get("status","") != "deleted"));
+    }
+
     match /clubs/{clubId} {
       allow read: if true;
 
       allow create: if isSignedIn()
         && !isCameraSession()
+        && confirmedClubCreator(clubId)
         && !request.resource.data.keys().hasAny(["organizationArchive", "deleted", "deletedAt", "deletedByUid", "deletedByEmail"])
         && request.resource.data.get("status", "") != "deleted"
         && request.resource.data.get("clubType", "community") == "community"
@@ -846,6 +865,7 @@ service cloud.firestore {
       allow create: if isSignedIn()
                     && !isCameraSession()
                     && request.resource.data.id == venueId
+                    && request.resource.data.get("managementPhone", "").matches('^\\+[1-9][0-9]{7,14}$')
                     && !exists(/databases/$(database)/documents/deletedFieldIds/$(venueId))
                     && !request.resource.data.keys().hasAny(["organizationArchive", "deleted", "deletedAt", "deletedByUid", "deletedByEmail"])
         && request.resource.data.get("status", "") != "deleted"
@@ -2102,8 +2122,18 @@ service cloud.firestore {
     match /clubMerchantConnections/{document=**} { allow read, write: if false; }
     match /clubMerchantAudit/{document=**} { allow read, write: if false; }
 
+    match /clubAuthorityRequests/{document=**} { allow read, write: if false; }
+    match /clubAuthorityGrants/{document=**} { allow read, write: if false; }
+    match /clubAuthorityVerifiers/{document=**} { allow read, write: if false; }
+    match /clubAuthorityInbox/{document=**} { allow read, write: if false; }
+    match /clubAuthorityCommunityInbox/{document=**} { allow read, write: if false; }
+    match /clubAuthorityAudit/{document=**} { allow read, write: if false; }
+    match /clubAuthorityReminders/{document=**} { allow read, write: if false; }
+    match /clubAuthorityLimits/{document=**} { allow read, write: if false; }
+
     match /{topLevel}/{document=**} {
-      allow read, write: if isSignedIn()
+      allow read, write: if !(topLevel in ["clubAuthorityReminders", "clubAuthorityRequests", "clubAuthorityGrants", "clubAuthorityVerifiers", "clubAuthorityInbox", "clubAuthorityCommunityInbox", "clubAuthorityAudit", "clubAuthorityLimits"])
+                         && isSignedIn()
                          && !isCameraSession()
                          && !(topLevel in ["kitShopProducts","kitShopConfig","kitShopOrders","kitShopCustomers"])
                          && !(topLevel in ["privateFieldClubChats","privateTeamChatAccess","privateTeamChats","notificationRegistrations","notificationOutbox","notificationReceipts","notificationDeliveries","newsStories","newsPolls"])
