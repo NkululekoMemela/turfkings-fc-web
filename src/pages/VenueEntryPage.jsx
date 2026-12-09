@@ -1,4 +1,4 @@
-import {ClubAuthorityInbox} from '../components/ClubAuthorityReview.jsx';
+import {ClubAuthorityReviewButton} from '../components/ClubAuthorityDialog.jsx';
 import {useLayoutEffect} from "react";
 import FieldResumeStatus from "../components/FieldResumeStatus.jsx";
 import {warmCrest} from "../core/crestImages.mjs";
@@ -5888,8 +5888,6 @@ export default function VenueEntryPage({
         />
       )}
       <FieldPageWarmup venue={venue} season={venueSeason} clubId={(isClubRepresentative || effectiveRole==="club_member")?enteredIdentity?.clubId||"":""} canManageBanking={!isReadOnlyFieldRole&&(isVenueOwner||hasActiveFieldRole)}/>
-      {fieldSessionChoice !== 'practice' && !isReadOnlyFieldRole && (isVenueOwner || effectiveRole === 'field_manager') &&
-        <ClubAuthorityInbox venueId={venue.id}/>}
       <VenueLandingPage
         fieldSettingsOnly={venuePage === "settings" && canAccessFieldSettings}
         onSettingsBack={() => setVenuePage("landing")}
@@ -5897,6 +5895,8 @@ export default function VenueEntryPage({
         onGoToSquads={() => setVenuePage("squads")}
         fieldDecisionControls={
           <>
+          {venuePage === "settings" && fieldSessionChoice !== "practice" && !isReadOnlyFieldRole && (isVenueOwner || effectiveRole === "field_manager") &&
+            <ClubAuthorityReviewButton venueId={venue.id}/>}
           {isVenueOwner && !isReadOnlyFieldRole && effectiveRole === "field_manager" && (
         <FieldDecisionReview
           venueId={venue.id} seasonId={venueSeason?.id}
