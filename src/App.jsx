@@ -1,4 +1,4 @@
-import {ClubAuthorityDesk} from './components/ClubAuthorityReview.jsx';
+import ClubAuthorityDialog from './components/ClubAuthorityDialog.jsx';
 import {buildDefaultParticipationEntries} from "../functions/clubMatchDayParticipation.mjs";
 import ClubMatchDaySummary from "./components/ClubMatchDaySummary.jsx";
 import {clubStartAvailability,clubDayNeedsAttention,clubScheduledDayEnd,clubResultDay,clubDayScoreRows,sastDay,clubOpenDayResults} from "../functions/clubMatchDayPolicy.mjs";
@@ -2592,6 +2592,7 @@ export default function App() {
 }
 
 function MainApp() {
+  const [authorityReview,setAuthorityReview]=useState(null);
   const shopReleased=useClubShopRelease();
   const [nearbyClubRequest, setNearbyClubRequest] = useState(false);
 
@@ -2987,9 +2988,15 @@ function MainApp() {
           }
           return;
         }
+        if(data.type==="field_club_verification"){
+          const venueId=String(data.venueId||"").trim();
+          if(!/^[A-Za-z0-9_-]{1,150}$/.test(venueId))return;
+          nativeStartupRoutedRef.current=true;setNativeStartupReady(true);setShowSessionSelector(false);
+          setAuthorityReview({venueId});return;
+        }
         if(data.type==="club_authority_update"){setPage(PAGE_HOME);return;}
         if(data.type==="field_live_score"&&fieldRefereeLockedRef.current){setFieldNavTarget({page:"live",id:Date.now()});return;}
-        if (data.type === "field_club_verification" || data.type === "field_live_score" || data.type === "field_season_celebration" || data.type === "field_audit" || data.type === "field_team_accepted" || data.type === "field_chat" || data.type === "field_club_chat" || data.type === "field_match_day_review" || data.type === "field_match_day_squads" ||
+        if (data.type === "field_live_score" || data.type === "field_season_celebration" || data.type === "field_audit" || data.type === "field_team_accepted" || data.type === "field_chat" || data.type === "field_club_chat" || data.type === "field_match_day_review" || data.type === "field_match_day_squads" ||
             data.type === "field_manager_approval" || data.type === "field_story" || data.type === "field_poll" || data.type === "field_winners_story_request") {
           const venueId = String(data.venueId || "").trim();
           if (!/^[A-Za-z0-9_-]{1,150}$/.test(venueId)) return;
@@ -8836,6 +8843,7 @@ function MainApp() {
         page === PAGE_LANDING ? (showExhibitionDesk ? "app-root--exhibition" : "app-root--landing") : ""
       } ${page === PAGE_VENUE_ENTRY ? "app-root--field" : ""}`}
     >
+      {authorityReview&&<ClubAuthorityDialog {...authorityReview} onClose={()=>setAuthorityReview(null)}/>}
       {[PAGE_LANDING, PAGE_MATCH_SIGNUP, PAGE_SQUADS, PAGE_FORMATIONS].includes(page) &&
         !isPracticeMode && canAccessMatchSignup && authUser?.uid && !showExhibitionDesk &&
         <ExhibitionPlayerNotice clubId={activeClubId} userId={authUser.uid}
@@ -10052,8 +10060,8 @@ function MainApp() {
       )}
 
       {page === PAGE_HOME && (<>
-        {!isPracticeMode && <ClubAuthorityDesk/>}
         <HomePage_HUB
+          onOpenVerificationDesk={()=>setAuthorityReview({platform:true})}
           isPracticeMode={isPracticeMode}
           onBackToWelcome={() => setPage(PAGE_WELCOME)}
           identity={identity}

@@ -480,6 +480,7 @@ export default function HomePage_HUB({
   isPracticeMode = false,
   onNavigateToEntryPage,
   onBackToWelcome,
+  onOpenVerificationDesk,
 }) {
   const [showTour, setShowTour] = React.useState(false);
   const [clubFeaturedVideos, setClubFeaturedVideos] = useState({});
@@ -2070,6 +2071,8 @@ export default function HomePage_HUB({
             <h2>Start with the right tour</h2>
             {isPlatformAdmin && <section className="hub-superuser-tools hub-tour-fanm" aria-label="FANM superuser tools">
               <p className="hub-tour-modal-kicker">FANM · Superuser</p>
+              {onOpenVerificationDesk&&<button type="button" className="hub-platform-view-button"
+                onClick={()=>{setShowTour(false);onOpenVerificationDesk();}}>Club verification</button>}
               <button type="button" className="hub-platform-view-button" aria-expanded={environmentToolsOpen}
                 onClick={() => setEnvironmentToolsOpen((value) => !value)}>Database environment</button>
               {environmentToolsOpen && <FirebaseEnvironmentControl user={currentUser} />}

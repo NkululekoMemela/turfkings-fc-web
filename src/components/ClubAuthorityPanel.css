@@ -3,3 +3,7 @@
 .authority-recognition{display:grid;grid-template-columns:auto 1fr;gap:7px 14px;padding:12px;border-radius:12px;background:#081a29;}.authority-recognition dt{font-size:11px;color:#a8c8d5;}.authority-recognition dd{margin:0;font-size:13px;font-weight:600;overflow-wrap:anywhere;}
 
 .authority-profile-photo{width:76px;height:76px;object-fit:cover;border-radius:50%;border:2px solid #80e4c6;display:block;margin:8px 0;}
+
+.authority-dialog-backdrop{position:fixed;inset:0;z-index:2147483000;background:#020b17bc;display:flex;align-items:center;justify-content:center;padding:16px;box-sizing:border-box;}
+.authority-dialog{position:relative;width:min(620px,100%);max-height:88dvh;overflow:auto;overscroll-behavior:contain;border:1px solid #80e4c64d;border-radius:20px;background:#0b1c30;color:#edf7fc;padding:16px;box-sizing:border-box;box-shadow:0 20px 70px #0009;}
+.authority-dialog-header{display:flex;align-items:center;justify-content:space-between;gap:12px;}.authority-dialog-header h2{margin:0;font-size:19px;}.authority-dialog-header button{border:1px solid #80e4c655;border-radius:20px;padding:8px 14px;background:#143b4c;color:#fff;cursor:pointer;}.authority-dialog .club-authority-panel{margin:12px 0 0;}
