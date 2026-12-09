@@ -1,5 +1,5 @@
 // Keep discovery complete; isolate frequently used HTTP targets on cold start.
-const targets={clubMerchants:"./clubMerchantsHttp.cjs",facebookReview:"./facebookReviewHttp.cjs",kitShop:"./kitShopHttp.cjs",companyClubs:"./companyClubsHttp.cjs",announceFieldPracticeSeason:"./fieldPracticeAnnouncementHttp.cjs"};
+const targets={clubAuthority:"./clubAuthorityHttp.cjs",clubMerchants:"./clubMerchantsHttp.cjs",facebookReview:"./facebookReviewHttp.cjs",kitShop:"./kitShopHttp.cjs",companyClubs:"./companyClubsHttp.cjs",announceFieldPracticeSeason:"./fieldPracticeAnnouncementHttp.cjs"};
 const target=process.env.FUNCTION_TARGET;
 function fieldLiveScore(){
   const {getApps,initializeApp}=require("firebase-admin/app");

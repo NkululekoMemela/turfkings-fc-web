@@ -1,3 +1,4 @@
+import {ClubAuthorityInbox} from '../components/ClubAuthorityReview.jsx';
 import {useLayoutEffect} from "react";
 import FieldResumeStatus from "../components/FieldResumeStatus.jsx";
 import {warmCrest} from "../core/crestImages.mjs";
@@ -5887,6 +5888,8 @@ export default function VenueEntryPage({
         />
       )}
       <FieldPageWarmup venue={venue} season={venueSeason} clubId={(isClubRepresentative || effectiveRole==="club_member")?enteredIdentity?.clubId||"":""} canManageBanking={!isReadOnlyFieldRole&&(isVenueOwner||hasActiveFieldRole)}/>
+      {fieldSessionChoice !== 'practice' && !isReadOnlyFieldRole && (isVenueOwner || effectiveRole === 'field_manager') &&
+        <ClubAuthorityInbox venueId={venue.id}/>}
       <VenueLandingPage
         fieldSettingsOnly={venuePage === "settings" && canAccessFieldSettings}
         onSettingsBack={() => setVenuePage("landing")}

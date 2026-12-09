@@ -171,6 +171,17 @@ service firebase.storage {
       allow delete: if assetFolder in ["branding","gallery"] && signedIn() && request.auth.token.get("cameraSession",false)==false && brandingAdministrator();
     }
 
+    // Applicant portraits before a Club record exists. Only the applicant may write.
+    match /clubAuthorityPhotos/{uid}/{fileName} {
+      allow read: if signedIn() && !isCameraSession() && request.auth.uid == uid;
+      allow create: if resource == null && signedIn() && !isCameraSession() && request.auth.uid == uid
+        && request.auth.token.email_verified == true
+        && request.resource.metadata.ownerUid == uid
+        && request.resource.contentType in ["image/jpeg","image/png","image/webp"]
+        && request.resource.size < 5 * 1024 * 1024;
+      allow update, delete: if false;
+    }
+
     // FIELD/VENUE BRANDING STORAGE
     //
     // Public read supports Field cards before sign-in.

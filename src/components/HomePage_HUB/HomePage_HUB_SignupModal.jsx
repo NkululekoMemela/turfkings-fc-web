@@ -6,7 +6,7 @@ import {merchantDraftError,merchantSubmission} from "../../core/clubMerchantRegi
 import {submitClubMerchant} from "../../storage/clubMerchantsGateway.js";
 import HomePage_HUB_ClubRegisterForm from "./HomePage_HUB_ClubRegisterForm";
 import HomePage_HUB_LogoGenerator from "./HomePage_HUB_LogoGenerator";
-import HomePage_HUB_CaptainVerification from "./HomePage_HUB_CaptainVerification";
+import ClubAuthorityPanel from "../ClubAuthorityPanel.jsx";
 import { slugifyClubName } from "../../core/homePageHubLogoUtils";
 import { auth } from "../../firebaseConfig";
 import {
@@ -52,7 +52,7 @@ export default function HomePage_HUB_SignupModal({
   const [createdClubPending,setCreatedClubPending] = useState(null);
   const [clubDraft, setClubDraft] = useState(INITIAL_CLUB_DRAFT);
   const [logoDraft, setLogoDraft] = useState({});
-  const [captainVerificationConfirmed, setCaptainVerificationConfirmed] = useState(false);
+  const [authorityReady, setAuthorityReady] = useState(false);
   const [bankingDraft, setBankingDraft] = useState({});
   const [submitting, setSubmitting] = useState(false);
   const [errorText, setErrorText] = useState("");
@@ -97,7 +97,7 @@ export default function HomePage_HUB_SignupModal({
       logoText: "TF",
     });
 
-    setCaptainVerificationConfirmed(true);
+    setAuthorityReady(false);
     setErrorText("");
   }
 
@@ -108,7 +108,7 @@ export default function HomePage_HUB_SignupModal({
     setStep(1);
     setErrorText("");
     setSubmitting(false);
-    setCaptainVerificationConfirmed(false);
+    setAuthorityReady(false);
     setPendingCreatedClubId("");
     setMediaSetupPending(false);
     setMerchantDraft({mode:"later"});
@@ -141,6 +141,8 @@ export default function HomePage_HUB_SignupModal({
       if (clubDraft.captainWhatsApp.trim().length > 20) return "WhatsApp number must be 20 characters or less.";
     }
 
+    if (stepNumber === 2 && !authorityReady) return "Your established Club needs independent confirmation before registration can finish. Request it in step 2.";
+
     if (stepNumber === 3) {
       if (
         !logoDraft?.logoFile &&
@@ -156,7 +158,7 @@ export default function HomePage_HUB_SignupModal({
   }
 
   function validateBeforeSubmit() {
-    return validateStep(1) || validateStep(3) || validateStep(4);
+    return validateStep(1) || validateStep(2) || validateStep(3) || validateStep(4);
   }
 
   function goToStep(nextStep) {
@@ -186,7 +188,7 @@ export default function HomePage_HUB_SignupModal({
 
     if (validationError) {
       setErrorText(validationError);
-      setStep(merchantDraftError(merchantDraft) ? 4 : 1);
+      setStep(!authorityReady ? 2 : merchantDraftError(merchantDraft) ? 4 : 1);
       return;
     }
 
@@ -201,11 +203,11 @@ export default function HomePage_HUB_SignupModal({
       const preparedClubDraft = {
         ...clubDraft,
         captainName: founderName,
-        captainVerificationStatus: captainVerificationConfirmed
-          ? "pending_whatsapp_admin_review"
+        captainVerificationStatus: authorityReady
+          ? "authority_confirmation_on_file"
           : "not_started",
-        captainVerificationMethod: "whatsapp_business_manual",
-        captainVerificationRequestedAtClient: captainVerificationConfirmed
+        captainVerificationMethod: "independent_club_authority",
+        captainVerificationRequestedAtClient: authorityReady
           ? new Date().toISOString()
           : "",
       };
@@ -337,12 +339,9 @@ export default function HomePage_HUB_SignupModal({
             ) : null}
 
             {step === 2 ? (
-              <HomePage_HUB_CaptainVerification
-                clubDraft={clubDraft}
-                onClubDraftChange={setClubDraft}
-                verificationConfirmed={captainVerificationConfirmed}
-                onVerificationConfirmed={setCaptainVerificationConfirmed}
-              />
+              <ClubAuthorityPanel clubId={clubId} clubName={clubDraft.clubName}
+                contactPhone={clubDraft.captainWhatsApp || ""} representativeName={`${clubDraft.founderFirstName || ''} ${clubDraft.founderSurname || ''}`.trim()}
+                onPhoto={url=>setClubDraft(old=>({...old,captainPhotoUrl:url}))} onApproved={setAuthorityReady}/>
             ) : null}
 
             {step === 3 ? (

@@ -42,6 +42,13 @@ async function operate({ db, user, body, now = Date.now() }) {
     const existing = (await tx.get(ref)).data();
     if (existing && existing.ownerUid !== user.uid) fail("This merchant connection needs a FANM review.", 409);
     if (body.action === "view") return { connection: summary(existing) };
+    const grant=(await tx.get(db.doc(`clubAuthorityGrants/${user.uid}__${clubId}`))).data();
+    if(grant?.status!=="approved"||grant.ownerUid!==user.uid||grant.clubName!==club.name)fail("Confirm your Club authority before submitting payment registration.",403);
+    if(grant.method==="field"){
+      const trust=(await tx.get(db.doc(`clubAuthorityVerifiers/${grant.venueId}`))).data(),venue=(await tx.get(db.doc(`leagueVenues/${grant.venueId}`))).data();
+      if(trust?.status!=="approved"||!venue||venue.deleted||venue.status==="deleted"||venue.ownerUid!==trust.ownerUid||venue.managementPhone!==trust.managementPhone||venue.ownerUid===user.uid)fail("Your Field verifier needs a fresh independent review.",403);
+    }
+
     if (existing?.requestHash === hash) return { connection: summary(existing) };
     if (existing && existing.status !== "pending_review") fail("This payment connection needs a verified change process.", 409);
     if ((existing?.revision || 0) !== revision) fail("The payment setup changed. Reopen it before submitting again.", 409);

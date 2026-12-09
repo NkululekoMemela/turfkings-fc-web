@@ -1,3 +1,4 @@
+import {ClubAuthorityDesk} from './components/ClubAuthorityReview.jsx';
 import {buildDefaultParticipationEntries} from "../functions/clubMatchDayParticipation.mjs";
 import ClubMatchDaySummary from "./components/ClubMatchDaySummary.jsx";
 import {clubStartAvailability,clubDayNeedsAttention,clubScheduledDayEnd,clubResultDay,clubDayScoreRows,sastDay,clubOpenDayResults} from "../functions/clubMatchDayPolicy.mjs";
@@ -2986,8 +2987,9 @@ function MainApp() {
           }
           return;
         }
+        if(data.type==="club_authority_update"){setPage(PAGE_HOME);return;}
         if(data.type==="field_live_score"&&fieldRefereeLockedRef.current){setFieldNavTarget({page:"live",id:Date.now()});return;}
-        if (data.type === "field_live_score" || data.type === "field_season_celebration" || data.type === "field_audit" || data.type === "field_team_accepted" || data.type === "field_chat" || data.type === "field_club_chat" || data.type === "field_match_day_review" || data.type === "field_match_day_squads" ||
+        if (data.type === "field_club_verification" || data.type === "field_live_score" || data.type === "field_season_celebration" || data.type === "field_audit" || data.type === "field_team_accepted" || data.type === "field_chat" || data.type === "field_club_chat" || data.type === "field_match_day_review" || data.type === "field_match_day_squads" ||
             data.type === "field_manager_approval" || data.type === "field_story" || data.type === "field_poll" || data.type === "field_winners_story_request") {
           const venueId = String(data.venueId || "").trim();
           if (!/^[A-Za-z0-9_-]{1,150}$/.test(venueId)) return;
@@ -10049,7 +10051,8 @@ function MainApp() {
         </>
       )}
 
-      {page === PAGE_HOME && (
+      {page === PAGE_HOME && (<>
+        {!isPracticeMode && <ClubAuthorityDesk/>}
         <HomePage_HUB
           isPracticeMode={isPracticeMode}
           onBackToWelcome={() => setPage(PAGE_WELCOME)}
@@ -10077,7 +10080,7 @@ function MainApp() {
             setPage(PAGE_ENTRY);
           }}
         />
-      )}
+      </>)}
 
       {page === PAGE_CLUB_CHAT && (
         <ClubChatPage

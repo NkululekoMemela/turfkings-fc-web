@@ -87,6 +87,9 @@ function installFieldLogoStudio(exportsObject, {admin, db, onRequest, region}) {
       const surname = input(draft.staffSurname);
       const email = input(draft.staffEmail, 160).toLowerCase();
       const whatsapp = input(draft.staffWhatsApp, 40);
+      const {normaliseManagementPhone}=await import("./fieldManagementPhone.mjs");
+      const managementPhone=normaliseManagementPhone(draft.managementPhone);
+      if(!managementPhone)fail("Enter the Field management phone number, including its country code.");
       const roles = ["field_manager", "assistant_manager", "field_assistant", "other_staff"];
       if (!name || !city || !firstName || !surname || !whatsapp || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || !roles.includes(draft.creatorRole)) fail("Complete the Field and staff details first.");
       const website = input(draft.websiteUrl, 300);
@@ -143,7 +146,7 @@ function installFieldLogoStudio(exportsObject, {admin, db, onRequest, region}) {
         createdByEmail: user.email || "", createdByName: user.name || `${firstName} ${surname}`,
         creatorRole: draft.creatorRole, adminUids: [user.uid], adminEmails: [String(user.email || email).toLowerCase()],
         location: {city, suburb: input(draft.suburb), address: input(draft.address, 300), province: input(draft.province), country, latitude, longitude, googlePlaceId: input(draft.googlePlaceId, 200)},
-        websiteUrl: website, managerContact: {firstName, surname, name: `${firstName} ${surname}`, email, whatsappNumber: whatsapp},
+        managementPhone, websiteUrl: website, managerContact: {firstName, surname, name: `${firstName} ${surname}`, email, whatsappNumber: whatsapp},
         branding: {logoUrl, carouselLogo: logo.uploadDataUrl && typeof logo.carouselLogo === "string" &&
           logo.carouselLogo.length <= 24000 && /^data:image\/webp;base64,[A-Za-z0-9+/=]+$/.test(logo.carouselLogo) ? logo.carouselLogo : "", accent: catalog.PALETTES[spec.palette][1], logoSource: logo.uploadDataUrl ? "uploaded_file" : stockId ? "exclusive_stock" : "local_designer", spec, stockId},
         logoUrl, image: logoUrl, visibility: {listed: true}, status: "active",
