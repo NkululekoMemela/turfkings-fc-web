@@ -1,3 +1,4 @@
+import {clubAuthorityRequest} from './clubAuthorityGateway.js';
 import {prepareLogoImage,prepareCarouselLogo} from "../core/prepareLogoImage.js";
 import {clubKitColours} from "../core/clubKitColours.mjs";
 // src/storage/homePageHubClubRepository.js
@@ -178,6 +179,9 @@ export async function createHomePageHubClub({
   if (!clubName) throw new Error("Club name is required.");
   if (!captainName) throw new Error("Captain name is required.");
   if (!captainEmail) throw new Error("Captain email is required.");
+
+  const authority = await clubAuthorityRequest({action:'status',clubId:safeClubId,clubName});
+  if (!authority.approved) throw new Error('Independent Club confirmation is required before registration.');
 
   const now = serverTimestamp();
 

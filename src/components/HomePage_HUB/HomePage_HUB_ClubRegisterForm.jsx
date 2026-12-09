@@ -315,6 +315,11 @@ export default function HomePage_HUB_ClubRegisterForm({
           />
         </label>
 
+        {isField&&<label className="hub-field"><span>Field management phone</span>
+          <input type="tel" value={clubDraft?.managementPhone || ''} maxLength={24}
+            placeholder="+27 21 123 4567" onChange={event=>updateField('managementPhone',event.target.value)}/>
+          <small>For Field management contact. Club confirmations are normally handled through app notifications.</small>
+        </label>}
         <label className="hub-field">
           <span>WhatsApp number</span>
 

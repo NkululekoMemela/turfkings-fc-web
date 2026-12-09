@@ -35,6 +35,12 @@ async function updateFieldProfile({body,user,admin,db,fail,replenish}) {
   const draft=body.draft || {},name=clean(draft.clubName || draft.name),city=clean(draft.city);
   if(!name || !city) fail("Field name and city are required.");
   const timing=scheduleFromDraft(draft,fail);
+  let managementPhone;
+  if(draft.managementPhone!==undefined){
+    const {normaliseManagementPhone}=await import("./fieldManagementPhone.mjs");
+    managementPhone=normaliseManagementPhone(draft.managementPhone);
+    if(!managementPhone)fail("Enter a reachable Field management phone number, including its country code.");
+  }
   let websiteUrl;
   if(draft.websiteUrl !== undefined) {
     const website=clean(draft.websiteUrl,500);
@@ -87,6 +93,7 @@ async function updateFieldProfile({body,user,admin,db,fail,replenish}) {
         location:{...(existing.location || {}),city,suburb:clean(draft.suburb),address:clean(draft.address,300),province:clean(draft.province),country:clean(draft.country)||"South Africa"},
         updatedAt:admin.firestore.FieldValue.serverTimestamp(),updatedByUid:user.uid};
       if(websiteUrl !== undefined) patch.websiteUrl=websiteUrl;
+      if(managementPhone !== undefined) patch.managementPhone=managementPhone;
       if(branding) {patch.branding={...(existing.branding || {}),...branding};patch.logoUrl=logoUrl;patch.image=logoUrl;}
       if(body.bankingDraft) {
         patch.banking={...(existing.banking || {})};

@@ -1,3 +1,4 @@
+import ClubAuthorityPanel from '../ClubAuthorityPanel.jsx';
 import ClubMerchantConnectionPanel from "./ClubMerchantConnectionPanel.jsx";
 import {auth} from "../../firebaseConfig.js";
 // src/components/HomePage_HUB/HomePage_HUB_ClubProfileEditorModal.jsx
@@ -255,7 +256,7 @@ export default function HomePage_HUB_ClubProfileEditorModal({
           <div className="hub-form-section">
             <h3>Review and save</h3>
             <p className="hub-muted">
-              Check your club details, captain WhatsApp confirmation and badge before saving.
+              Check your club details, authority confirmation and badge before saving.
             </p>
 
             <div className="hub-review-list">
@@ -278,6 +279,11 @@ export default function HomePage_HUB_ClubProfileEditorModal({
             </div>
           </div>
         ) : null}
+
+        {step === 4 && (club.raw || club).ownerUid === auth.currentUser?.uid &&
+          ((club.raw || club).clubType || 'community') === 'community' &&
+          <ClubAuthorityPanel clubId={clubId} clubName={clubDraft.clubName}
+            onPhoto={url=>setClubDraft(old=>({...old,captainPhotoUrl:url}))} contactPhone={clubDraft.captainWhatsApp || ""} representativeName={`${clubDraft.founderFirstName || ''} ${clubDraft.founderSurname || ''}`.trim()}/>}
 
         {step === 4 && (club.raw || club).ownerUid === auth.currentUser?.uid &&
           ((club.raw || club).clubType || "community") === "community" &&

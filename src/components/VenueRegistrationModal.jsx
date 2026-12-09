@@ -1,3 +1,4 @@
+import {normaliseManagementPhone} from '../../functions/fieldManagementPhone.mjs';
 import PremiumSelect from "./PremiumSelect.jsx";
 import {fieldHoursError} from "../core/fieldOperatingHours.mjs";
 import React, {
@@ -23,6 +24,7 @@ const INITIAL_DRAFT = {
   longitude: null,
   googlePlaceId: "",
   websiteUrl: "",
+  managementPhone: "",
   creatorRole: "",
   staffFirstName: "",
   staffSurname: "",
@@ -144,6 +146,8 @@ export default function VenueRegistrationModal({
       if (!draft.country.trim()) {
         return "Country is required.";
       }
+
+      if (!normaliseManagementPhone(draft.managementPhone)) return "Enter the Field management phone number, including its country code.";
 
       const website = draft.websiteUrl.trim();
 
@@ -436,6 +440,12 @@ export default function VenueRegistrationModal({
                 />
               </label>
 
+              <label className="hub-field hub-field--wide">
+                <span>Field management phone</span>
+                <input type="tel" value={draft.managementPhone} maxLength={24}
+                  placeholder="+27 21 123 4567" onChange={event=>updateField('managementPhone',event.target.value)}/>
+                <small>A reachable Field office or management number. Club confirmation normally arrives in the app; calls are a fallback.</small>
+              </label>
               <label className="hub-field hub-field--wide">
                 <span>Existing website</span>
                 <input

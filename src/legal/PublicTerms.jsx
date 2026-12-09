@@ -1,7 +1,7 @@
 import React from "react";
 import useClubShopRelease from "../hooks/useClubShopRelease.js";
 import { BOOKING_TERMS, getBookingTerms, BOOKING_TERMS_VERSION, BOOKING_SUPPORT } from "./bookingTerms.js";
-import { LEGAL } from "./policies.js";
+import { publicLegalGroups } from "./policies.js";
 
 export default function PublicTerms() {
   const terms=getBookingTerms(useClubShopRelease());
@@ -15,8 +15,8 @@ export default function PublicTerms() {
         <section key={title}><h2>{title}</h2><p>{detail}</p></section>
       ))}
       <p><a href={`mailto:${BOOKING_SUPPORT}`}>Contact 5 Asides Near Me support</a></p>
-      {Object.values(LEGAL).map(policy => (
-        <details key={policy.version}>
+      {publicLegalGroups().map(policy => (
+        <details key={policy.title}>
           <summary>{policy.title}</summary>
           {policy.sections.filter(section => !BOOKING_TERMS.includes(section)).map(([title, detail]) => (
             <section key={title}><h3>{title}</h3><p>{detail}</p></section>
