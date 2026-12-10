@@ -114,6 +114,7 @@ export default function VenueRegistrationModal({
         current.name ||
         place?.venueName ||
         "",
+      googleSearchText:place?.address||place?.venueName||"",
       address: place?.address || "",
       suburb: place?.suburb || "",
       city: place?.city || "",
@@ -139,6 +140,7 @@ export default function VenueRegistrationModal({
         return "Field/Venue name is required.";
       }
 
+      if(!draft.googlePlaceId||draft.latitude==null||draft.longitude==null||!draft.address.trim())return "Choose your Field’s exact address from Google suggestions.";
       if (!draft.city.trim()) {
         return "City is required.";
       }
@@ -349,12 +351,8 @@ export default function VenueRegistrationModal({
                 </small>
 
                 <HomePage_HUB_GoogleVenueInput
-                  value={draft.name}
-                  onTextChange={(value) => {
-                    if (!draft.name) {
-                      updateField("name", value);
-                    }
-                  }}
+                  value={draft.googleSearchText ?? draft.address ?? ""}
+                  onTextChange={value=>setDraft(current=>({...current,googleSearchText:value,googlePlaceId:"",latitude:null,longitude:null}))}
                   onPlaceSelected={selectGoogleVenue}
                 />
 

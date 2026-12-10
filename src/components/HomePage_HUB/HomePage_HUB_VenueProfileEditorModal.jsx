@@ -66,7 +66,7 @@ function getDraftFromClub(club = {}, adminIdentity = {}) {
     country: source?.locationDetails?.country || source.country || "South Africa",
     latitude: source?.locationDetails?.latitude ?? source.latitude ?? source?.geo?.lat ?? null,
     longitude: source?.locationDetails?.longitude ?? source.longitude ?? source?.geo?.lng ?? null,
-    googlePlaceId: source?.locationDetails?.placeId || source.googlePlaceId || "",
+    googlePlaceId: source?.locationDetails?.googlePlaceId || source?.locationDetails?.placeId || source.googlePlaceId || "",
     venueVerificationStatus: source?.locationDetails?.verificationStatus || "",
     operatingHours: source.operatingHours || source.schedule?.operatingHours || {},
     timezone: source.timezone || source.schedule?.timezone || "Africa/Johannesburg",

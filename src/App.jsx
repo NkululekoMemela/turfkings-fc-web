@@ -2988,7 +2988,8 @@ function MainApp() {
           }
           return;
         }
-        if(data.type==="field_club_verification"){
+        if(data.type==="field_club_verification"||data.type==="club_authority_review"){
+          if(data.type==="club_authority_review"){nativeStartupRoutedRef.current=true;setNativeStartupReady(true);setShowSessionSelector(false);setAuthorityReview({platform:true});return;}
           const venueId=String(data.venueId||"").trim();
           if(!/^[A-Za-z0-9_-]{1,150}$/.test(venueId))return;
           nativeStartupRoutedRef.current=true;setNativeStartupReady(true);setShowSessionSelector(false);
@@ -10566,6 +10567,7 @@ function MainApp() {
 
       {page === PAGE_SPECTATOR && (
         <SpectatorPage
+          playerPhotosByName={effectivePlayerPhotosByName}
           completedMatchView={selectedClubView?.match||null}
           teams={matchType === MATCH_TYPE.FRIENDLY ? getActiveFriendlyTeams(fiveVFiveTeams) : teams}
           currentMatchNo={activeMatchNo}

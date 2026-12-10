@@ -1,3 +1,5 @@
+import SpectatorScorerCard from '../components/SpectatorScorerCard.jsx';
+import {clipForGoal} from '../core/spectatorPlayerIdentity.mjs';
 import {clubViewerMatch,clubViewerSeconds} from "../core/clubCompletedMatchView.mjs";
 import FriendlyKitShield from "../components/FriendlyKitShield.jsx";
 import {clubFixtureHighlightMatchId,clipBelongsToLiveFixture} from "../core/liveFixtureClips.mjs";
@@ -13,7 +15,9 @@ import {
   getMatchDoc,
   getScopedMatchDoc,
 } from "../core/clubFirestorePaths";
-import { doc, onSnapshot } from "firebase/firestore";
+import { doc, onSnapshot, getDocs } from "firebase/firestore";
+import {getPlayerPhotosCollection} from "../core/clubFirestorePaths.js";
+import {indexPlayerPortraits} from "../core/playerPortrait.mjs";
 import { subscribeToMatchHighlights } from "../storage/VideoHighlightsRepository.js";
 
 // same helper used in LiveMatchPage (reimplemented here)
@@ -495,6 +499,11 @@ export function SpectatorPage(props) {
   const [matchReelIndex, setMatchReelIndex] = useState(0);
 
   const external = props.externalView;
+  const [fieldPlayerPhotos,setFieldPlayerPhotos]=useState({});
+  const photoClubIds=external&&!external.practice?[external.match?.teamAId,external.match?.teamBId].filter(id=>/^[A-Za-z0-9_-]{1,150}$/.test(String(id||""))).join('|'):'';
+  useEffect(()=>{let active=true;setFieldPlayerPhotos({});if(!photoClubIds)return;
+   Promise.all(photoClubIds.split('|').map(async id=>{try{const snapshot=await getDocs(getPlayerPhotosCollection(db,id));return [id,indexPlayerPortraits(snapshot.docs.map(doc=>({id:doc.id,data:doc.data()})))];}catch{return [id,{}];}})).then(rows=>{if(active)setFieldPlayerPhotos(Object.fromEntries(rows));});return()=>{active=false;};
+  },[photoClubIds]);
   const completedMatchView=props.completedMatchView||null;
   const displayMatchDoc = external ? external.match : clubViewerMatch({
     current:matchDoc,completed:completedMatchView||matchDaySnapshot,mode:expectedMatchType,
@@ -663,17 +672,17 @@ export function SpectatorPage(props) {
 
   const { goalsA, goalsB } = external?.scores || computedScores;
 
-  const teamAForDisplay = teamASnapshot || {
+  const teamAForDisplay = {...(props.teams||[]).find(team=>String(team.id)===String(teamAId)),...(teamASnapshot || {
     id: teamAId,
     label: teamALabel,
     name: teamALabel,
-  };
+  }),players:(props.teams||[]).find(team=>String(team.id)===String(teamAId))?.players||teamASnapshot?.players||[]};
 
-  const teamBForDisplay = teamBSnapshot || {
+  const teamBForDisplay = {...(props.teams||[]).find(team=>String(team.id)===String(teamBId)),...(teamBSnapshot || {
     id: teamBId,
     label: teamBLabel,
     name: teamBLabel,
-  };
+  }),players:(props.teams||[]).find(team=>String(team.id)===String(teamBId))?.players||teamBSnapshot?.players||[]};
 
   const standbyForDisplay = standbySnapshot || {
     id: standbyId,
@@ -919,33 +928,7 @@ export function SpectatorPage(props) {
                     textAlign: "left",
                   }}
                 >
-                  {goalEvents
-                    .filter((event) => event?.teamId === teamAId)
-                    .map((event, index) => (
-                      <div
-                        key={
-                          event.id ||
-                          `scorer-a-${event.timeSeconds}-${index}`
-                        }
-                        style={{
-                          fontSize: "0.82rem",
-                          lineHeight: 1.25,
-                        }}
-                      >
-                        <strong>
-                          ⚽ {displaySpectatorName(event.scorer)}
-                        </strong>{" "}
-                        <span className="muted">
-                          {formatSeconds(event.timeSeconds)}
-                        </span>
-                        {event.assist ? (
-                          <div className="muted small">
-                            Assist:{" "}
-                            {displaySpectatorName(event.assist)}
-                          </div>
-                        ) : null}
-                      </div>
-                    ))}
+                  {goalEvents.filter(event=>String(event.teamId)===String(teamAId)).map((event,index)=><SpectatorScorerCard key={event.id||`goal-a-${index}`} event={event} team={teamAForDisplay} photos={{...(fieldPlayerPhotos[teamAId]||{}),...(props.playerPhotosByName||{})}} clips={orderedMatchHighlights.filter(clip=>clipForGoal(clip,event))} name={displaySpectatorName} formatTime={formatSeconds}/>)}
                 </div>
 
                 <div
@@ -955,33 +938,7 @@ export function SpectatorPage(props) {
                     textAlign: "right",
                   }}
                 >
-                  {goalEvents
-                    .filter((event) => event?.teamId === teamBId)
-                    .map((event, index) => (
-                      <div
-                        key={
-                          event.id ||
-                          `scorer-b-${event.timeSeconds}-${index}`
-                        }
-                        style={{
-                          fontSize: "0.82rem",
-                          lineHeight: 1.25,
-                        }}
-                      >
-                        <strong>
-                          {displaySpectatorName(event.scorer)} ⚽
-                        </strong>{" "}
-                        <span className="muted">
-                          {formatSeconds(event.timeSeconds)}
-                        </span>
-                        {event.assist ? (
-                          <div className="muted small">
-                            Assist:{" "}
-                            {displaySpectatorName(event.assist)}
-                          </div>
-                        ) : null}
-                      </div>
-                    ))}
+                  {goalEvents.filter(event=>String(event.teamId)===String(teamBId)).map((event,index)=><SpectatorScorerCard key={event.id||`goal-b-${index}`} event={event} team={teamBForDisplay} photos={{...(fieldPlayerPhotos[teamBId]||{}),...(props.playerPhotosByName||{})}} clips={orderedMatchHighlights.filter(clip=>clipForGoal(clip,event))} name={displaySpectatorName} formatTime={formatSeconds} right/>)}
                 </div>
               </div>
             )}
@@ -1131,7 +1088,7 @@ export function SpectatorPage(props) {
                     }
                     muted
                     playsInline
-                    preload="auto"
+                    preload="metadata"
                     aria-hidden="true"
                     style={{
                       position: "absolute",
@@ -1226,7 +1183,7 @@ export function SpectatorPage(props) {
                       controls
                       autoPlay
                       playsInline
-                      preload="auto"
+                      preload="metadata"
                       onEnded={() => {
                         if (
                           matchReelIndex <

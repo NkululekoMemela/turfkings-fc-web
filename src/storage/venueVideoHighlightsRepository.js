@@ -461,7 +461,7 @@ export function subscribeToMatchHighlights({
           ).toLowerCase();
 
           const playableUrl = safeString(
-            item.videoUrl ||
+            item.playbackUrl || item.compressedUrl || item.transcodedUrl || item.videoUrl ||
               item.downloadUrl ||
               item.mediaUrl ||
               item.fileUrl ||

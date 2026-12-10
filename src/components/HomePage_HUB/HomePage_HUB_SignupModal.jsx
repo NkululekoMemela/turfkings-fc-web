@@ -1,6 +1,6 @@
 // src/components/HomePage_HUB/HomePage_HUB_SignupModal.jsx
 
-import React, { useMemo, useState } from "react";
+import React, { useMemo, useState, useEffect, useRef } from "react";
 import HomePage_HUB_MerchantRegistration from "./HomePage_HUB_MerchantRegistration.jsx";
 import {merchantDraftError,merchantSubmission} from "../../core/clubMerchantRegistration.mjs";
 import {submitClubMerchant} from "../../storage/clubMerchantsGateway.js";
@@ -58,6 +58,9 @@ export default function HomePage_HUB_SignupModal({
   const [errorText, setErrorText] = useState("");
   const [pendingCreatedClubId, setPendingCreatedClubId] = useState("");
   const [mediaSetupPending, setMediaSetupPending] = useState(false);
+  const contentRef=useRef(null);
+  useEffect(()=>{contentRef.current?.scrollTo?.({top:0,behavior:"instant"});},[step,mode]);
+  useEffect(()=>{if(errorText)contentRef.current?.querySelector(".hub-error-box")?.scrollIntoView?.({block:"nearest"});},[errorText]);
 
   const clubId = useMemo(
     () => slugifyClubName(clubDraft.clubId || clubDraft.clubName),
@@ -122,6 +125,7 @@ export default function HomePage_HUB_SignupModal({
       if (clubDraft.clubName.trim().length > 16) return "Club name must be 16 characters or less.";
       if (!clubId) return "Club ID could not be created from the club name.";
 
+      if (!clubDraft.googlePlaceId || clubDraft.latitude==null || clubDraft.longitude==null) return "Choose your exact address from Google suggestions so we can find nearby Fields.";
       if (!clubDraft.venueName?.trim()) return "Venue name is required.";
       if (!clubDraft.city?.trim()) return "City is required.";
       if (!clubDraft.country?.trim()) return "Country is required.";
@@ -141,7 +145,7 @@ export default function HomePage_HUB_SignupModal({
       if (clubDraft.captainWhatsApp.trim().length > 20) return "WhatsApp number must be 20 characters or less.";
     }
 
-    if (stepNumber === 2 && !authorityReady) return "Your established Club needs independent confirmation before registration can finish. Request it in step 2.";
+    if (stepNumber === 2 && !authorityReady) return "Choose your Field and send the identity-check request in step 2. You can finish setup while it is reviewed.";
 
     if (stepNumber === 3) {
       if (
@@ -204,9 +208,9 @@ export default function HomePage_HUB_SignupModal({
         ...clubDraft,
         captainName: founderName,
         captainVerificationStatus: authorityReady
-          ? "authority_confirmation_on_file"
+          ? "authority_request_sent"
           : "not_started",
-        captainVerificationMethod: "independent_club_authority",
+        captainVerificationMethod: "independent_review_requested",
         captainVerificationRequestedAtClient: authorityReady
           ? new Date().toISOString()
           : "",
@@ -330,7 +334,7 @@ export default function HomePage_HUB_SignupModal({
               ))}
             </div>
 
-            <div className="hub-signup-content">
+            <div className="hub-signup-content" ref={contentRef}>
             {step === 1 ? (
               <HomePage_HUB_ClubRegisterForm
                 clubDraft={clubDraft}
@@ -342,7 +346,7 @@ export default function HomePage_HUB_SignupModal({
             {step === 2 ? (
               <ClubAuthorityPanel clubId={clubId} clubName={clubDraft.clubName}
                 contactPhone={clubDraft.captainWhatsApp || ""} representativeName={`${clubDraft.founderFirstName || ''} ${clubDraft.founderSurname || ''}`.trim()}
-                onPhoto={url=>setClubDraft(old=>({...old,captainPhotoUrl:url}))} onApproved={setAuthorityReady}/>
+                onPhoto={url=>setClubDraft(old=>({...old,captainPhotoUrl:url}))} location={clubDraft.locationDetails||clubDraft} usualSlot={`${clubDraft.playDay||""} ${clubDraft.playTime||""}`.trim()} onSubmitted={()=>setStep(3)} onApproved={setAuthorityReady}/>
             ) : null}
 
             {step === 3 ? (
@@ -354,7 +358,7 @@ export default function HomePage_HUB_SignupModal({
             ) : null}
 
             {step === 4 ? <HomePage_HUB_MerchantRegistration
-              draft={merchantDraft} onChange={setMerchantDraft} disabled={submitting}
+              draft={{representativeName:`${clubDraft.founderFirstName||""} ${clubDraft.founderSurname||""}`.trim(),payfastEmail:clubDraft.captainEmail||"",...merchantDraft}} onChange={setMerchantDraft} disabled={submitting}
             /> : null}
 
             {errorText ? <div className="hub-error-box">{errorText}</div> : null}
@@ -381,7 +385,7 @@ export default function HomePage_HUB_SignupModal({
                   disabled={submitting || (step === 2 && !authorityReady)}
                   onClick={() => goToStep(Math.min(4, step + 1))}
                 >
-                  {step === 2 && !authorityReady ? "Awaiting verification" : "Continue"}
+                  {step === 2 && !authorityReady ? "Send request first" : "Continue"}
                 </button>
               ) : (
                 <button
