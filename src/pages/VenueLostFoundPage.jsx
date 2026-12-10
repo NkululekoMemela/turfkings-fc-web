@@ -171,7 +171,7 @@ export default function VenueLostFoundPage({
       <div className="lf-loading" role="status">
         <span aria-hidden="true">🔎</span>
         <div><strong>Lost & Found</strong><p className="muted small">
-          Opening your tickets…</p></div>
+          {error ? "Tickets could not be loaded. Please retry." : "Opening your tickets…"}</p></div>
       </div>
       {error && <button className="secondary-btn" disabled={busy}
         onClick={() => run("view")}>Retry</button>}
