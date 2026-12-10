@@ -17,7 +17,7 @@ test('Club authority workflow with real Firestore transactions',{skip:!enabled},
  await db.doc(`leagueVenues/${venueId}`).set({name:'Recognised Field',ownerUid:'manager',managementPhone:'+27211234567',status:'active'});
  t.beforeEach(async()=>{await db.doc('clubAuthorityLimits/applicant_2026-12-09').delete();});
  await t.test('new or self-appointed Fields cannot endorse Clubs',async()=>{
-  await assert.rejects(call(applicant,application),/not approved/);
+  await db.doc(`leagueVenues/${prefix}-untrusted-field`).set({name:'Unapproved Ground',ownerUid:'manager',managementPhone:'+27211234567'});const pending={...application,clubId:prefix+'-untrusted',venueId:prefix+'-untrusted-field'};await call(applicant,pending);const status=await call(applicant,{action:'status',clubId:pending.clubId,clubName:pending.clubName});assert.equal(status.approved,false);assert.equal(status.setupAllowed,true);
   await assert.rejects(call(manager,{action:'trustField',venueId,approve:true,independentCheck:true,note:'An applicant cannot confer trust on their own Field.'}),/review access/);
   await call(platform,{action:'trustField',venueId,approve:true,independentCheck:true,note:'Contacted the known operator using independently sourced municipal venue records.'});
  });
@@ -32,7 +32,7 @@ test('Club authority workflow with real Firestore transactions',{skip:!enabled},
  await t.test('request is durable and duplicate submit is idempotent',async()=>{
   await call(applicant,application);await call(applicant,application);
   const inbox=await call(manager,{action:'inbox',venueId});assert.equal(inbox.requests.length,1);assert.equal(inbox.requests[0].revision,1);assert.equal(inbox.requests[0].representativePhotoUrl,'https://example.test/portrait.jpg');
-  const status=await call(applicant,{action:'status',clubId,clubName:application.clubName});assert.equal(status.approved,false);
+  const status=await call(applicant,{action:'status',clubId,clubName:application.clubName});assert.equal(status.approved,false);assert.equal(status.setupAllowed,true);
  });
  await t.test('self approval, another user, referees and stale or incomplete decisions cannot approve',async()=>{
   await assert.rejects(call(applicant,decide),/cannot verify/);

@@ -47,8 +47,8 @@ export default function HomePage_HUB_ClubRegisterForm({
       city: place?.city || "",
       province: place?.province || clubDraft?.province || "",
       country: place?.country || "South Africa",
-      latitude: place?.latitude || null,
-      longitude: place?.longitude || null,
+      latitude: place?.latitude ?? null,
+      longitude: place?.longitude ?? null,
       googlePlaceId: place?.placeId || "",
       locationDetails: {
         venueName: place?.venueName || clubDraft?.venueName || "",
@@ -63,8 +63,8 @@ export default function HomePage_HUB_ClubRegisterForm({
         city: place?.city || "",
         province: place?.province || clubDraft?.province || "",
         country: place?.country || "South Africa",
-        latitude: place?.latitude || null,
-        longitude: place?.longitude || null,
+        latitude: place?.latitude ?? null,
+        longitude: place?.longitude ?? null,
         placeId: place?.placeId || "",
       },
     };
@@ -83,6 +83,9 @@ export default function HomePage_HUB_ClubRegisterForm({
       [field]: cleanValue,
     };
 
+    if(["venueName","address"].includes(field)){
+      nextDraft.googlePlaceId="";nextDraft.latitude=null;nextDraft.longitude=null;nextDraft.locationDetails={...(nextDraft.locationDetails||{}),latitude:null,longitude:null,placeId:""};
+    }
     const city = String(nextDraft.city || "").trim().toLowerCase();
     const province = String(nextDraft.province || "").trim().toLowerCase();
 
@@ -157,8 +160,7 @@ export default function HomePage_HUB_ClubRegisterForm({
         </label>
 
         <label className="hub-field hub-field--wide">
-          <span>Venue name</span>
-          <small className="hub-field-hint">Start with the venue name. Google venue search will plug in here.</small>
+          <span>{isField?"Field address":"Where your Club is based"}</span>
 
           <HomePage_HUB_GoogleVenueInput
             value={clubDraft?.venueName || ""}
@@ -166,17 +168,9 @@ export default function HomePage_HUB_ClubRegisterForm({
             onPlaceSelected={handleVenueSelected}
           />
 
-          {clubDraft?.latitude && clubDraft?.longitude ? (
-            <small className="hub-venue-verification-note hub-venue-verification-note--good">
-              {isField?"Location captured from Google. Confirm this is your Field.":"Location captured from Google. Please confirm this is the exact pitch or venue where your club plays."}
-            </small>
-          ) : (
-            <small className="hub-venue-verification-note">
-              Select the closest Google venue result so we can save the exact address and map coordinates.
-            </small>
-          )}
+          {clubDraft.latitude!=null&&clubDraft.longitude!=null&&<small className="hub-venue-verification-note hub-venue-verification-note--good">✓ {clubDraft.address}</small>}
         </label>
-<label className="hub-field">
+<details className="hub-field hub-field--wide"><summary>Address details</summary><div className="hub-form-grid"><label className="hub-field">
           <span>Suburb</span>
 
           <input
@@ -221,6 +215,7 @@ export default function HomePage_HUB_ClubRegisterForm({
           />
         </label>
 
+</div></details>
         {showPlaySchedule && <>
         <label className="hub-field">
           <span>Playing day</span>

@@ -23,14 +23,10 @@ function FixtureScore({fixture}) {
 export default function HighlightMatchFolders({fixtures=[],value='',onChange,kind='field',ownerId='',voting=true,compact=false}){
  if(value){
   const available=fixtures.filter(f=>f.clipCount>0);
-  const index=available.findIndex(f=>f.matchId===value);
-  const match=available[index];
+  const match=available.find(f=>f.matchId===value);
   return <section className="highlight-match-open">
-   <nav className="highlight-match-navigation" aria-label="Match navigation">
-    <button type="button" className="highlight-match-library" onClick={()=>onChange('')}><span aria-hidden="true">▦</span><span>Match collection<small>Choose another match</small></span><b aria-hidden="true">↗</b></button>
-    <div className="highlight-match-steppers"><button type="button" aria-label="Previous match" disabled={index<=0} onClick={()=>onChange(available[index-1].matchId)}>‹</button><span>{index>=0?index+1:'–'} / {available.length}</span><button type="button" aria-label="Next match" disabled={index<0||index>=available.length-1} onClick={()=>onChange(available[index+1].matchId)}>›</button></div>
-   </nav>
-   <div className="highlight-open-identity"><small>{match?.date||'Match highlights'}</small>{match&&<FixtureScore fixture={match}/>}{match&&voting&&ownerId&&<MatchVotingCountdown kind={kind} ownerId={ownerId} matchId={value}/>}</div>
+   <button type="button" className="highlight-match-back" onClick={()=>onChange('')}>‹ Matches</button>
+   {match&&<div className="highlight-open-identity"><FixtureScore fixture={match}/></div>}
   </section>;
  }
  return <section className="highlight-folders" aria-label="Matches with highlights">

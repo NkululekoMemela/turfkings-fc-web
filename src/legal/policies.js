@@ -13,7 +13,7 @@ export const PRIVACY_TERMS=[
  ['Security and communications','We use role-based access controls and investigate suspected misuse. Essential account, match and safety messages support the service. Acceptance does not subscribe you to marketing: promotional communications require a separate lawful basis and an available opt-out.'],
 ];
 const clubSpecific=[
- ['Club authority and verification','New Club registration requires independent confirmation that the Club already plays regularly and that the applicant is its recognised organiser. An independently approved Field manager normally receives an in-app request to confirm the playing relationship. FANM may alternatively record a verification call to the Field’s approved management number. Clubs using free community grounds may apply for FANM review through an independently checked league, association or municipal sports contact. Creating an application, sending a message or obtaining teammate votes does not itself verify authority.'],
+ ['Club authority and verification','Club setup can continue while the organiser’s identity check is pending. Pending setup does not mean the Club or organiser has been independently verified. An independently approved Field manager normally receives an in-app request to confirm the playing relationship. FANM may alternatively record a verification call to the Field’s approved management number. Clubs using free community grounds may apply for FANM review through an independently checked league, association or municipal sports contact. Creating an application, sending a message or obtaining teammate votes does not itself verify authority.'],
  ['Club responsibilities and payments','Club organisers manage signup, squads, communications and the accuracy of their information. Authority confirmation does not verify a bank account or enable payments. Payment-provider verification and the approved receiving-account process remain separate. Check the named supplier, full price and cancellation policy before paying.'],
 ];
 const fieldSpecific=[
@@ -21,7 +21,7 @@ const fieldSpecific=[
  ['Field confirmations and services','Only independently approved Field owners or active managers may confirm Club relationships they know. They must not verify themselves or a Club they represent. Confirmations record a playing relationship and recognised organiser, not financial approval. Fields must provide a reachable management phone number and keep it current. This supports independent checks and fallback calls; app notifications are the usual confirmation route. Fields remain responsible for their location, prices, availability and venue-specific booking terms.'],
 ];
 export const LEGAL={
- club:{version:'club-2026-12-09-1',title:'Club Terms of Service and Privacy Notice',sections:[...COMMON_TERMS,...clubSpecific,...BOOKING_TERMS,...PRIVACY_TERMS]},
+ club:{version:'club-2026-12-10-1',title:'Club Terms of Service and Privacy Notice',sections:[...COMMON_TERMS,...clubSpecific,...BOOKING_TERMS,...PRIVACY_TERMS]},
  field:{version:'field-2026-12-09-1',title:'Field Terms of Service and Privacy Notice',sections:[...COMMON_TERMS,...fieldSpecific,...BOOKING_TERMS,...PRIVACY_TERMS]},
 };
 // Public pages show shared text once. Each signed role agreement remains self-contained.

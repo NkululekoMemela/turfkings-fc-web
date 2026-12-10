@@ -1,6 +1,6 @@
 const test=require('node:test'),fs=require('node:fs'),path=require('node:path');
 const enabled=!!process.env.FIRESTORE_EMULATOR_HOST;
-test('Authority grants cannot be forged; new Club creation requires a live independent approval',{skip:!enabled},async()=>{
+test('Setup grants cannot be forged; pending setup never enables merchant payments',{skip:!enabled},async()=>{
  const {initializeTestEnvironment,assertFails,assertSucceeds}=require('@firebase/rules-unit-testing');
  const {doc,setDoc,getDoc}=require('firebase/firestore');
  const env=await initializeTestEnvironment({projectId:'demo-club-authority-rules',firestore:{rules:fs.readFileSync(path.resolve(__dirname,'../firestore.rules'),'utf8')}});
@@ -26,5 +26,8 @@ test('Authority grants cannot be forged; new Club creation requires a live indep
   await assertFails(setDoc(doc(client,'clubs','revoked-club'),club));
   await env.withSecurityRulesDisabled(async context=>{await setDoc(doc(context.firestore(),'clubAuthorityGrants','applicant__community-club'),{status:'approved',ownerUid:'applicant',clubId:'community-club',clubName:'Established FC',method:'community'});});
   await assertSucceeds(setDoc(doc(client,'clubs','community-club'),club));
+  await env.withSecurityRulesDisabled(async context=>{await setDoc(doc(context.firestore(),'clubAuthorityGrants','applicant__pending-club'),{status:'pending',setupAllowed:true,ownerUid:'applicant',clubId:'pending-club',clubName:'Established FC',method:'field',venueId:'unapproved'});});
+  await assertSucceeds(setDoc(doc(client,'clubs','pending-club'),club));
+  await assertFails(setDoc(doc(client,'clubMerchantConnections','pending-club'),{status:'active',paymentsEnabled:true}));
  }finally{await env.cleanup();}
 });

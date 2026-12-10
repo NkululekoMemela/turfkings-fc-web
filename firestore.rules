@@ -71,10 +71,10 @@ service cloud.firestore {
     function confirmedClubCreator(clubId) {
       let path = /databases/$(database)/documents/clubAuthorityGrants/$(request.auth.uid + "__" + clubId);
       let grant = get(path).data;
-      return request.auth.token.email_verified == true && exists(path) && grant.status == "approved"
+      return request.auth.token.email_verified == true && exists(path) && (grant.status == "approved" || (grant.status == "pending" && grant.get("setupAllowed",false) == true))
         && grant.ownerUid == request.auth.uid && grant.clubId == clubId
         && grant.clubName == request.resource.data.name
-        && (grant.method == "community" || (grant.method == "field"
+        && (grant.status == "pending" || grant.method == "community" || (grant.method == "field"
           && get(/databases/$(database)/documents/clubAuthorityVerifiers/$(grant.venueId)).data.status == "approved"
           && get(/databases/$(database)/documents/clubAuthorityVerifiers/$(grant.venueId)).data.ownerUid
             == get(/databases/$(database)/documents/leagueVenues/$(grant.venueId)).data.ownerUid

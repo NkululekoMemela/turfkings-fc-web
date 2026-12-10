@@ -89,8 +89,11 @@ async function updateFieldProfile({body,user,admin,db,fail,replenish}) {
         if(!stock.exists || stock.data().status!=="available") fail("That stock design was just claimed. Choose another.",409);
         pool=await replenish(tx,db,catalog,logo.stockId);
       }
+      const hasPoint=draft.latitude!=null&&draft.longitude!=null&&Number.isFinite(Number(draft.latitude))&&Number.isFinite(Number(draft.longitude))&&Math.abs(Number(draft.latitude))<=90&&Math.abs(Number(draft.longitude))<=180&&Boolean(clean(draft.googlePlaceId,200));
+      if(clean(draft.address,300)!==clean(existing.location?.address,300)&&!hasPoint)fail("Choose the changed address from Google suggestions.");
+      const point=hasPoint?{latitude:Number(draft.latitude),longitude:Number(draft.longitude),googlePlaceId:clean(draft.googlePlaceId,200)}:{};
       const patch={name,...timing,schedule:{...(existing.schedule || {}),...timing},
-        location:{...(existing.location || {}),city,suburb:clean(draft.suburb),address:clean(draft.address,300),province:clean(draft.province),country:clean(draft.country)||"South Africa"},
+        location:{...(existing.location || {}),...point,city,suburb:clean(draft.suburb),address:clean(draft.address,300),province:clean(draft.province),country:clean(draft.country)||"South Africa"},
         updatedAt:admin.firestore.FieldValue.serverTimestamp(),updatedByUid:user.uid};
       if(websiteUrl !== undefined) patch.websiteUrl=websiteUrl;
       if(managementPhone !== undefined) patch.managementPhone=managementPhone;
