@@ -273,7 +273,7 @@ export default function HomePage_HUB_SignupModal({
       }}
     >
       <section
-        className="hub-modal"
+        className="hub-modal hub-modal--club-signup"
         role="dialog"
         aria-modal="true"
         aria-label="Sign up free"
@@ -330,6 +330,7 @@ export default function HomePage_HUB_SignupModal({
               ))}
             </div>
 
+            <div className="hub-signup-content">
             {step === 1 ? (
               <HomePage_HUB_ClubRegisterForm
                 clubDraft={clubDraft}
@@ -358,6 +359,7 @@ export default function HomePage_HUB_SignupModal({
 
             {errorText ? <div className="hub-error-box">{errorText}</div> : null}
 
+            </div>
             <footer className="hub-modal__footer">
               <button
                 type="button"
@@ -376,10 +378,10 @@ export default function HomePage_HUB_SignupModal({
                 <button
                   type="button"
                   className="hub-primary-button"
-                  disabled={submitting}
+                  disabled={submitting || (step === 2 && !authorityReady)}
                   onClick={() => goToStep(Math.min(4, step + 1))}
                 >
-                  Continue
+                  {step === 2 && !authorityReady ? "Awaiting verification" : "Continue"}
                 </button>
               ) : (
                 <button
