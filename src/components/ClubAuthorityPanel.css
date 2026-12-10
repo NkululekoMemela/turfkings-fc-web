@@ -7,3 +7,17 @@
 .authority-dialog-backdrop{position:fixed;inset:0;z-index:2147483000;background:#020b17bc;display:flex;align-items:center;justify-content:center;padding:16px;box-sizing:border-box;}
 .authority-dialog{position:relative;width:min(620px,100%);max-height:88dvh;overflow:auto;overscroll-behavior:contain;border:1px solid #80e4c64d;border-radius:20px;background:#0b1c30;color:#edf7fc;padding:16px;box-sizing:border-box;box-shadow:0 20px 70px #0009;}
 .authority-dialog-header{display:flex;align-items:center;justify-content:space-between;gap:12px;}.authority-dialog-header h2{margin:0;font-size:19px;}.authority-dialog-header button{border:1px solid #80e4c655;border-radius:20px;padding:8px 14px;background:#143b4c;color:#fff;cursor:pointer;}.authority-dialog .club-authority-panel{margin:12px 0 0;}
+
+/* Keep the signup header and footer outside the scrolling form. */
+.hub-modal.hub-modal--club-signup{display:flex!important;flex-direction:column!important;overflow:hidden!important;max-height:calc(100dvh - 20px)!important;}
+.hub-modal--club-signup>.hub-modal__header,.hub-modal--club-signup>.hub-stepper,.hub-modal--club-signup>.hub-modal__footer{flex:none!important;position:static!important;}
+.hub-modal--club-signup .hub-signup-content{flex:1 1 auto;min-height:0;overflow-y:auto;overflow-x:hidden;padding:12px 16px 24px;scroll-padding:16px;overscroll-behavior:contain;}
+.hub-modal--club-signup .hub-signup-content>.club-authority-panel{margin:0;background:#eef7fa!important;border-color:#b3cbd6;}
+.hub-modal .club-authority-panel :is(h3,h4,p,label,small,dt,dd,strong,summary){color:#132c40!important;opacity:1!important;}
+.hub-modal .club-authority-panel :is(input:not([type=checkbox]),select,textarea){background:#fff!important;color:#10283b!important;border:1px solid #7898aa!important;color-scheme:light;opacity:1!important;min-height:44px;}
+.hub-modal .club-authority-panel select option{background:#fff;color:#10283b;}.hub-modal .club-authority-panel select option:disabled{color:#677d89;}
+.hub-modal .club-authority-panel button{background:#135568!important;color:#fff!important;border-color:#135568!important;min-height:44px;}
+.hub-modal .club-authority-panel [role=alert]{color:#9e202b!important;font-weight:650;}
+.hub-modal .club-authority-panel .authority-good{color:#075c40!important;font-weight:650;}
+.authority-dev-test{padding:12px;border:1px dashed #6398ab;border-radius:12px;background:#dff0f6;margin-top:16px;}.authority-dev-test p{font-size:13px;}
+.hub-modal--club-signup .hub-choice-grid{overflow-y:auto;min-height:0;}.hub-modal--club-signup button:disabled{cursor:not-allowed;opacity:.55!important;}

@@ -34,6 +34,7 @@ export async function lostFoundRequest(venueId, action, details = {}, signal) {
     if (error.name === "AbortError" && !signal?.aborted) {
       throw new Error("The Field service is taking longer than usual. Please retry.");
     }
+    if(error instanceof TypeError && /fetch|network|load/i.test(error.message||""))throw new Error("Lost & Found could not reach the server. Check your connection and retry. If other pages work, this service may need deployment.");
     throw error;
   } finally {
     window.clearTimeout(timeout);

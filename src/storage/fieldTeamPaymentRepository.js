@@ -50,6 +50,7 @@ async function performFieldTeamPaymentRequest(
         "The payment service is taking longer than usual. Refresh before retrying."
       );
     }
+    if(error instanceof TypeError && /fetch|network|load/i.test(error.message||""))throw new Error("Field payments could not reach the server. Check your connection and retry. If other pages work, this service may need deployment.");
     throw error;
   } finally {
     window.clearTimeout(timeout);

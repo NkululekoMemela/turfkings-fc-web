@@ -23,11 +23,17 @@ async function resolveApplicantPhoto(path,uid){
 async function operate({db,user,body,now=Date.now(),resolvePhoto=resolveApplicantPhoto}){
  if(!user?.uid||user.email_verified!==true||user.cameraSession===true)fail("Sign in with your verified account.",401);
  const action=body.action;
+ const canDevTest=db.projectId==="five-asides-near-me-staging"&&admin(user);
  const requestRef=clubId=>db.doc(`clubAuthorityRequests/${key(user.uid,clubId)}`);
  const read=async ref=>(await ref.get()).data();
  if(action==="fields"){
-  const approved=await db.collection("clubAuthorityVerifiers").where("status","==","approved").limit(100).get(),fields=[];
-  for(const item of approved.docs){const trust=item.data(),venue=await read(db.doc(`leagueVenues/${item.id}`));if(alive(venue)&&trust.ownerUid===venue.ownerUid&&trust.managementPhone===venue.managementPhone&&venue.ownerUid!==user.uid)fields.push({id:item.id,name:venue.name||venue.venueName||item.id});}
+  const [registered,approved]=await Promise.all([db.collection("leagueVenues").limit(100).get(),db.collection("clubAuthorityVerifiers").where("status","==","approved").limit(100).get()]);
+  const trusts=new Map(approved.docs.map(item=>[item.id,item.data()])),fields=[];
+  for(const item of registered.docs){const venue=item.data(),trust=trusts.get(item.id);if(!alive(venue)||!venue.ownerUid)continue;
+   const self=venue.ownerUid===user.uid,available=!self&&trust?.ownerUid===venue.ownerUid&&trust?.managementPhone===venue.managementPhone;
+   fields.push({id:item.id,name:venue.name||venue.venueName||item.id,available,reason:self?"You cannot verify your own Club":"Field management awaiting FANM approval"});
+  }
+  fields.sort((a,b)=>a.name.localeCompare(b.name));
   return {fields};
  }
  if(action==="status"){
@@ -38,7 +44,22 @@ async function operate({db,user,body,now=Date.now(),resolvePhoto=resolveApplican
    const trust=await read(db.doc(`clubAuthorityVerifiers/${grant.venueId}`)),venue=await read(db.doc(`leagueVenues/${grant.venueId}`));
    approved=trust?.status==="approved"&&alive(venue)&&venue.ownerUid===trust.ownerUid&&venue.managementPhone===trust.managementPhone&&trust.ownerUid!==user.uid;
   }
-  return {approved,request:request?{status:request.status,method:request.method,venueName:request.venueName,clubName:request.clubName,decisionNote:request.decisionNote||"",expiresAtMs:request.expiresAtMs,callbackRequestedAtMs:request.callbackRequestedAtMs||null,bookingName:request.bookingName||"",usualSlot:request.usualSlot||"",bookingReference:request.bookingReference||"",contactPhone:request.contactPhone||"",firstPlayed:request.firstPlayed,lastPlayed:request.lastPlayed,notes:request.notes}:null};
+  return {approved,canDevTest,devTest:grant?.devTest===true,request:request?{status:request.status,method:request.method,venueName:request.venueName,clubName:request.clubName,decisionNote:request.decisionNote||"",expiresAtMs:request.expiresAtMs,callbackRequestedAtMs:request.callbackRequestedAtMs||null,bookingName:request.bookingName||"",usualSlot:request.usualSlot||"",bookingReference:request.bookingReference||"",contactPhone:request.contactPhone||"",firstPlayed:request.firstPlayed,lastPlayed:request.lastPlayed,notes:request.notes}:null};
+ }
+ if(action==="devTest"){
+  if(!canDevTest)fail("DEV test approval is available only to the verified FANM operator on the staging database.",403);
+  const clubId=id(body.clubId),clubName=text(body.clubName,100),representativeName=text(body.representativeName,100);
+  if(clubName.length<2||representativeName.length<3)fail("Enter your Club and organiser names first.");
+  const representativePhotoUrl=await resolvePhoto(body.representativePhotoPath,user.uid);
+  return db.runTransaction(async tx=>{
+   const club=(await tx.get(db.doc(`clubs/${clubId}`))).data();
+   if(club&&club.ownerUid!==user.uid)fail("You can test only your own Club application.",403);
+   const ref=requestRef(clubId),prior=(await tx.get(ref)).data();
+   if(prior?.status==="pending")fail("Cancel the pending real verification request before using DEV test mode.");
+   const row={clubId,clubName,representativeName,representativePhotoUrl,ownerUid:user.uid,ownerEmail:user.email,status:"approved",method:"community",devTest:true,decisionNote:"DEV operator test. Not a real independent verification.",createdAtMs:now,expiresAtMs:now+14*86400000,revision:(prior?.revision||0)+1};
+   tx.set(ref,row);tx.set(db.doc(`clubAuthorityGrants/${key(user.uid,clubId)}`),{status:"approved",ownerUid:user.uid,clubId,clubName,method:"community",devTest:true,approvedAtMs:now,reviewerUid:user.uid,requestId:ref.id,revision:row.revision});
+   tx.create(db.collection("clubAuthorityAudit").doc(),{action:"dev_test_approved",actorUid:user.uid,requestId:ref.id,atMs:now});return {approved:true};
+  });
  }
  if(action==="request"){
   const clubId=id(body.clubId),clubName=text(body.clubName,100),representativeName=text(body.representativeName,100);
