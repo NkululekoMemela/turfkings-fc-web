@@ -90,6 +90,7 @@ function installFieldLogoStudio(exportsObject, {admin, db, onRequest, region}) {
       const {normaliseManagementPhone}=await import("./fieldManagementPhone.mjs");
       const managementPhone=normaliseManagementPhone(draft.managementPhone);
       if(!managementPhone)fail("Enter the Field management phone number, including its country code.");
+      if(!input(draft.googlePlaceId,200)||!input(draft.address,300)||draft.latitude==null||draft.longitude==null||!Number.isFinite(Number(draft.latitude))||!Number.isFinite(Number(draft.longitude)))fail("Choose the Field’s exact address from Google suggestions.");
       const roles = ["field_manager", "assistant_manager", "field_assistant", "other_staff"];
       if (!name || !city || !firstName || !surname || !whatsapp || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || !roles.includes(draft.creatorRole)) fail("Complete the Field and staff details first.");
       const website = input(draft.websiteUrl, 300);

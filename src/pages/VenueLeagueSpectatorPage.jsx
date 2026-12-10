@@ -84,7 +84,7 @@ export default function VenueLeagueSpectatorPage({venue, season = {}, teams = []
   const team = (side, id) => {
     const listed = (teams || []).find(entry => String(entry.id) === id);
     return {...listed, label: listed?.label || listed?.name || match[`team${side}Label`] || id,
-      ...match[`team${side}Snapshot`]};
+      ...match[`team${side}Snapshot`],players:match.paidSquads?.[id]||listed?.players||match[`team${side}Snapshot`]?.players||[]};
   };
   const phase = kind === "result" || match.timeUp ? "Full time"
     : kind === "upcoming" ? "Upcoming"
@@ -97,8 +97,8 @@ export default function VenueLeagueSpectatorPage({venue, season = {}, teams = []
       .map(f => Date.parse(/(?:Z|[+-]\d{2}:\d{2})$/i.test(f.scheduledLocal) ? f.scheduledLocal : f.scheduledLocal + "+02:00"))
       .filter(at => at >= now).sort((a,b) => a-b)[0];
     const next = Number.isFinite(nextAt) ? kickoff.format(nextAt) : "";
-    return <SpectatorPage key={fixtureId} onBack={onBack || onBackToLanding} nextMatchDaySchedule={next}
-      externalView={{match:{...match, teamAId:score.a, teamBId:score.b,
+    return <SpectatorPage key={fixtureId} teams={[team("A",score.a),team("B",score.b)]} onBack={onBack || onBackToLanding} nextMatchDaySchedule={next}
+      externalView={{practice:environment==="practice",match:{...match, teamAId:score.a, teamBId:score.b,
         teamASnapshot:team("A",score.a), teamBSnapshot:team("B",score.b),
         matchNumber:match.matchNumber || match.matchNo,
         finalSummary:{goalsA:score.goalsA,goalsB:score.goalsB},

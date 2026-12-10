@@ -283,7 +283,7 @@ export default function HomePage_HUB_ClubProfileEditorModal({
         {step === 4 && (club.raw || club).ownerUid === auth.currentUser?.uid &&
           ((club.raw || club).clubType || 'community') === 'community' &&
           <ClubAuthorityPanel clubId={clubId} clubName={clubDraft.clubName}
-            onPhoto={url=>setClubDraft(old=>({...old,captainPhotoUrl:url}))} contactPhone={clubDraft.captainWhatsApp || ""} representativeName={`${clubDraft.founderFirstName || ''} ${clubDraft.founderSurname || ''}`.trim()}/>}
+            location={clubDraft.locationDetails||clubDraft} onPhoto={url=>setClubDraft(old=>({...old,captainPhotoUrl:url}))} contactPhone={clubDraft.captainWhatsApp || ""} representativeName={`${clubDraft.founderFirstName || ''} ${clubDraft.founderSurname || ''}`.trim()}/>}
 
         {step === 4 && (club.raw || club).ownerUid === auth.currentUser?.uid &&
           ((club.raw || club).clubType || "community") === "community" &&

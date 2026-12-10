@@ -1,124 +1,41 @@
-import React, { useEffect, useRef, useState } from "react";
-
-const GOOGLE_PLACES_API_KEY = import.meta.env.VITE_GOOGLE_MAPS_API_KEY || "";
-
-let googlePlacesPromise = null;
-
-function loadGooglePlacesScript() {
-  if (!GOOGLE_PLACES_API_KEY) return Promise.resolve(false);
-  if (window.google?.maps?.places) return Promise.resolve(true);
-
-  if (!googlePlacesPromise) {
-    googlePlacesPromise = new Promise((resolve, reject) => {
-      const existing = document.querySelector("script[data-google-places='true']");
-      if (existing) {
-        existing.addEventListener("load", () => resolve(true));
-        existing.addEventListener("error", reject);
-        return;
-      }
-
-      const script = document.createElement("script");
-      script.src = `https://maps.googleapis.com/maps/api/js?key=${GOOGLE_PLACES_API_KEY}&libraries=places`;
-      script.async = true;
-      script.defer = true;
-      script.dataset.googlePlaces = "true";
-      script.onload = () => resolve(true);
-      script.onerror = reject;
-      document.head.appendChild(script);
-    });
-  }
-
-  return googlePlacesPromise;
+import React,{useEffect,useRef,useState} from 'react';
+const KEY=import.meta.env.VITE_GOOGLE_MAPS_API_KEY||'';
+let placesPromise=null;
+export function loadGooglePlaces(){
+ if(window.google?.maps?.places)return Promise.resolve(window.google.maps.places);
+ if(!KEY)return Promise.reject(Error('Address search needs the Google Maps key configured.'));
+ if(placesPromise)return placesPromise;
+ placesPromise=new Promise((resolve,reject)=>{
+  let script=document.querySelector('script[data-google-places="true"]'),owned=false;
+  const finish=()=>{clearTimeout(timer);script?.removeEventListener('load',loaded);script?.removeEventListener('error',failed);};
+  const loaded=()=>{finish();if(window.google?.maps?.places)resolve(window.google.maps.places);else reject(Error('Google address search could not start. Check Maps and Places access.'));};
+  const failed=()=>{finish();script?.remove();reject(Error('Address search could not connect. Check your connection, then retry.'));};
+  const timer=setTimeout(failed,12000);
+  if(!script){owned=true;script=document.createElement('script');script.src=`https://maps.googleapis.com/maps/api/js?key=${encodeURIComponent(KEY)}&libraries=places&v=weekly`;script.async=true;script.defer=true;script.dataset.googlePlaces='true';}
+  script.addEventListener('load',loaded,{once:true});script.addEventListener('error',failed,{once:true});if(owned)document.head.appendChild(script);
+ }).catch(error=>{placesPromise=null;throw error;});
+ return placesPromise;
 }
-
-function getAddressPart(place, type) {
-  const item = place?.address_components?.find((component) =>
-    component.types?.includes(type)
-  );
-  return item?.long_name || "";
-}
-
-export default function HomePage_HUB_GoogleVenueInput({
-  value = "",
-  onTextChange,
-  onPlaceSelected,
-}) {
-  const inputRef = useRef(null);
-  const [ready, setReady] = useState(false);
-
-  useEffect(() => {
-    let cancelled = false;
-
-    loadGooglePlacesScript()
-      .then((loaded) => {
-        if (!cancelled) setReady(Boolean(loaded));
-      })
-      .catch(() => {
-        if (!cancelled) setReady(false);
-      });
-
-    return () => {
-      cancelled = true;
-    };
-  }, []);
-
-  useEffect(() => {
-    if (!ready || !inputRef.current || !window.google?.maps?.places) return;
-
-    const autocomplete = new window.google.maps.places.Autocomplete(inputRef.current, {
-      fields: ["name", "formatted_address", "geometry", "address_components", "place_id"],
-      types: ["establishment", "geocode"],
-    });
-
-    const listener = autocomplete.addListener("place_changed", () => {
-      const place = autocomplete.getPlace();
-      const city =
-        getAddressPart(place, "locality") ||
-        getAddressPart(place, "postal_town") ||
-        getAddressPart(place, "administrative_area_level_2");
-
-      const suburb =
-        getAddressPart(place, "sublocality") ||
-        getAddressPart(place, "sublocality_level_1") ||
-        getAddressPart(place, "neighborhood");
-
-      const province =
-        getAddressPart(place, "administrative_area_level_1") ||
-        getAddressPart(place, "administrative_area_level_2");
-
-      const country = getAddressPart(place, "country");
-
-      onPlaceSelected?.({
-        venueName: place?.name || value,
-        address: place?.formatted_address || "",
-        suburb,
-        city,
-        province,
-        country,
-        placeId: place?.place_id || "",
-        latitude: place?.geometry?.location?.lat?.() || null,
-        longitude: place?.geometry?.location?.lng?.() || null,
-      });
-    });
-
-    return () => {
-      window.google?.maps?.event?.removeListener(listener);
-    };
-  }, [ready, onPlaceSelected, value]);
-
-  return (
-    <>
-      <input
-        ref={inputRef}
-        value={value}
-        onChange={(event) => onTextChange?.(event.target.value)}
-        placeholder="Search venue or type manually"
-      />
-      <small className="hub-field-hint">
-        {GOOGLE_PLACES_API_KEY
-          ? "Start typing a venue name and select the best match."
-          : "Google venue search is not connected yet. Manual typing still works."}
-      </small>
-    </>
-  );
+function part(components,type){const item=(components||[]).find(row=>row.types?.includes(type));return item?.long_name||item?.longText||'';}
+export default function HomePage_HUB_GoogleVenueInput({value='',onTextChange,onPlaceSelected}){
+ const input=useRef(null),host=useRef(null),callbacks=useRef({value,onTextChange,onPlaceSelected}),[error,setError]=useState(''),[ready,setReady]=useState(false),[modern,setModern]=useState(false),[retry,setRetry]=useState(0);
+ callbacks.current={value,onTextChange,onPlaceSelected};
+ useEffect(()=>{let active=true,listener,element,removeModern;setError('');setReady(false);
+  const select=place=>{
+   const location=place.geometry?.location||place.location,latitude=location?.lat?.(),longitude=location?.lng?.(),address=place.formatted_address||place.formattedAddress||'',components=place.address_components||place.addressComponents;
+   if(!Number.isFinite(latitude)||!Number.isFinite(longitude)||!address){setError('Choose a full address or venue from the suggestions.');return;}
+   callbacks.current.onPlaceSelected?.({venueName:place.name||place.displayName||address,address,suburb:part(components,'sublocality')||part(components,'sublocality_level_1')||part(components,'neighborhood'),city:part(components,'locality')||part(components,'postal_town')||part(components,'administrative_area_level_2'),province:part(components,'administrative_area_level_1'),country:part(components,'country'),placeId:place.place_id||place.id||'',latitude,longitude});setError('');
+  };
+  loadGooglePlaces().then(places=>{if(!active)return;
+   // Existing Maps customers keep the established widget; initialise once, never per keystroke.
+   if(places.Autocomplete){try{const widget=new places.Autocomplete(input.current,{fields:['name','formatted_address','geometry','address_components','place_id']});listener=widget.addListener('place_changed',()=>select(widget.getPlace()));setModern(false);setReady(true);return;}catch{/* New customers use the supported widget below. */}}
+   if(!places.PlaceAutocompleteElement)throw Error('Places autocomplete is unavailable for this Maps configuration.');
+   element=new places.PlaceAutocompleteElement();element.placeholder='Search your address or football venue';
+   const changed=async event=>{try{const place=event.placePrediction.toPlace();await place.fetchFields({fields:['displayName','formattedAddress','location','addressComponents']});if(active)select(place);}catch{if(active)setError('Could not read that address. Please choose it again.');}};
+   const failed=()=>active&&setError('Google rejected address search. Check that Places API (New), billing and app restrictions are configured.');
+   element.addEventListener('gmp-select',changed);element.addEventListener('gmp-error',failed);removeModern=()=>{element.removeEventListener('gmp-select',changed);element.removeEventListener('gmp-error',failed);element.remove();};host.current?.appendChild(element);setModern(true);setReady(true);
+  }).catch(problem=>active&&setError(problem.message));
+  return()=>{active=false;listener?.remove?.();removeModern?.();};
+ },[retry]);
+ return <div className="hub-google-address"><div ref={host}/><input ref={input} hidden={modern} value={value} onChange={event=>callbacks.current.onTextChange?.(event.target.value)} placeholder="Search your address or football venue" autoComplete="off" aria-label="Search address with Google"/>{modern&&value&&<small>Selected: {value}</small>}{error?<><small role="alert">{error}</small><button type="button" onClick={()=>setRetry(value=>value+1)}>Retry address search</button></>:<small className="hub-field-hint">{ready?'Choose a Google suggestion to save the exact location.':'Connecting address search…'}</small>}</div>;
 }

@@ -110,7 +110,7 @@ export function HighlightPlaybackProvider({children}){
     {slots.map((clip,slot)=><video key={slot} ref={node=>{decks.current[slot]=node;}}
      className="tkh-video" hidden={slot!==active} style={{display:slot===active?'block':'none'}}
      src={clip?.mediaUrl||undefined} poster={clip?.thumbnailUrl||clip?.posterUrl||clip?.previewImageUrl||undefined}
-     preload={clip?'auto':'none'} controls={slot===active} playsInline tabIndex={slot===active?0:-1}
+     preload={clip?(slot===active?'auto':'metadata'):'none'} controls={slot===active} playsInline tabIndex={slot===active?0:-1}
      onWaiting={()=>{if(slot===activeRef.current)setStatus('loading');}}
      onPlaying={()=>{if(slot===activeRef.current){setStatus('ready');if(selectedRef.current)selectedRef.current.played=true;}}}
      onPause={()=>{if(slot===activeRef.current)setStatus(value=>value==='ended'?'ended':'paused');}}
@@ -161,6 +161,6 @@ export function HighlightThumbnail({highlight,onWatched,onFinish,playerActions})
  {playerActions && playback?.actionSlot && playback.selectedAnchor && playback.selectedAnchor===anchor.current
   ? createPortal(playerActions,playback.actionSlot) : null}
  <button ref={anchor} type="button" className="fanm-clip-thumb" aria-label={`Watch ${highlight.playerName||"player"} ${highlight.normalizedType||"highlight"}. Hold for muted preview.`} onPointerDown={e=>{setNear(true);down(e);}} onPointerMove={e=>{if(point.current&&Math.hypot(e.clientX-point.current.x,e.clientY-point.current.y)>12){held.current=true;stop();}}} onPointerUp={stop} onPointerCancel={()=>{held.current=true;stop();}} onPointerLeave={stop} onContextMenu={e=>e.preventDefault()} onClick={e=>{if(held.current){e.preventDefault();held.current=false;return;}playback?.select(highlight,()=>onWatched?.(highlight),onFinish,e.currentTarget);}}>
-  <video ref={preview} className="fanm-clip-preview" src={near?highlight.mediaUrl:undefined} onLoadedMetadata={e=>{if(!highlight.thumbnailUrl&&!highlight.posterUrl&&!highlight.previewImageUrl&&Number.isFinite(e.currentTarget.duration)&&e.currentTarget.duration>.1)e.currentTarget.currentTime=.1;}} poster={poster||undefined} muted onVolumeChange={e=>{const element=e.currentTarget;if(!element.muted)element.muted=true;if(element.volume!==0)element.volume=0;}} playsInline preload="metadata" loop tabIndex={-1}/><span className="fanm-clip-overlay"><strong>{highlight.playerName||"Player"}</strong><span>{previewError||(previewing?"Muted preview":playback?.selectedUrl===highlight.mediaUrl?"Now selected":"▶ Tap to watch · Hold to preview")}</span></span>
+  <video ref={preview} className="fanm-clip-preview" src={near?highlight.mediaUrl:undefined} onLoadedMetadata={e=>{if(!highlight.thumbnailUrl&&!highlight.posterUrl&&!highlight.previewImageUrl&&Number.isFinite(e.currentTarget.duration)&&e.currentTarget.duration>.1)e.currentTarget.currentTime=.1;}} poster={poster||undefined} muted onVolumeChange={e=>{const element=e.currentTarget;if(!element.muted)element.muted=true;if(element.volume!==0)element.volume=0;}} playsInline preload={poster?"none":"metadata"} loop tabIndex={-1}/><span className="fanm-clip-overlay"><strong>{highlight.playerName||"Player"}</strong><span>{previewError||(previewing?"Muted preview":playback?.selectedUrl===highlight.mediaUrl?"Now selected":"▶ Tap to watch · Hold to preview")}</span></span>
  </button></>;
 }

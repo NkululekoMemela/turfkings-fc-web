@@ -160,7 +160,7 @@ function formatVotingDeadline(deadlineInput) {
 
 function getHighlightMediaUrl(highlight) {
   return (
-    highlight?.videoUrl ||
+    highlight?.playbackUrl || highlight?.compressedUrl || highlight?.transcodedUrl || highlight?.videoUrl ||
     highlight?.downloadUrl ||
     highlight?.mediaUrl ||
     highlight?.fileUrl ||
@@ -704,7 +704,6 @@ function HighlightCard({
   compactWinner = false,
 }) {
   const [showShareMenu, setShowShareMenu] = useState(false);
-  const [isExpanded, setIsExpanded] = useState(() => !isWatched);
   const [shareMenuPosition, setShareMenuPosition] = useState({
     top: 0,
     left: 0,
@@ -879,67 +878,9 @@ function HighlightCard({
         compactWinner ? "is-season-winner" : ""
       }`}
     >
-      {isWatched && !isExpanded ? (
-        <button
-          type="button"
-          className="tkh-watched-summary"
-          onClick={() => setIsExpanded(true)}
-          aria-label={`Open watched clip by ${
-            highlight.playerName || "player"
-          }`}
-        >
-          <span
-            className="tkh-watched-summary-preview"
-            aria-hidden="true"
-          >
-            {highlight.thumbnailUrl ||
-            highlight.posterUrl ||
-            highlight.previewImageUrl ? (
-              <img
-                src={
-                  highlight.thumbnailUrl ||
-                  highlight.posterUrl ||
-                  highlight.previewImageUrl
-                }
-                alt=""
-              />
-            ) : (
-              <video
-                src={highlight.mediaUrl}
-                preload="metadata"
-                muted
-                playsInline
-                tabIndex={-1}
-              />
-            )}
-            <span>▶</span>
-          </span>
-
-          <span className="tkh-watched-summary-copy">
-            <strong>
-              {String(highlight.playerName || "Player")
-                .trim()
-                .split(" ")[0]}
-            </strong>
-            <small>
-              Clip {feedPosition || 1} of {feedTotal || 1}
-              {" · "}
-              {typeBadgeLabel(highlight.normalizedType)}
-            </small>
-          </span>
-
-          <span className="tkh-watched-summary-likes">
-            ❤️ {Number(likeCount || 0)}
-          </span>
-
-          <span className="tkh-watched-summary-open">
-            Review
-          </span>
-        </button>
-      ) : (
-        <>
+      {<>
           <div className="fanm-clip-surface">
-      <HighlightThumbnail highlight={highlight} onWatched={onWatched} onFinish={()=>setIsExpanded(false)}
+      <HighlightThumbnail highlight={highlight} onWatched={onWatched} onFinish={()=>{}}
         playerActions={<>
           <button type="button" className="fanm-highlight-player-like" aria-pressed={isLiked}
             disabled={!eligibleForLike || !canLike}
@@ -958,6 +899,8 @@ function HighlightCard({
         </>}
       />
 
+      <span className="fanm-clip-number">Clip {feedPosition||1} / {feedTotal||1}</span>
+      {isWatched&&<span className="fanm-clip-viewed">Viewed ✓</span>}
       <span className="fanm-clip-type">{typeBadgeLabel(highlight.normalizedType)}</span>
       <ClipOptions title={`Clip options · ${highlight.playerName||"Player"}`} onClose={()=>setShowShareMenu(false)}>
       <div className="tkh-badge-row">
@@ -1207,7 +1150,7 @@ function HighlightCard({
       </div>
           </div>
         </>
-      )}
+      }
     </article>
   );
 }
@@ -5076,7 +5019,7 @@ export function VideoHighlightsPage({
 
         </div>
 
-        {(mainTab==='currentWeek'||mainTab==='throwback')&&<HighlightFilters type={selectedFilter} onType={setSelectedFilter} player={selectedPlayerFilter} onPlayer={setSelectedPlayerFilter} viewed={watchedFilter} onViewed={setWatchedFilter} review={selectedTab} onReview={setSelectedTab} moderator={isModerator} players={playerOptions} rejected={(mainTab === "throwback" ? throwbackHighlights : currentWeekHighlights).some(clip => clip.status === "rejected")}/>}
+        {!fixtureFilter&&(mainTab==='currentWeek'||mainTab==='throwback')&&<HighlightFilters type={selectedFilter} onType={setSelectedFilter} player={selectedPlayerFilter} onPlayer={setSelectedPlayerFilter} viewed={watchedFilter} onViewed={setWatchedFilter} review={selectedTab} onReview={setSelectedTab} moderator={isModerator} players={playerOptions} rejected={(mainTab === "throwback" ? throwbackHighlights : currentWeekHighlights).some(clip => clip.status === "rejected")}/>}
         {(mainTab==='currentWeek'||mainTab==='throwback')&&<>
           <HighlightGameNavigator fixtures={fixtureChoices} clips={categoryClips}
             value={fixtureFilter} onChange={setFixtureFilter}
@@ -5150,31 +5093,8 @@ export function VideoHighlightsPage({
             ) : (
               <div className="tkh-grid">
                 {visibleHighlights.map((highlight, index) => {
-                  const isThrowback =
-                    highlight.highlightEra === "throwback" ||
-                    highlight.isThrowback === true;
-
-                  const previous = visibleHighlights[index - 1];
-
-                  const previousWasThrowback =
-                    previous &&
-                    (previous.highlightEra === "throwback" ||
-                      previous.isThrowback === true);
-
-                  const shouldShowThrowbackDivider =
-                    isThrowback && !previousWasThrowback;
-
                   return (
                     <React.Fragment key={`${highlightFixtureId(highlight,UNASSIGNED_HIGHLIGHT_FIXTURE)}:${highlight.id}`}>
-                      {(!previous||highlightFixtureId(previous,UNASSIGNED_HIGHLIGHT_FIXTURE)!==highlightFixtureId(highlight,UNASSIGNED_HIGHLIGHT_FIXTURE))&&<h3 className="fanm-highlight-fixture-heading">{fixtureLabel(highlight)}</h3>}
-                      {shouldShowThrowbackDivider && (
-                        <div className="tkh-throwback-divider">
-                          <strong>Throwbacks ✨</strong>
-                          <span>
-                            Classic club memories, old rivalries, and nostalgic football moments.
-                          </span>
-                        </div>
-                      )}
 
                       <HighlightCard
                     key={highlight.id}

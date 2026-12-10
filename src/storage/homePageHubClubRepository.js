@@ -181,7 +181,7 @@ export async function createHomePageHubClub({
   if (!captainEmail) throw new Error("Captain email is required.");
 
   const authority = await clubAuthorityRequest({action:'status',clubId:safeClubId,clubName});
-  if (!authority.approved) throw new Error('Independent Club confirmation is required before registration.');
+  if (!authority.setupAllowed && !authority.approved) throw new Error('Send your identity-check request in step 2 before continuing.');
 
   const now = serverTimestamp();
 
@@ -283,8 +283,8 @@ export async function createHomePageHubClub({
     },
 
     geo: {
-      lat: null,
-      lng: null,
+      lat: clubDraft.latitude ?? null,
+      lng: clubDraft.longitude ?? null,
       searchableLocation: fullAddress || locationDisplay,
       source: "manual_text_pending_geocode",
       geocodeStatus: fullAddress || locationDisplay ? "pending" : "not_started",
@@ -298,6 +298,7 @@ export async function createHomePageHubClub({
       logoTransparentUrl: uploadedTransparentLogoUrlFromFile || uploadedLogoUrl,
     },
 
+    authorityStatus:authority.approved?"approved":"pending",
     status: "setup_pending",
     onboardingComplete: false,
     onboardingStep: "badge",

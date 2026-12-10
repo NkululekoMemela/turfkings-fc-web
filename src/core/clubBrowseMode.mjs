@@ -1,6 +1,7 @@
 // A Club and viewer scoped presentation choice. It never changes the Club's published mode.
 export function clubBrowseMode({published,choice,clubId,uid,canManage=false,fallback=published}){
- if(canManage||!clubId||!choice||choice.clubId!==clubId||(choice.uid??null)!==(uid??null)||choice.published!==published)return fallback;
+ if(canManage)return published;
+ if(!clubId||!choice||choice.clubId!==clubId||(choice.uid??null)!==(uid??null)||choice.published!==published)return fallback;
  return ['LEAGUE','FRIENDLY'].includes(choice.value)?choice.value:published;
 }
 
