@@ -32,7 +32,7 @@ function parseWeeklyPlayTime(value = "") {
 
 function getDraftFromClub(club = {}, adminIdentity = {}) {
   const raw = {...(club?.raw || {}), ...(club || {})};
-  const source = {...raw, locationDetails: raw.location || raw.locationDetails};
+  const source = {...raw, locationDetails: raw.location && typeof raw.location === "object" ? raw.location : raw.locationDetails || {}};
   const admin = adminIdentity || {};
   const weeklyPlayTime =
     source?.weeklyPlayTime ||
@@ -49,24 +49,24 @@ function getDraftFromClub(club = {}, adminIdentity = {}) {
     admin.displayName ||
     "";
   const captainParts = String(captainName || "").trim().split(/\s+/).filter(Boolean);
-  const city = source?.locationDetails?.city || source.city || "";
+  const city = source?.location?.city || source?.locationDetails?.city || source.city || "";
   const province =
-    source?.locationDetails?.province ||
+    source?.location?.province || source?.locationDetails?.province ||
     source.province ||
     (String(city).trim().toLowerCase() === "cape town" ? "Western Cape" : "");
 
   return {
     clubName: source.name || source.clubName || club.name || "",
     clubId: source.id || source.clubId || club.id || "",
-    venueName: source?.locationDetails?.venueName || source.venueName || "",
-    address: source?.locationDetails?.address || source.address || "",
-    suburb: source?.locationDetails?.suburb || source.area || source.suburb || club.area || "",
+    venueName: source?.location?.venueName || source?.locationDetails?.venueName || source.venueName || "",
+    address: source?.location?.address || source?.locationDetails?.address || source.address || "",
+    suburb: source?.location?.suburb || source?.locationDetails?.suburb || source.area || source.suburb || club.area || "",
     city,
     province,
-    country: source?.locationDetails?.country || source.country || "South Africa",
-    latitude: source?.locationDetails?.latitude ?? source.latitude ?? source?.geo?.lat ?? null,
-    longitude: source?.locationDetails?.longitude ?? source.longitude ?? source?.geo?.lng ?? null,
-    googlePlaceId: source?.locationDetails?.googlePlaceId || source?.locationDetails?.placeId || source.googlePlaceId || "",
+    country: source?.location?.country || source?.locationDetails?.country || source.country || "South Africa",
+    latitude: source?.location?.latitude ?? source?.locationDetails?.latitude ?? source.latitude ?? source?.geo?.lat ?? null,
+    longitude: source?.location?.longitude ?? source?.locationDetails?.longitude ?? source.longitude ?? source?.geo?.lng ?? null,
+    googlePlaceId: source?.location?.googlePlaceId || source?.locationDetails?.googlePlaceId || source?.locationDetails?.placeId || source.googlePlaceId || "",
     venueVerificationStatus: source?.locationDetails?.verificationStatus || "",
     operatingHours: source.operatingHours || source.schedule?.operatingHours || {},
     timezone: source.timezone || source.schedule?.timezone || "Africa/Johannesburg",

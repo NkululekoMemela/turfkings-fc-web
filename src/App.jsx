@@ -2999,7 +2999,7 @@ function MainApp() {
           return;
         }
         if(data.type==='highlight_comment'&&data.kind==='club'){
-          const discussion=await highlightDiscussionRequest({action:'list',kind:'club',ownerId:data.ownerId,matchId:data.matchId,clipId:data.clipId});
+          const discussion=await highlightDiscussionRequest({action:'list',includeClip:true,kind:'club',ownerId:data.ownerId,matchId:data.matchId,clipId:data.clipId});
           if(notificationEpoch!==nativeNotificationEpochRef.current||auth.currentUser?.uid!==notificationUid)return;
           sessionStorage.setItem('fanm-highlight-comment-focus',JSON.stringify({kind:'club',ownerId:data.ownerId,matchId:data.matchId,clipId:data.clipId}));
           setSelectedHomeClub(buildClubIdentity({id:data.ownerId}));setHighlightNightFocus(data.matchId);setHighlightNightMode(String(discussion.clip?.matchType||discussion.clip?.matchContext?.matchType||data.matchId).toUpperCase().includes('FRIENDLY')?MATCH_TYPE.FRIENDLY:MATCH_TYPE.LEAGUE);

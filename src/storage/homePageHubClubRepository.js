@@ -234,8 +234,8 @@ export async function createHomePageHubClub({
       province: cleanText(clubDraft.province),
       country: cleanText(clubDraft.country) || "South Africa",
       displayLocation: locationDisplay,
-      latitude: Number.isFinite(Number(clubDraft.latitude)) ? Number(clubDraft.latitude) : null,
-      longitude: Number.isFinite(Number(clubDraft.longitude)) ? Number(clubDraft.longitude) : null,
+      latitude: clubDraft.latitude != null && clubDraft.latitude !== "" && Number.isFinite(Number(clubDraft.latitude)) ? Number(clubDraft.latitude) : null,
+      longitude: clubDraft.longitude != null && clubDraft.longitude !== "" && Number.isFinite(Number(clubDraft.longitude)) ? Number(clubDraft.longitude) : null,
       placeId: cleanText(clubDraft.googlePlaceId || clubDraft.placeId),
       verificationStatus: cleanText(clubDraft.venueVerificationStatus) || "captain_confirmed_pending_review",
     },
@@ -515,8 +515,8 @@ export async function updateHomePageHubClub({
       province: cleanText(clubDraft.province),
       country: cleanText(clubDraft.country) || "South Africa",
       displayLocation: locationDisplay,
-      latitude: Number.isFinite(Number(clubDraft.latitude)) ? Number(clubDraft.latitude) : null,
-      longitude: Number.isFinite(Number(clubDraft.longitude)) ? Number(clubDraft.longitude) : null,
+      latitude: clubDraft.latitude != null && clubDraft.latitude !== "" && Number.isFinite(Number(clubDraft.latitude)) ? Number(clubDraft.latitude) : null,
+      longitude: clubDraft.longitude != null && clubDraft.longitude !== "" && Number.isFinite(Number(clubDraft.longitude)) ? Number(clubDraft.longitude) : null,
       placeId: cleanText(clubDraft.googlePlaceId || clubDraft.placeId),
       verificationStatus: cleanText(clubDraft.venueVerificationStatus) || "captain_confirmed_pending_review",
     },
@@ -543,6 +543,9 @@ export async function updateHomePageHubClub({
 
     updatedAt: now,
   };
+
+  payload.geo={lat:payload.locationDetails.latitude,lng:payload.locationDetails.longitude,searchableLocation:fullAddress||locationDisplay,source:payload.locationDetails.placeId?"google_selected":"manual_text_pending_geocode",geocodeStatus:payload.locationDetails.placeId?"selected":"pending"};
+  payload.address=payload.locationDetails.address;
 
   const hasSavedBadge = Boolean(
     uploadedLogoUrl || selectedGeneratedLogo
