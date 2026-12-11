@@ -1,19 +1,22 @@
+import HighlightComments from "./HighlightComments.jsx";
 import React,{createContext,useContext,useEffect,useLayoutEffect,useRef,useState,useCallback} from "react";
 import {createPortal,flushSync} from "react-dom";
 import {adjacentClip,allowsVideoWarmup} from "../core/highlightFeedPolicy.mjs";
 import "./HighlightPlayback.css";
 const Playback=createContext(null);
-export function HighlightPlaybackProvider({children}){
+export function HighlightPlaybackProvider({children,scope}){
  const [selected,setSelected]=useState(null),[minimized,setMinimized]=useState(false);
  const [slots,setSlots]=useState([null,null]),[active,setActive]=useState(0);
  const [status,setStatus]=useState('loading'),[actionSlot,setActionSlot]=useState(null);
  const [revision,setRevision]=useState(0);
  const registry=useRef(new Map()),decks=useRef([]),selectedRef=useRef(null),activeRef=useRef(0),slotsRef=useRef(slots);
+ const deckHost=useRef(null);
+ if(!deckHost.current&&typeof document!=='undefined')deckHost.current=document.createElement('div');
  const dialog=useRef(null),gesture=useRef(null),watched=useRef(new Map());
  const ordered=()=>[...registry.current.values()].map(read=>read()).filter(entry=>entry?.anchor?.isConnected)
   .sort((a,b)=>a.anchor===b.anchor?0:a.anchor.compareDocumentPosition(b.anchor)&4?-1:1);
  const finish=useCallback(()=>{
-  decks.current.forEach(node=>node?.pause());
+  decks.current.forEach(node=>node?.pause());deckHost.current?.remove();
   const entry=selectedRef.current;selectedRef.current=null;setSelected(null);setMinimized(false);
   if(entry?.played)watched.current.set(entry.anchor,entry);
   entry?.onFinish?.();
@@ -54,7 +57,13 @@ export function HighlightPlaybackProvider({children}){
   if(next)select(next.clip,next.onPlayed,next.onFinish,next.anchor);
  };
  useEffect(()=>{
-  if(!selected)return;
+  if(!selected){
+   if(!allowsVideoWarmup(navigator.connection))return;
+   const first=ordered().slice(0,2).map(entry=>entry.clip);
+   if(!first.length)return;
+   if(first.every((clip,index)=>clip?.mediaUrl===slotsRef.current[index]?.mediaUrl))return;
+   const updated=[first[0]||null,first[1]||null];slotsRef.current=updated;setSlots(updated);return;
+  }
   const next=!minimized&&allowsVideoWarmup(navigator.connection)
    ?adjacentClip(ordered(),selected.anchor,1)?.clip:null;
   const other=1-activeRef.current;
@@ -83,15 +92,25 @@ export function HighlightPlaybackProvider({children}){
  useEffect(()=>{
   const hide=()=>{if(document.hidden)decks.current.forEach(node=>node?.pause());};
   document.addEventListener('visibilitychange',hide);
-  return()=>{document.removeEventListener('visibilitychange',hide);decks.current.forEach(node=>node?.pause());};
+  return()=>{document.removeEventListener('visibilitychange',hide);decks.current.forEach(node=>node?.pause());deckHost.current?.remove();};
  },[]);
  const list=ordered(),index=list.findIndex(entry=>entry.anchor===selected?.anchor);
  const toggleSize=()=>{decks.current[activeRef.current]?.pause();setMinimized(value=>!value);};
  const clip=selected?.clip;
  const caption=clip?.fixtureLabel||clip?.matchLabel||clip?.matchContext?.label||
   (clip?.teamAName&&clip?.teamBName?`${clip.teamAName} vs ${clip.teamBName}`:'')||clip?.teamName||clip?.title||'Match highlights';
- return <Playback.Provider value={{select,register,selectedAnchor:selected?.anchor,selectedUrl:selected?.clip.mediaUrl||'',actionSlot}}>
+ return <Playback.Provider value={{scope,select,register,selectedAnchor:selected?.anchor,selectedUrl:selected?.clip.mediaUrl||'',actionSlot}}>
   {children}
+  {deckHost.current&&createPortal(<div className="fanm-reel-decks">    {slots.map((clip,slot)=><video key={slot} ref={node=>{decks.current[slot]=node;}}
+     className="tkh-video" hidden={slot!==active} style={{display:slot===active?'block':'none'}}
+     src={clip?.mediaUrl||undefined} poster={clip?.thumbnailUrl||clip?.posterUrl||clip?.previewImageUrl||undefined}
+     preload={clip?('auto'):'none'} controls={slot===active} playsInline tabIndex={slot===active?0:-1}
+     onWaiting={()=>{if(slot===activeRef.current)setStatus('loading');}}
+     onPlaying={()=>{if(slot===activeRef.current){setStatus('ready');if(selectedRef.current)selectedRef.current.played=true;}}}
+     onPause={()=>{if(slot===activeRef.current)setStatus(value=>value==='ended'?'ended':'paused');}}
+     onEnded={()=>{if(slot===activeRef.current)setStatus('ended');}}
+     onError={()=>{if(slot===activeRef.current&&clip)setStatus('error');}}/>) }
+</div>,deckHost.current)}
   {selected&&createPortal(<aside ref={dialog} className={`fanm-highlight-player fanm-reel-player ${minimized?'is-minimized':''}`}
    role={minimized?'region':'dialog'} aria-modal={minimized?undefined:true} aria-label="Highlight viewer">
    <div className="fanm-highlight-player-bar">
@@ -107,15 +126,7 @@ export function HighlightPlaybackProvider({children}){
     if(!start||!point)return;const dx=point.clientX-start.x,dy=point.clientY-start.y;
     if(Math.abs(dy)>75&&Math.abs(dy)>Math.abs(dx)*1.5)move(dy<0?1:-1);
    }}>
-    {slots.map((clip,slot)=><video key={slot} ref={node=>{decks.current[slot]=node;}}
-     className="tkh-video" hidden={slot!==active} style={{display:slot===active?'block':'none'}}
-     src={clip?.mediaUrl||undefined} poster={clip?.thumbnailUrl||clip?.posterUrl||clip?.previewImageUrl||undefined}
-     preload={clip?(slot===active?'auto':'metadata'):'none'} controls={slot===active} playsInline tabIndex={slot===active?0:-1}
-     onWaiting={()=>{if(slot===activeRef.current)setStatus('loading');}}
-     onPlaying={()=>{if(slot===activeRef.current){setStatus('ready');if(selectedRef.current)selectedRef.current.played=true;}}}
-     onPause={()=>{if(slot===activeRef.current)setStatus(value=>value==='ended'?'ended':'paused');}}
-     onEnded={()=>{if(slot===activeRef.current)setStatus('ended');}}
-     onError={()=>{if(slot===activeRef.current&&clip)setStatus('error');}}/>) }
+    <div className="fanm-reel-screen" ref={node=>{if(node&&deckHost.current)node.appendChild(deckHost.current);}}/>
     <div className="fanm-reel-status" role="status" aria-live="polite">
      {status==='loading'?'Loading video…':status==='ended'?'Clip finished. Like, comment, replay or swipe to the next clip.':status==='error'?'This clip could not load. Retry or move to the next clip.':''}
     </div>
@@ -126,6 +137,7 @@ export function HighlightPlaybackProvider({children}){
    </div>
    <div className="fanm-reel-caption"><strong>{caption}</strong><span>{selected.clip.normalizedType||'Highlight'} · Clip {Math.max(1,index+1)} of {Math.max(1,list.length)}</span></div>
    <div className="fanm-highlight-player-actions" ref={setActionSlot}/>
+   <HighlightComments key={clip?.clipId||clip?.id} scope={scope} highlight={clip||{}}/>
    <nav className="fanm-reel-navigation" aria-label="Browse clips">
     <button type="button" disabled={index<=0} onClick={()=>move(-1)}>↑ Previous</button>
     <span>Swipe ↑ next · ↓ previous</span>
@@ -150,7 +162,7 @@ export function HighlightThumbnail({highlight,onWatched,onFinish,playerActions})
     setNear(true);return;
   }
   setNear(false);
-  const observer=new IntersectionObserver(entries=>{if(entries.some(e=>e.isIntersecting)){setNear(true);observer.disconnect();}},{rootMargin:"350px"});
+  const observer=new IntersectionObserver(entries=>{if(entries.some(e=>e.isIntersecting)){setNear(true);observer.disconnect();}},{rootMargin:"140px"});
   observer.observe(node);return()=>observer.disconnect();
  },[highlight.mediaUrl]);
  const [previewing,setPreviewing]=useState(false),[previewError,setPreviewError]=useState("");
@@ -161,6 +173,8 @@ export function HighlightThumbnail({highlight,onWatched,onFinish,playerActions})
  {playerActions && playback?.actionSlot && playback.selectedAnchor && playback.selectedAnchor===anchor.current
   ? createPortal(playerActions,playback.actionSlot) : null}
  <button ref={anchor} type="button" className="fanm-clip-thumb" aria-label={`Watch ${highlight.playerName||"player"} ${highlight.normalizedType||"highlight"}. Hold for muted preview.`} onPointerDown={e=>{setNear(true);down(e);}} onPointerMove={e=>{if(point.current&&Math.hypot(e.clientX-point.current.x,e.clientY-point.current.y)>12){held.current=true;stop();}}} onPointerUp={stop} onPointerCancel={()=>{held.current=true;stop();}} onPointerLeave={stop} onContextMenu={e=>e.preventDefault()} onClick={e=>{if(held.current){e.preventDefault();held.current=false;return;}playback?.select(highlight,()=>onWatched?.(highlight),onFinish,e.currentTarget);}}>
-  <video ref={preview} className="fanm-clip-preview" src={near?highlight.mediaUrl:undefined} onLoadedMetadata={e=>{if(!highlight.thumbnailUrl&&!highlight.posterUrl&&!highlight.previewImageUrl&&Number.isFinite(e.currentTarget.duration)&&e.currentTarget.duration>.1)e.currentTarget.currentTime=.1;}} poster={poster||undefined} muted onVolumeChange={e=>{const element=e.currentTarget;if(!element.muted)element.muted=true;if(element.volume!==0)element.volume=0;}} playsInline preload={poster?"none":"metadata"} loop tabIndex={-1}/><span className="fanm-clip-overlay"><strong>{highlight.playerName||"Player"}</strong><span>{previewError||(previewing?"Muted preview":playback?.selectedUrl===highlight.mediaUrl?"Now selected":"▶ Tap to watch · Hold to preview")}</span></span>
+  <video ref={preview} className="fanm-clip-preview" src={near?highlight.mediaUrl:undefined} onLoadedMetadata={e=>{if(!highlight.thumbnailUrl&&!highlight.posterUrl&&!highlight.previewImageUrl&&Number.isFinite(e.currentTarget.duration)&&e.currentTarget.duration>.1)e.currentTarget.currentTime=.1;}} poster={poster||undefined} muted onVolumeChange={e=>{const element=e.currentTarget;if(!element.muted)element.muted=true;if(element.volume!==0)element.volume=0;}} playsInline preload={near?"metadata":"none"} loop tabIndex={-1}/><span className="fanm-clip-overlay"><strong>{highlight.playerName||"Player"}</strong><span>{previewError||(previewing?"Muted preview":playback?.selectedUrl===highlight.mediaUrl?"Now selected":"▶ Tap to watch · Hold to preview")}</span></span>
  </button></>;
 }
+
+export function HighlightDiscussion({highlight}){const playback=useContext(Playback);return <HighlightComments scope={playback?.scope} highlight={highlight}/>;}

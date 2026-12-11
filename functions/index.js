@@ -6029,3 +6029,9 @@ exports.clubAuthority=require("./clubAuthorityHttp.cjs").clubAuthority;
 exports.onClubAuthorityRequest=require("./clubAuthorityNotifications.cjs").buildHandler({db,region:REGION,sendBatch:options=>require("./notificationRuntime.cjs").reliableBatch({db,messaging:admin.messaging(),...options})});
 
 exports.remindClubAuthorityChecks=onSchedule({region:REGION,schedule:"* * * * *",timeZone:"Africa/Johannesburg",retryCount:3,timeoutSeconds:120},()=>require("./clubAuthorityReminders.cjs").deliverDue({db,sendBatch:options=>require("./notificationRuntime.cjs").reliableBatch({db,messaging:admin.messaging(),...options})}));
+
+exports.highlightDiscussion=require("./highlightDiscussion.cjs").highlightDiscussion;
+exports.onHighlightComment=require("./highlightDiscussion.cjs").onHighlightComment;
+exports.optimizeClubHighlight=require("./highlightMedia.cjs").optimizeClubHighlight;
+exports.optimizeFieldHighlight=require("./highlightMedia.cjs").optimizeFieldHighlight;
+exports.backfillHighlightMedia=require("./highlightMedia.cjs").backfillHighlightMedia;
