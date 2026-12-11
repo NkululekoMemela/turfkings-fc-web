@@ -25,19 +25,19 @@ async function publicImage(value){
  return `https://firebasestorage.googleapis.com/v0/b/${encodeURIComponent(bucket.name)}/o/${encodeURIComponent(file.name)}?alt=media&token=${encodeURIComponent(token.split(",")[0])}`;
 }
 async function senderPortrait(db,clubId,uid){
- if(!uid)return "";
+ if(!uid||!clubId)return "";
  try{
-  if(clubId){
-   const members=await db.collection(`clubs/${clubId}/members`).where("uid","==",uid).limit(2).get();
-   if(members.docs.length===1){
-    const member=members.docs[0].data();
-    if((member.status||"active")==="active"&&member.playerId){
-     const snap=await db.doc(`clubs/${clubId}/publicPlayerPhotos/${member.playerId}`).get();
-     const value=snap.data()?.photoData||snap.data()?.photoUrl||"";
-     if(https(value))return value;
-     return await publicImage(value);
-    }
-   }
+  const members=await db.collection(`clubs/${clubId}/members`).where("uid","==",uid).limit(2).get();
+  if(members.docs.length!==1)return "";
+  const member=members.docs[0].data();
+  if((member.status||"active")!=="active")return "";
+  const slug=value=>String(value||"").trim().toLowerCase().replace(/\s+/g,"_").replace(/[^a-z0-9_]/g,"");
+  const ids=[...new Set([member.playerId,slug(member.fullName),slug(member.shortName),slug(member.name)].filter(Boolean))];
+  for(const id of ids){
+   if(String(id).includes("/"))continue;
+   const snap=await db.doc(`clubs/${clubId}/publicPlayerPhotos/${id}`).get();
+   const value=snap.data()?.photoData||snap.data()?.photoUrl||"";
+   if(value){const url=await publicImage(value);if(url)return url;}
   }
   return "";
  }catch(error){console.warn("[Notification portrait] unavailable",error.code||error.name);return "";}

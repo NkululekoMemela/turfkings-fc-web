@@ -1,0 +1,56 @@
+/* More specific than the card's direct-child positioning rule. */
+.player-cards-page .player-card.fifa-card > button.player-card-download-badge {
+  position: absolute !important;
+  inset: auto .8rem 1rem auto !important;
+  width: 110px !important;
+  height: 110px !important;
+  min-width: 110px;
+  min-height: 110px;
+  z-index: 3 !important;
+  display: block;
+  flex: none;
+  padding: 0 !important;
+  margin: 0 !important;
+  background: transparent !important;
+  border: 0 !important;
+  border-radius: 50%;
+  box-shadow: none;
+  cursor: pointer;
+  transform-origin: center;
+  animation: fanm-card-badge-glow 6s ease-in-out infinite;
+  opacity: .85;
+}
+.player-card-download-badge .player-card-watermark-logo {
+  position: static !important;
+  width: 100% !important;
+  height: 100% !important;
+  display: block;
+  object-fit: contain;
+  pointer-events: none;
+  filter: grayscale(.1) brightness(1.1);
+}
+.player-card-download-badge:focus-visible { outline: 2px solid #fff0a8; outline-offset: 5px; }
+.player-card-download-badge:disabled { cursor: progress; }
+@keyframes fanm-card-badge-glow {
+  0%, 83%, 100% { transform: scale(1); filter: none; opacity: .85; box-shadow: none; }
+  88%, 96% {
+    transform: scale(1.09);
+    filter: brightness(2) drop-shadow(0 0 12px #ffe08a);
+    opacity: 1;
+    box-shadow: 0 0 0 2px #fff9df, 0 0 0 6px #ffd65a99, 0 0 26px #ffda6ee6;
+  }
+  92% { transform: scale(.98); filter: brightness(1.15); opacity: 1; box-shadow: 0 0 8px #ffd65a66; }
+}
+.fifa-card[data-exporting=true] { opacity: 1 !important; }
+.player-cards-page .fifa-card[data-exporting=true] > button.player-card-download-badge {
+  animation: none !important;
+  transform: none !important;
+  filter: none !important;
+  outline: none !important;
+  box-shadow: none !important;
+  opacity: .85 !important;
+}
+.fifa-card[data-exporting=true] .player-card-download-badge .player-card-watermark-logo { filter: none !important; }
+@media (prefers-reduced-motion: reduce) {
+  .player-cards-page .player-card.fifa-card > button.player-card-download-badge { animation: none; }
+}

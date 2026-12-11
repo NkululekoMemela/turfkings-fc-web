@@ -904,7 +904,7 @@ function HighlightCard({
 
       <span className="fanm-clip-number">Clip {feedPosition||1} / {feedTotal||1}</span>
       {isWatched&&<span className="fanm-clip-viewed">Viewed ✓</span>}
-      <span className="fanm-clip-type">{typeBadgeLabel(highlight.normalizedType)}</span>
+      <span className="fanm-clip-type">{typeBadgeLabel(highlight.normalizedType)}{highlight.playerName && highlight.playerName !== PENDING_PLAYER ? ` by ${highlight.playerName}` : ""}</span>
       <ClipOptions title={`Clip options · ${highlight.playerName||"Player"}`} onClose={()=>setShowShareMenu(false)}>
       <div className="tkh-badge-row">
 
@@ -1874,7 +1874,7 @@ export function VideoHighlightsPage({
     let cancelled=false,focus=null;
     try{focus=JSON.parse(sessionStorage.getItem('fanm-highlight-comment-focus')||'null');}catch{}
     if(!initialMatchFilter||focus?.kind!=='field'||focus?.ownerId!==activeClubId||focus?.matchId!==initialMatchFilter){setCommentFocusedClip(null);return;}
-    highlightDiscussionRequest({...focus,action:'list'}).then(result=>{
+    highlightDiscussionRequest({...focus,action:'list',includeClip:true}).then(result=>{
       if(!cancelled){setCommentFocusedClip(normalizeHighlight(result.clip));setMainTab('currentWeek');setFixtureFilter(initialMatchFilter);}
     }).catch(()=>{});
     return()=>{cancelled=true;};
@@ -3507,7 +3507,7 @@ export function VideoHighlightsPage({
   };
 
   return (
-    <HighlightPlaybackProvider scope={{kind:"field",ownerId:activeClubId}}><div className="page video-highlights-page">
+    <HighlightPlaybackProvider scope={{kind:"field",ownerId:activeClubId,canComment:canComment}}><div className="page video-highlights-page">
       <style>{`
         .video-highlights-page {
           padding-bottom: calc(92px + env(safe-area-inset-bottom, 0px));

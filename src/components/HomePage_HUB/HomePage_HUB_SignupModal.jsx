@@ -125,8 +125,7 @@ export default function HomePage_HUB_SignupModal({
       if (clubDraft.clubName.trim().length > 16) return "Club name must be 16 characters or less.";
       if (!clubId) return "Club ID could not be created from the club name.";
 
-      if (!clubDraft.googlePlaceId || clubDraft.latitude==null || clubDraft.longitude==null) return "Choose your exact address from Google suggestions so we can find nearby Fields.";
-      if (!clubDraft.venueName?.trim()) return "Venue name is required.";
+      if (!(clubDraft.address || clubDraft.venueName || "").trim()) return "Enter the address or location where your Club plays.";
       if (!clubDraft.city?.trim()) return "City is required.";
       if (!clubDraft.country?.trim()) return "Country is required.";
       if (!clubDraft.playDay?.trim()) return "Playing day is required.";

@@ -1,8 +1,10 @@
-import {auth,getActiveFirebaseFunctionsBaseUrl} from '../firebaseConfig.js';
+import {auth,activeFirebaseProjectId,getActiveFirebaseFunctionsBaseUrl} from '../firebaseConfig.js';
 export async function highlightDiscussionRequest(body){
- const user=auth.currentUser;if(!user?.uid||!user.emailVerified)throw Error('Sign in to join the banter.');
- const response=await fetch(`${getActiveFirebaseFunctionsBaseUrl({allowExplicit:false}).replace(/\/$/,'')}/highlightDiscussion`,{method:'POST',headers:{'Content-Type':'application/json',Authorization:`Bearer ${await user.getIdToken()}`},body:JSON.stringify(body),signal:AbortSignal.timeout(20000)});
- let result;try{result=await response.json();}catch{throw Error('Video comments are unavailable. Please try again.');}
- if(auth.currentUser?.uid!==user.uid)throw Error('Your account changed. Reopen this discussion.');
- if(!response.ok)throw Error(result.error||'Could not open video comments.');return result;
+ const user=auth.currentUser;if(!user?.uid||!user.emailVerified)throw Error('Sign in to comment.');
+ let response;
+ try{response=await fetch(`${getActiveFirebaseFunctionsBaseUrl({allowExplicit:false}).replace(/\/$/,'')}/highlightDiscussion`,{method:'POST',headers:{'Content-Type':'application/json',Authorization:`Bearer ${await user.getIdToken()}`},body:JSON.stringify(body),signal:AbortSignal.timeout(20000)});}
+ catch(error){console.warn("[Video comments] Connection failed",{project:activeFirebaseProjectId,code:error.name});throw Error("Comments could not connect. Check your connection and try again.");}
+ let result;try{result=await response.json();}catch{throw Error(`Comments are unavailable (${response.status}). Please try again shortly.`);}
+ if(auth.currentUser?.uid!==user.uid)throw Error('Your account changed. Reopen these comments.');
+ if(!response.ok)throw Error(result.error||'Could not open comments.');return result;
 }
