@@ -168,7 +168,7 @@ export default function HomePage_HUB_ClubRegisterForm({
             onPlaceSelected={handleVenueSelected}
           />
 
-          {clubDraft.latitude!=null&&clubDraft.longitude!=null&&<small className="hub-venue-verification-note hub-venue-verification-note--good">✓ {clubDraft.address}</small>}
+          {clubDraft.googlePlaceId&&clubDraft.latitude!=null&&clubDraft.longitude!=null&&<small className="hub-venue-verification-note hub-venue-verification-note--good">✓ {clubDraft.address}</small>}
         </label>
 <details className="hub-field hub-field--wide"><summary>Address details</summary><div className="hub-form-grid"><label className="hub-field">
           <span>Suburb</span>

@@ -5646,7 +5646,7 @@ export default function VenueEntryPage({
 
       return (
         <VenueLeagueVideoHighlightsPage
-          initialMatchFilter={videoFixtureFocus?videoMatchId:''}
+          initialMatchFilter={fieldNavTarget?.highlightMatchId||(videoFixtureFocus?videoMatchId:'')}
           fixtureOptions={videoFixtures}
           canModerate={isFieldAdministrator||(hasActiveFieldRole&&effectiveRole==='referee')}
           canComment={hasActiveFieldRole||isVenueOwner||['club_member','club_rep'].includes(effectiveRole)}
