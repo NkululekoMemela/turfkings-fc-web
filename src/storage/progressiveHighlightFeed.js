@@ -1,6 +1,6 @@
 import {collection,getDocs} from "firebase/firestore";
 import {ref,getDownloadURL} from "firebase/storage";
-import {db,storage} from "../firebaseConfig.js";
+import {db,storage,auth} from "../firebaseConfig.js";
 import {mapConcurrent} from "../core/highlightFeedPolicy.mjs";
 
 export function matchTime(match){
@@ -12,7 +12,7 @@ export function matchTime(match){
  const date=String(match.id).match(/20\d{2}-\d{2}-\d{2}/)?.[0];
  return date?Date.parse(date):Number(data.createdAtMs||0);
 }
-export async function loadProgressiveHighlights(scope,id,{onBatch=()=>{},isCancelled=()=>false}={}){
+async function readProgressiveHighlights(scope,id,{onBatch=()=>{},isCancelled=()=>false}={}){
  if(!['clubs','leagueVenues'].includes(scope)||!id)throw Error('Choose a Club or Field.');
  const parents=await getDocs(collection(db,scope,id,'video_highlights'));
  const matches=[...parents.docs].sort((a,b)=>matchTime(b)-matchTime(a)||b.id.localeCompare(a.id,undefined,{numeric:true}));
@@ -40,3 +40,15 @@ export async function loadProgressiveHighlights(scope,id,{onBatch=()=>{},isCance
  }
  return clips;
 }
+
+const feedCache=new Map();let lastUser='';
+export async function loadProgressiveHighlights(scope,id,options={}){
+ const uid=auth.currentUser?.uid||'';
+ if(lastUser!==uid){feedCache.clear();lastUser=uid;}
+ const key=JSON.stringify([db.app.options.projectId,uid,scope,id]),old=feedCache.get(key);
+ if(old&&Date.now()-old.at<60000){if(!options.isCancelled?.())options.onBatch?.(old.clips,{cached:true});return old.clips;}
+ const clips=await readProgressiveHighlights(scope,id,options);
+ if(auth.currentUser?.uid===uid&&!options.isCancelled?.())feedCache.set(key,{at:Date.now(),clips});
+ return clips;
+}
+export function invalidateHighlightFeed(){feedCache.clear();}

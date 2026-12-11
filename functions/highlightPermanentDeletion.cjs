@@ -67,11 +67,13 @@ async function removeClip(db,matchRef,clipId,context,{protectWinner=false}={}){
  const parentMedia=hasMedia(parent.data())&&(clipId===matchRef.id||parent.data()?.clipId===clipId);
  const versions=[raw,archive,...(parentMedia?[parent]:[])].filter(doc=>doc.exists).map(doc=>doc.data());
  const bucket=getStorage().bucket();
- const paths=[...new Set(versions.map(record=>storedPath(record,bucket.name)).filter(Boolean))];
+ const paths=[...new Set(versions.flatMap(record=>[storedPath(record,bucket.name),record.playbackStoragePath,record.posterStoragePath]).concat(['stream.mp4','poster.jpg'].map(file=>`${context.kind==='field'?'leagueVenues':'clubs'}/${context.ownerId}/video_highlights/${context.matchId}/derived/${clipId}/${file}`)).filter(Boolean))];
  // Validate every file before deleting any file or metadata.
  if(versions.length&&versions.some(record=>hasMedia(record)&&!storedPath(record,bucket.name)))
   throw Error('An older or external video has no supported stored file reference. Its metadata was kept.');
- for(const path of paths)if(!canonicalVideoPath(path,context))throw Error('The stored video path does not belong to this match. Metadata was kept.');
+ for(const path of paths)if(!canonicalVideoPath(path,context)&&!require('./highlightRetentionPolicy.cjs').canonicalDerivedPath(path,context,clipId))throw Error('The stored video path does not belong to this match. Metadata was kept.');
+ // Tombstone first: comment and processing transactions cannot recreate deleted media.
+ await matchRef.collection('deletions').doc(clipId).set({clipId,reason:'Video removed',at:FieldValue.serverTimestamp()},{merge:true});
  for(const path of paths)await bucket.file(path).delete({ignoreNotFound:true});
  await removeChatLinks(db,clipId,context,versions);
  for(;;){
@@ -79,6 +81,8 @@ async function removeClip(db,matchRef,clipId,context,{protectWinner=false}={}){
   if(!likes.docs.length)break;
   const batch=db.batch();for(const doc of likes.docs)batch.delete(doc.ref);await batch.commit();
  }
+ const thread=db.doc(`highlightThreads/${require('./highlightDiscussion.cjs').threadKey({...context,clipId})}`);
+ await db.recursiveDelete(thread);
  const batch=db.batch();
  for(const name of ['raw','archived','cleanup_queue'])batch.delete(matchRef.collection(name).doc(clipId));
  if(parentMedia)batch.update(matchRef,Object.fromEntries(mediaFields.map(key=>[key,FieldValue.delete()])));
@@ -126,7 +130,7 @@ async function closeWeek(db,matchRef,context,now=Date.now()){
   if(parent.data()?.weeklyVotingClosed===true)return;
   const clips=raw.docs.map(d=>({...d.data(),id:d.id,clipId:d.id})).filter(c=>!isMemory(c));
   if(!clips.length||weeklyDeadline(clips,parent.data())>now)return;
-  if(clips.length+archived.size>180)throw Error('This match requires paginated curation.');
+  if(clips.length+archived.size>450)throw Error('This match requires paginated curation.');
   const ballot=Object.fromEntries(votes.docs.map(d=>[d.id,d.data()]));
   const approved=clips.filter(c=>c.status==='approved'||c.status==='archived');
   const counts={},unique=new Set(),priority={};for(const like of likes.docs){const l=like.data();if(!l.clipId||!l.userId)continue;const key=l.userId+'~'+l.clipId;if(unique.has(key))continue;unique.add(key);counts[l.clipId]=(counts[l.clipId]||0)+1;if(l.isAdmin===true||l.isModerator===true){const t=Date.parse(l.createdAtISO||l.createdAt||'');if(Number.isFinite(t))priority[l.clipId]=Math.min(priority[l.clipId]??Infinity,t);}}
@@ -140,15 +144,26 @@ async function closeWeek(db,matchRef,context,now=Date.now()){
   }
   tx.set(matchRef,{weeklyVotingClosed:true,weeklyVotingClosedAt:FieldValue.serverTimestamp()},{merge:true});
  });
- // Legacy cleanup entries are no longer executed automatically. Moderators
- // can still permanently delete individual clips from the library.
+ await cleanupClosedWeek(db,matchRef,context,now);
 }
 
 exports.closeHighlightWeek=onRequest({region:'us-central1',invoker:'public',cors:true,timeoutSeconds:180},async(req,res)=>{
  if(req.method!=='POST')return res.status(405).json({error:'Use POST.'});
  try{const bearer=String(req.headers.authorization||'').match(/^Bearer (.+)$/)?.[1];if(!bearer)throw Error('Sign in first.');const user=await getAuth().verifyIdToken(bearer,true);if(!user.email_verified||user.cameraSession)throw Error('Use your verified administrator account.');const {kind,ownerId,matchId}=req.body||{};if(!['club','field'].includes(kind)||![ownerId,matchId].every(valid))throw Error('Invalid weekly highlight reference.');const db=getFirestore();await authorised(db,user,kind,ownerId);const ref=db.doc(`${kind==='field'?'leagueVenues':'clubs'}/${ownerId}/video_highlights/${matchId}`);const [raw,parent]=await Promise.all([ref.collection('raw').get(),ref.get()]);if(!parent.data()?.weeklyVotingClosed&&weeklyDeadline(raw.docs.map(d=>d.data()),parent.data())>Date.now())throw Error('Weekly voting is still open. Winners are selected after five days.');await closeWeek(db,ref,{kind,ownerId,matchId});return res.json({closed:true});}catch(e){return res.status(400).json({error:e.message||'Could not close weekly voting.'});}
 });
-exports.closeWeek=closeWeek;
+async function cleanupClosedWeek(db,matchRef,context,now=Date.now()){
+ const [parent,raw,archived]=await Promise.all([matchRef.get(),matchRef.collection('raw').get(),matchRef.collection('archived').get()]);
+ if(parent.data()?.weeklyVotingClosed!==true)return;
+ const clips=raw.docs.map(d=>({...d.data(),id:d.id}));
+ if(weeklyDeadline(clips,parent.data())>now)return;
+ const kept=new Set(archived.docs.map(d=>d.id));
+ for(const clip of clips){
+  if(kept.has(clip.id)||isMemory(clip)||clip.weeklyWinner||clip.seasonWinner||clip.retentionStatus==='season_winner')continue;
+  try{await removeClip(db,matchRef,clip.id,context,{protectWinner:true});}
+  catch(error){console.error('Weekly clip cleanup requires attention',matchRef.path,clip.id,error.message);}
+ }
+}
+exports.closeWeek=closeWeek;exports.cleanupClosedWeek=cleanupClosedWeek;exports.removeClip=removeClip;
 exports.processHighlightRetention=onSchedule({schedule:'every 30 minutes',region:'us-central1',timeoutSeconds:540,memory:'512MiB',maxInstances:1},async()=>{
  const db=getFirestore(),cursorRef=db.doc('systemJobs/highlightRetention'),cursor=(await cursorRef.get()).data()?.cursor;
  let query=db.collectionGroup('raw').orderBy(FieldPath.documentId()).limit(500);if(cursor)query=query.startAfter(db.doc(cursor));

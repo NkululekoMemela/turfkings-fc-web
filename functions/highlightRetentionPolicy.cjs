@@ -11,3 +11,5 @@ function canonicalVideoPath(path,{kind,ownerId,matchId}){
  return typeof path==='string'&&path.startsWith(`${root}/${ownerId}/video_highlights/${matchId}/raw/`)&&!path.includes('..')&&path.split('/').length===7;
 }
 module.exports={isMemory,weeklyDeadline,canonicalVideoPath};
+
+module.exports.canonicalDerivedPath=(path,{kind,ownerId,matchId},clipId)=>typeof path==='string'&&['stream.mp4','poster.jpg'].some(file=>path===`${kind==='field'?'leagueVenues':'clubs'}/${ownerId}/video_highlights/${matchId}/derived/${clipId}/${file}`);

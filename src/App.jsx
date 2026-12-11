@@ -1,3 +1,5 @@
+import {recentHighlightNight} from "./storage/recentHighlightNight.js";
+import {highlightDiscussionRequest} from "./storage/highlightDiscussionGateway.js";
 import ClubAuthorityDialog from './components/ClubAuthorityDialog.jsx';
 import {buildDefaultParticipationEntries} from "../functions/clubMatchDayParticipation.mjs";
 import ClubMatchDaySummary from "./components/ClubMatchDaySummary.jsx";
@@ -2799,6 +2801,9 @@ function MainApp() {
   ]);
 
   const activeClubId = activeClubIdentity.id;
+  const [highlightNightFocus,setHighlightNightFocus]=useState('');
+  const [highlightNightMode,setHighlightNightMode]=useState('');
+  useEffect(()=>{if(page!==PAGE_VIEW_HIGHLIGHTS){setHighlightNightFocus('');setHighlightNightMode('');}},[page]);
 
   // Returning native users resume Official football without another entry flow.
   useEffect(() => {
@@ -2837,7 +2842,7 @@ function MainApp() {
 
     let lastField='';try{lastField=localStorage.getItem(`fanm-last-field:${activeFirebaseProjectId}:${authUser.uid}`)||'';}catch{}
     if(/^[A-Za-z0-9_-]{1,150}$/.test(lastField)&&authUser.emailVerified){
-      import('firebase/firestore').then(async({getDoc,getDocFromCache,doc})=>{const ref=doc(db,'leagueVenues',lastField);let snapshot;try{snapshot=await getDocFromCache(ref);}catch{}if(!snapshot?.exists())snapshot=await Promise.race([getDoc(ref),new Promise((_,reject)=>setTimeout(()=>reject(Error('Field connection timed out.')),5000))]);if(auth.currentUser?.uid!==authUser.uid||nativeNotificationOpenedRef.current)return;if(snapshot.exists()&&!snapshot.data().deleted){setPortalOriginClubId('');setSelectedLeagueVenue({...snapshot.data(),id:snapshot.id});setPage(PAGE_VENUE_ENTRY);}else setPage(PAGE_ENTRY);}).catch(()=>{if(!nativeNotificationOpenedRef.current)setPage(PAGE_ENTRY);}).finally(()=>setNativeStartupReady(true));
+      import('firebase/firestore').then(async({getDoc,getDocFromCache,doc})=>{const ref=doc(db,'leagueVenues',lastField);let snapshot;try{snapshot=await getDocFromCache(ref);}catch{}if(!snapshot?.exists())snapshot=await Promise.race([getDoc(ref),new Promise((_,reject)=>setTimeout(()=>reject(Error('Field connection timed out.')),5000))]);if(auth.currentUser?.uid!==authUser.uid||nativeNotificationOpenedRef.current)return;if(snapshot.exists()&&!snapshot.data().deleted){setPortalOriginClubId('');setSelectedLeagueVenue({...snapshot.data(),id:snapshot.id});const night=await recentHighlightNight('field',lastField);if(auth.currentUser?.uid!==authUser.uid||nativeNotificationOpenedRef.current)return;if(night)setFieldNavTarget({page:'videos',highlightMatchId:night.matchId,id:Date.now()});setPage(PAGE_VENUE_ENTRY);}else setPage(PAGE_ENTRY);}).catch(()=>{if(!nativeNotificationOpenedRef.current)setPage(PAGE_ENTRY);}).finally(()=>setNativeStartupReady(true));
       return;
     }
 
@@ -2853,8 +2858,13 @@ function MainApp() {
     setShowSessionSelector(false);
     setEntryPageIntent(null);
 
-    setPage(PAGE_LANDING);
-    setNativeStartupReady(true);
+    const startupUid=authUser.uid;
+    recentHighlightNight('club',identity.clubId).then(night=>{
+      if(auth.currentUser?.uid!==startupUid||nativeNotificationOpenedRef.current)return;
+      if(night){setHighlightNightFocus(night.matchId);setHighlightNightMode(String(night.matchType).toUpperCase().includes('FRIENDLY')?MATCH_TYPE.FRIENDLY:MATCH_TYPE.LEAGUE);setPage(PAGE_VIEW_HIGHLIGHTS);}
+      else setPage(PAGE_LANDING);
+    }).finally(()=>setNativeStartupReady(true));
+
   }, [
     authLoading,
     authUser?.uid,
@@ -2988,6 +2998,14 @@ function MainApp() {
           }
           return;
         }
+        if(data.type==='highlight_comment'&&data.kind==='club'){
+          const discussion=await highlightDiscussionRequest({action:'list',includeClip:true,kind:'club',ownerId:data.ownerId,matchId:data.matchId,clipId:data.clipId});
+          if(notificationEpoch!==nativeNotificationEpochRef.current||auth.currentUser?.uid!==notificationUid)return;
+          sessionStorage.setItem('fanm-highlight-comment-focus',JSON.stringify({kind:'club',ownerId:data.ownerId,matchId:data.matchId,clipId:data.clipId}));
+          setSelectedHomeClub(buildClubIdentity({id:data.ownerId}));setHighlightNightFocus(data.matchId);setHighlightNightMode(String(discussion.clip?.matchType||discussion.clip?.matchContext?.matchType||data.matchId).toUpperCase().includes('FRIENDLY')?MATCH_TYPE.FRIENDLY:MATCH_TYPE.LEAGUE);
+          setSessionMode('official');writeSessionModeIntent('official');setShowSessionSelector(false);
+          nativeStartupRoutedRef.current=true;setNativeStartupReady(true);setPage(PAGE_VIEW_HIGHLIGHTS);return;
+        }
         if(data.type==="field_club_verification"||data.type==="club_authority_review"){
           if(data.type==="club_authority_review"){nativeStartupRoutedRef.current=true;setNativeStartupReady(true);setShowSessionSelector(false);setAuthorityReview({platform:true});return;}
           const venueId=String(data.venueId||"").trim();
@@ -2997,7 +3015,7 @@ function MainApp() {
         }
         if(data.type==="club_authority_update"){setPage(PAGE_HOME);return;}
         if(data.type==="field_live_score"&&fieldRefereeLockedRef.current){setFieldNavTarget({page:"live",id:Date.now()});return;}
-        if (data.type === "field_live_score" || data.type === "field_season_celebration" || data.type === "field_audit" || data.type === "field_team_accepted" || data.type === "field_chat" || data.type === "field_club_chat" || data.type === "field_match_day_review" || data.type === "field_match_day_squads" ||
+        if ((data.type === "highlight_comment"&&data.kind==='field') || data.type === "field_live_score" || data.type === "field_season_celebration" || data.type === "field_audit" || data.type === "field_team_accepted" || data.type === "field_chat" || data.type === "field_club_chat" || data.type === "field_match_day_review" || data.type === "field_match_day_squads" ||
             data.type === "field_manager_approval" || data.type === "field_story" || data.type === "field_poll" || data.type === "field_winners_story_request") {
           const venueId = String(data.venueId || "").trim();
           if (!/^[A-Za-z0-9_-]{1,150}$/.test(venueId)) return;
@@ -3026,8 +3044,10 @@ function MainApp() {
             setNativeStartupReady(true);
             setShowSessionSelector(false);
             setPortalOriginClubId("");
+            if(data.type==='highlight_comment')sessionStorage.setItem('fanm-highlight-comment-focus',JSON.stringify({kind:'field',ownerId:data.ownerId,matchId:data.matchId,clipId:data.clipId}));
             setFieldNavTarget({
-              page: data.type==="field_live_score" ? "liveSpectator" : data.type==="field_audit" ? "actionLog" : data.type==="field_season_celebration" ? "stats" : data.type==="field_match_day_squads" ? "squads" : ["field_chat","field_club_chat"].includes(data.type) ? "chat" : ["field_story","field_poll","field_winners_story_request"].includes(data.type) ? "news" : data.approvalKind === "banking_activation" ? "signup" : "landing",
+              highlightMatchId:data.type==='highlight_comment'?String(data.matchId||''):'',
+              page: data.type==='highlight_comment' ? 'videos' : data.type==="field_live_score" ? "liveSpectator" : data.type==="field_audit" ? "actionLog" : data.type==="field_season_celebration" ? "stats" : data.type==="field_match_day_squads" ? "squads" : ["field_chat","field_club_chat"].includes(data.type) ? "chat" : ["field_story","field_poll","field_winners_story_request"].includes(data.type) ? "news" : data.approvalKind === "banking_activation" ? "signup" : "landing",
               privateChat:data.type==="field_club_chat"?{clubId:String(data.clubId||""),openedAt:Date.now()}:null,
               entryRequest:!["field_story","field_poll"].includes(data.type)?{
                 kind:data.type==="field_live_score"?"live_score":"destination",fixtureId:String(data.fixtureId||""),seasonId:String(data.seasonId||""),
@@ -4465,7 +4485,7 @@ function MainApp() {
   const nextMatchReadiness=selectClubNextMatch({preferred:publishedMatchType,week:nextSignupWeek,
     liveMode:(isPracticeMode||isCompanyClub)?publishedMatchType:hasLiveMatch?(liveMatchDraft?.matchType||publishedMatchType):null});
   const effectiveNextMode=nextMatchReadiness.mode||publishedMatchType;
-  const browseMatchType=clubBrowseMode({published:publishedMatchType,choice:clubBrowseChoice,clubId:activeClubId,uid:authUser?.uid,canManage:isAdmin||isCaptain,fallback:effectiveNextMode});
+  const browseMatchType=(page===PAGE_VIEW_HIGHLIGHTS&&highlightNightMode)||clubBrowseMode({published:publishedMatchType,choice:clubBrowseChoice,clubId:activeClubId,uid:authUser?.uid,canManage:isAdmin||isCaptain,fallback:effectiveNextMode});
   useEffect(() => {
     setClubBrowseChoice(choice => choice && (choice.clubId !== activeClubId ||
       choice.uid !== (authUser?.uid ?? null) || choice.published !== publishedMatchType) ? null : choice);
@@ -10692,6 +10712,7 @@ function MainApp() {
 
       {page === PAGE_VIEW_HIGHLIGHTS && !isPracticeMode && (
         <VideoHighlightsPage
+          initialMatchFilter={highlightNightFocus}
           fixtureResults={[...clubHighlightResults(safeV2ForStats?.seasons || []), ...(exhibition.mediaFixtures || [])]}
           sharedExhibitionClips={sharedExhibitionVideos?.scope === exhibitionVideoScope ? sharedExhibitionVideos.clips : []}
           matchId={liveMatchDraft?.videoHighlightsMatchId || currentVideoHighlightsMatchId}

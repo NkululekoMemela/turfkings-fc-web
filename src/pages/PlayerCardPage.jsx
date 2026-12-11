@@ -1,3 +1,4 @@
+import "./PlayerCardDownload.css";
 import ClubPageRibbon from '../components/ClubPageRibbon.jsx';
 // src/pages/PlayerCardPage.jsx
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -1725,7 +1726,7 @@ export function PlayerCardPage({
   );
   const isTurfKingsClub = activeClubIdentity.isTurfKings;
   const activeClubName = String(activeClubIdentity.shortName || activeClubIdentity.name || "Club").trim();
-  const activeClubWatermarkLogo = activeClubIdentity.transparentLogoUrl || activeClubIdentity.logoUrl || activeClubIdentity.logo;
+  const activeClubWatermarkLogo = (fieldCards !== null ? activeClub?.branding?.logoUrl || activeClub?.logoUrl || activeClub?.logo : "") || activeClubIdentity.transparentLogoUrl || activeClubIdentity.logoUrl || activeClubIdentity.logo;
   const { authUser } = useAuth() || {};
   const user = authUser || null;
 
@@ -2893,6 +2894,7 @@ export function PlayerCardPage({
 
       setSavingCardId(player.id);
 
+      node.dataset.exporting="true";
       const blob = await toBlob(node, {
         pixelRatio: 3,
         backgroundColor: "#0b1220",
@@ -2903,6 +2905,7 @@ export function PlayerCardPage({
       console.error("Failed to save card:", err);
       window.alert("Could not save this card as an image.");
     } finally {
+      const node=cardRefs.current[player.id];if(node)delete node.dataset.exporting;
       setSavingCardId("");
     }
   }
@@ -3141,25 +3144,14 @@ export function PlayerCardPage({
                   title="Double-click to save card. On mobile, long-press to save."
                 >
                   {activeClubWatermarkLogo && (
-                    <img
-                      src={activeClubWatermarkLogo}
-                      className="player-card-watermark-logo"
-                      alt=""
-                      aria-hidden="true"
-                      style={{
-                        position: "absolute",
-                        right: "0.8rem",
-                        bottom: "1rem",
-                        width: "110px",
-                        height: "110px",
-                        objectFit: "contain",
-                        opacity: 0.8,
-                        filter: "grayscale(0.1) brightness(1.1)",
-                        pointerEvents: "none",
-                        userSelect: "none",
-                        zIndex: 0,
-                      }}
-                    />
+                    <button type="button" className="player-card-download-badge"
+                      style={{position:"absolute",top:"auto",left:"auto",right:"0.8rem",bottom:"1rem",width:"110px",height:"110px",zIndex:3,padding:0,margin:0,border:0,borderRadius:"50%",background:"transparent"}}
+                      aria-label={`Download ${displayName} player card`} title="Download player card"
+                      disabled={Boolean(savingCardId)}
+                      onDoubleClick={event=>event.stopPropagation()}
+                      onClick={event=>{event.stopPropagation();clearLongPress(p.id);saveCardImage(p);}}>
+                      <img src={activeClubWatermarkLogo} alt="" className="player-card-watermark-logo"/>
+                    </button>
                   )}
 
                   <div style={{ position: "relative", zIndex: 1 }}>

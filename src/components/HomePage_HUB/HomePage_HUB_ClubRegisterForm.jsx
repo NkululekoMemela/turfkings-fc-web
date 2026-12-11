@@ -2,7 +2,7 @@ import PremiumSelect from "../PremiumSelect.jsx";
 import {ClubKitColours} from "../ClubKitColours.jsx";
 // src/components/HomePage_HUB/HomePage_HUB_ClubRegisterForm.jsx
 
-import React, { useMemo } from "react";
+import React, { useMemo, useState } from "react";
 import HomePage_HUB_GoogleVenueInput from "./HomePage_HUB_GoogleVenueInput";
 import {
   getClubInitials,
@@ -27,6 +27,7 @@ export default function HomePage_HUB_ClubRegisterForm({
   entityType = "club",
 }) {
   const isField=entityType==="field";
+  const [locationDetailsOpen,setLocationDetailsOpen]=useState(!clubDraft?.city);
   const nameLimit=isField||entityType==="company"?100:16;
   const clubId = useMemo(
     () => slugifyClubName(clubDraft?.clubName),
@@ -160,17 +161,17 @@ export default function HomePage_HUB_ClubRegisterForm({
         </label>
 
         <label className="hub-field hub-field--wide">
-          <span>{isField?"Field address":"Where your Club is based"}</span>
+          <span>{isField?"Field address":"Where your Club plays"}</span>
 
           <HomePage_HUB_GoogleVenueInput
-            value={clubDraft?.venueName || ""}
-            onTextChange={(value) => updateField("venueName", value)}
+            value={clubDraft?.address || clubDraft?.venueName || ""}
+            onTextChange={(value) => onChange?.({...clubDraft,address:value,venueName:value,googlePlaceId:"",latitude:null,longitude:null,venueVerificationStatus:"self_reported",locationDetails:{...(clubDraft.locationDetails||{}),address:value,fullAddress:value,latitude:null,longitude:null,placeId:""}})}
             onPlaceSelected={handleVenueSelected}
           />
 
-          {clubDraft.latitude!=null&&clubDraft.longitude!=null&&<small className="hub-venue-verification-note hub-venue-verification-note--good">✓ {clubDraft.address}</small>}
+          {clubDraft.googlePlaceId&&clubDraft.latitude!=null&&clubDraft.longitude!=null&&<small className="hub-venue-verification-note hub-venue-verification-note--good">✓ {clubDraft.address}</small>}
         </label>
-<details className="hub-field hub-field--wide"><summary>Address details</summary><div className="hub-form-grid"><label className="hub-field">
+<details className="hub-field hub-field--wide" open={locationDetailsOpen} onToggle={event=>setLocationDetailsOpen(event.currentTarget.open)}><summary>Area and city</summary><div className="hub-form-grid"><label className="hub-field">
           <span>Suburb</span>
 
           <input

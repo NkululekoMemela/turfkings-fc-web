@@ -1,4 +1,7 @@
-import {loadProgressiveHighlights} from "../storage/progressiveHighlightFeed.js";
+import {highlightDiscussionRequest} from "../storage/highlightDiscussionGateway.js";
+import {auth as highlightAuth} from "../firebaseConfig.js";
+import {HighlightDiscussion} from "../components/HighlightPlayback.jsx";
+import {loadProgressiveHighlights,invalidateHighlightFeed} from "../storage/progressiveHighlightFeed.js";
 import { partitionMatchHighlights, highlightMatchDay, highlightClipKey, UNASSIGNED_HIGHLIGHT_FIXTURE } from "../core/highlightFixtures.mjs";
 import ClubPageRibbon from '../components/ClubPageRibbon.jsx';
 import HighlightFilters from '../components/HighlightFilters.jsx';
@@ -891,7 +894,7 @@ function HighlightCard({
           </button>
           {canAttachToChat && (
             <button type="button" className="fanm-highlight-player-comment" onClick={()=>onAttachToClubChat?.(highlight)}>
-              Comment
+              Share to chat
             </button>
           )}
         </>}
@@ -899,7 +902,7 @@ function HighlightCard({
 
       <span className="fanm-clip-number">Clip {feedPosition||1} / {feedTotal||1}</span>
       {isWatched&&<span className="fanm-clip-viewed">Viewed ✓</span>}
-      <span className="fanm-clip-type">{typeBadgeLabel(highlight.normalizedType)}</span>
+      <span className="fanm-clip-type">{typeBadgeLabel(highlight.normalizedType)}{highlight.playerName && highlight.playerName !== PENDING_PLAYER ? ` by ${highlight.playerName}` : ""}</span>
       <ClipOptions title={`Clip options · ${highlight.playerName||"Player"}`} onClose={()=>setShowShareMenu(false)}>
       <div className="tkh-badge-row">
 
@@ -1137,7 +1140,7 @@ function HighlightCard({
             className="tkh-btn"
             onClick={() => onAttachToClubChat?.(highlight)}
           >
-            💬 Comment
+            ↗ Share to chat
           </button>
         )}
 
@@ -1147,8 +1150,8 @@ function HighlightCard({
 
       </div>
           </div>
-        </>
-      }
+        </>}
+      <HighlightDiscussion highlight={highlight}/>
     </article>
   );
 }
@@ -1223,6 +1226,7 @@ function TopShelfSeasonCarousel({
   likeCountsByClip = {},
 }) {
   const [activeIndex, setActiveIndex] = useState(0);
+  const [interacting,setInteracting]=useState(false);
   const carouselRef = useRef(null);
   const cardRefs = useRef([]);
   const videoRefs = useRef([]);
@@ -1321,6 +1325,7 @@ function TopShelfSeasonCarousel({
   }, [clips, likeCountsByClip]);
 
   useEffect(() => {
+    if (interacting)return undefined;
     if (awards.length <= 1) {
       setActiveIndex(0);
       return undefined;
@@ -1331,7 +1336,7 @@ function TopShelfSeasonCarousel({
     }, 14000);
 
     return () => window.clearInterval(timer);
-  }, [awards.length]);
+  }, [awards.length,interacting]);
 
   useEffect(() => {
     if (activeIndex >= awards.length) setActiveIndex(0);
@@ -1467,7 +1472,7 @@ function TopShelfSeasonCarousel({
   if (!awards.length) return null;
 
   return (
-    <section
+    <section onFocusCapture={()=>setInteracting(true)} onBlurCapture={event=>{if(!event.currentTarget.contains(event.relatedTarget))setInteracting(false);}}
       style={{
         marginBottom: "1.25rem",
         width: "100%",
@@ -1715,6 +1720,7 @@ function TopShelfSeasonCarousel({
                     }}
                   />
                 </div>
+                <HighlightDiscussion highlight={award.clip}/>
               </article>
             );
           })}
@@ -1870,6 +1876,18 @@ export function VideoHighlightsPage({
   const fixtureResults = useMemo(() => allFixtureResults.filter(result => clipMode(result) === videoMode),
     [allFixtureResults, clipMode, videoMode]);
   const [fixtureFilter,setFixtureFilter]=useState(initialMatchFilter);
+  const [commentFocusedClip,setCommentFocusedClip]=useState(null);
+  useEffect(()=>{
+    let cancelled=false,focus=null;
+    try{focus=JSON.parse(sessionStorage.getItem('fanm-highlight-comment-focus')||'null');}catch{}
+    if(!initialMatchFilter||focus?.kind!=='club'||focus?.ownerId!==activeClubId||focus?.matchId!==initialMatchFilter){setCommentFocusedClip(null);return;}
+    highlightDiscussionRequest({...focus,action:'list',includeClip:true}).then(result=>{
+      if(!cancelled){setCommentFocusedClip(normalizeHighlight(result.clip));setMainTab('currentWeek');setFixtureFilter(initialMatchFilter);}
+    }).catch(()=>{});
+    return()=>{cancelled=true;};
+  },[initialMatchFilter,activeClubId]);
+  useEffect(()=>{if(fixtureFilter!==initialMatchFilter)setCommentFocusedClip(null);},[fixtureFilter,initialMatchFilter]);
+
   const routedFixture = useRef("");
   useEffect(()=>{routedFixture.current = "";setFixtureFilter(initialMatchFilter||'');if(initialMatchFilter){setMainTab('currentWeek');setSelectedTab('approved');}},[initialMatchFilter]);
   const fileInputRef = useRef(null);
@@ -2619,12 +2637,13 @@ export function VideoHighlightsPage({
     fixture.matchId === (uploadMatchId ?? fixtureFilter));
 
   const categoryClips = useMemo(() => {
+    if(commentFocusedClip&&fixtureFilter===initialMatchFilter)return [commentFocusedClip];
     const clips = mainTab === "throwback" ? throwbackHighlights : scrollingHighlights;
     return filterHighlightClips(clips.filter(clip =>
       selectedTab === "approved" ? clip.status === "approved" :
         isModerator && clip.status === selectedTab
     ), {type: selectedFilter, player: selectedPlayerFilter, viewed: watchedFilter, watchedIds: watchedClipIds});
-  }, [mainTab, scrollingHighlights, throwbackHighlights, selectedTab, isModerator,
+  }, [commentFocusedClip,fixtureFilter,initialMatchFilter,mainTab, scrollingHighlights, throwbackHighlights, selectedTab, isModerator,
     selectedFilter, selectedPlayerFilter, watchedFilter, watchedClipIds]);
 
   const fixtureChoices = useMemo(() => clubHighlightFixtureOptions(
@@ -3042,6 +3061,7 @@ export function VideoHighlightsPage({
       gameFormat: selectedUploadMatch?.gameFormat || gameFormat,
       matchNo: currentMatchNo,
       createdBy: identityKey,
+      createdByUid: highlightAuth.currentUser?.uid || "",
       createdByName: identityName,
       createdAt,
       timestamp: createdAt,
@@ -3114,7 +3134,7 @@ export function VideoHighlightsPage({
       setUploadStep("Upload complete. Waiting for review.");
       setUploadProgress(100);
       setUploadSuccess("Clip uploaded successfully.");
-      await loadHighlights();
+      invalidateHighlightFeed();await loadHighlights();
 
       window.setTimeout(() => {
         setShowUploadModal(false);
@@ -3185,7 +3205,7 @@ export function VideoHighlightsPage({
         clubId: activeClubId,
         highlight: updated,
       });
-      await loadHighlights();
+      invalidateHighlightFeed();await loadHighlights();
     }
 
     return updated;
@@ -3235,11 +3255,11 @@ export function VideoHighlightsPage({
       removeLocalHighlight(highlight);
 
       await onDeleteHighlight?.(highlight);
-      await loadHighlights();
+      invalidateHighlightFeed();await loadHighlights();
     } catch (error) {
       console.error("[TK HIGHLIGHTS] Delete failed:", error);
       window.alert(error?.message || "Could not delete this highlight.");
-      await loadHighlights();
+      invalidateHighlightFeed();await loadHighlights();
     }
   };
 
@@ -3434,7 +3454,7 @@ export function VideoHighlightsPage({
 
       upsertLocalHighlight(updated);
       setEditTarget(null);
-      await loadHighlights();
+      invalidateHighlightFeed();await loadHighlights();
     } catch (error) {
       console.error(
         "[TK HIGHLIGHTS] Metadata edit failed:",
@@ -3500,7 +3520,7 @@ export function VideoHighlightsPage({
           clubId: activeClubId,
           highlight: updated,
         });
-        await loadHighlights();
+        invalidateHighlightFeed();await loadHighlights();
       }
       closeIdentifyPlayer();
     } catch (error) {
@@ -3520,7 +3540,7 @@ export function VideoHighlightsPage({
       const user=auth.currentUser;if(!user?.emailVerified)throw Error('Sign in with your verified account.');
       const response=await fetch(`${getActiveFirebaseFunctionsBaseUrl()}/closeHighlightWeek`,{method:'POST',headers:{'Content-Type':'application/json',Authorization:`Bearer ${await user.getIdToken()}`},body:JSON.stringify({kind:'club',ownerId:activeClubId,matchId:resolvedMatchId}),signal:AbortSignal.timeout(180000)});
       const result=await response.json();if(!response.ok||result.error)throw Error(result.error||'Could not close weekly voting.');
-      await loadHighlights();setMainTab('winners');setCurationNotice('Weekly voting closed. Winners are preserved. Non-winning videos stay available for review in Throwbacks once the match week ends.');
+      invalidateHighlightFeed();await loadHighlights();setMainTab('winners');setCurationNotice('Weekly voting closed. Winners are preserved. Non-winning weekly clips are removed after voting closes.');
 
     } catch (error) {
       console.error("[TK HIGHLIGHTS] Curation failed:", error);
@@ -3635,7 +3655,7 @@ export function VideoHighlightsPage({
   };
 
   return (
-    <HighlightPlaybackProvider><div className="page video-highlights-page">
+    <HighlightPlaybackProvider scope={{kind:"club",ownerId:activeClubId,canComment:["player","captain","admin"].includes(role)}}><div className="page video-highlights-page">
       <style>{`
         .video-highlights-page {
           padding-bottom: calc(92px + env(safe-area-inset-bottom, 0px));
@@ -5173,7 +5193,6 @@ export function VideoHighlightsPage({
             <HighlightMatchFolders compact kind="club" ownerId={activeClubId} voting={mainTab==='currentWeek'}
               fixtures={fixtureChoices} value={fixtureFilter} onChange={value=>{setFixtureFilter(value);if(value)requestAnimationFrame(()=>document.querySelector('.highlight-match-open')?.scrollIntoView({block:'start',behavior:'smooth'}));}}/>
           </div>
-}
 
         </>}
 

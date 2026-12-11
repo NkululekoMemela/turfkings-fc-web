@@ -28,8 +28,11 @@ function scheduleFromDraft(draft, fail) {
 async function updateFieldProfile({body,user,admin,db,fail,replenish}) {
   const id=clean(body.venueId,150);
   if(!/^[a-zA-Z0-9_-]+$/.test(id)) fail("Choose a valid Field.");
-  const ref=db.doc(`leagueVenues/${id}`),initial=await ref.get();
-  const authorized=venue=>venue && (venue.ownerUid===user.uid || venue.createdByUid===user.uid || (venue.adminUids || []).includes(user.uid) || user.email_verified===true && String(user.email || "").toLowerCase()==="nkululekolerato@gmail.com");
+  const ref=db.doc(`leagueVenues/${id}`),staffRef=ref.collection("staff").doc(user.uid);
+  const [initial,initialStaff]=await Promise.all([ref.get(),staffRef.get()]);
+  const staffCanEdit=staff=>staff?.status==="active"&&(staff.isAdministrator===true||["field_manager","assistant_manager"].includes(staff.role));
+  const ownerOrAdmin=venue=>venue && (venue.ownerUid===user.uid || venue.createdByUid===user.uid || (venue.adminUids || []).includes(user.uid) || user.email_verified===true && String(user.email || "").toLowerCase()==="nkululekolerato@gmail.com");
+  const authorized=(venue,staff=initialStaff.data())=>venue && (staffCanEdit(staff)||ownerOrAdmin(venue));
   if(!initial.exists || !authorized(initial.data())) fail("Only an authorized Field administrator can edit this Field.",403);
   if(initial.data().deleted===true) fail("This Field was deleted.",409);
   const draft=body.draft || {},name=clean(draft.clubName || draft.name),city=clean(draft.city);
@@ -80,8 +83,8 @@ async function updateFieldProfile({body,user,admin,db,fail,replenish}) {
           logo.carouselLogo.length <= 24000 && /^data:image\/webp;base64,[A-Za-z0-9+/=]+$/.test(logo.carouselLogo) ? logo.carouselLogo : "", accent:catalog.PALETTES[spec.palette][1],spec,stockId:stockRef ? logo.stockId : "",logoSource:logo.uploadDataUrl ? "uploaded_file" : stockRef ? "exclusive_stock" : "local_designer"};
     }
     const result=await db.runTransaction(async tx=>{
-      const snap=await tx.get(ref),existing=snap.data();
-      if(!snap.exists || !authorized(existing)) fail("Field editing permission changed.",403);
+      const [snap,currentStaff]=await Promise.all([tx.get(ref),tx.get(staffRef)]),existing=snap.data();
+      if(!snap.exists || !authorized(existing,currentStaff.data())) fail("Field editing permission changed.",403);
       if(existing.deleted===true) fail("This Field was deleted.",409);
       let pool;
       if(stockRef) {
@@ -90,15 +93,17 @@ async function updateFieldProfile({body,user,admin,db,fail,replenish}) {
         pool=await replenish(tx,db,catalog,logo.stockId);
       }
       const hasPoint=draft.latitude!=null&&draft.longitude!=null&&Number.isFinite(Number(draft.latitude))&&Number.isFinite(Number(draft.longitude))&&Math.abs(Number(draft.latitude))<=90&&Math.abs(Number(draft.longitude))<=180&&Boolean(clean(draft.googlePlaceId,200));
-      if(clean(draft.address,300)!==clean(existing.location?.address,300)&&!hasPoint)fail("Choose the changed address from Google suggestions.");
-      const point=hasPoint?{latitude:Number(draft.latitude),longitude:Number(draft.longitude),googlePlaceId:clean(draft.googlePlaceId,200)}:{};
+      const changedAddress=clean(draft.address,300)!==clean(existing.location?.address,300);
+      if(!clean(draft.address,300))fail("Enter the Field address or playing location.");
+      const point=hasPoint?{latitude:Number(draft.latitude),longitude:Number(draft.longitude),googlePlaceId:clean(draft.googlePlaceId,200),placeId:clean(draft.googlePlaceId,200),verificationStatus:"google_selected"}:changedAddress?{latitude:null,longitude:null,googlePlaceId:"",placeId:"",verificationStatus:"self_reported"}:{};
       const patch={name,...timing,schedule:{...(existing.schedule || {}),...timing},
         location:{...(existing.location || {}),...point,city,suburb:clean(draft.suburb),address:clean(draft.address,300),province:clean(draft.province),country:clean(draft.country)||"South Africa"},
         updatedAt:admin.firestore.FieldValue.serverTimestamp(),updatedByUid:user.uid};
+      if(changedAddress||hasPoint){patch.latitude=point.latitude;patch.longitude=point.longitude;patch.googlePlaceId=point.googlePlaceId;patch.geo=hasPoint?{lat:point.latitude,lng:point.longitude}:null;}
       if(websiteUrl !== undefined) patch.websiteUrl=websiteUrl;
       if(managementPhone !== undefined) patch.managementPhone=managementPhone;
       if(branding) {patch.branding={...(existing.branding || {}),...branding};patch.logoUrl=logoUrl;patch.image=logoUrl;}
-      if(body.bankingDraft) {
+      if(body.bankingDraft&&(ownerOrAdmin(existing)||(currentStaff.data()?.status==="active"&&currentStaff.data()?.isAdministrator===true))) {
         patch.banking={...(existing.banking || {})};
         for(const key of ["bankName","accountHolder","accountNumber","branchCode","paymentReference","normalMatchFee"]) patch.banking[key]=clean(body.bankingDraft[key],150);
       }

@@ -2131,8 +2131,12 @@ service cloud.firestore {
     match /clubAuthorityReminders/{document=**} { allow read, write: if false; }
     match /clubAuthorityLimits/{document=**} { allow read, write: if false; }
 
+    match /highlightThreads/{document=**} { allow read, write: if false; }
+    match /highlightDiscussionLimits/{document=**} { allow read, write: if false; }
+    match /highlightMediaJobs/{document=**} { allow read, write: if false; }
+
     match /{topLevel}/{document=**} {
-      allow read, write: if !(topLevel in ["clubAuthorityReminders", "clubAuthorityRequests", "clubAuthorityGrants", "clubAuthorityVerifiers", "clubAuthorityInbox", "clubAuthorityCommunityInbox", "clubAuthorityAudit", "clubAuthorityLimits"])
+      allow read, write: if !(topLevel in ["highlightThreads","highlightDiscussionLimits","highlightMediaJobs","clubAuthorityReminders", "clubAuthorityRequests", "clubAuthorityGrants", "clubAuthorityVerifiers", "clubAuthorityInbox", "clubAuthorityCommunityInbox", "clubAuthorityAudit", "clubAuthorityLimits"])
                          && isSignedIn()
                          && !isCameraSession()
                          && !(topLevel in ["kitShopProducts","kitShopConfig","kitShopOrders","kitShopCustomers"])
