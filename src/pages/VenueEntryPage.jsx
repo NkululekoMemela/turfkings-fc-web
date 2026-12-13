@@ -1,3 +1,4 @@
+import FieldLiveChatShell from "../components/FieldLiveChatShell.jsx";
 import {ClubAuthorityReviewButton} from '../components/ClubAuthorityDialog.jsx';
 import {useLayoutEffect} from "react";
 import FieldResumeStatus from "../components/FieldResumeStatus.jsx";
@@ -5808,15 +5809,22 @@ export default function VenueEntryPage({
       );
     }
 
-    if (venuePage === "liveSpectator") return <VenueLeagueSpectatorPage requestedFixtureId={watchFixture ?? fieldNavTarget?.entryRequest?.fixtureId ?? ""} venue={venue} season={venueSeason||{}} teams={teams} onBack={()=>{setWatchFixture(null);setVenuePage("landing");}}/>;
+    const withLiveFieldChat = content => <FieldLiveChatShell
+      venue={venue} season={venueSeason} identity={enteredIdentity}
+      currentUser={currentUser} staff={authenticatedFieldStaff}
+      isAdmin={isFieldAdministrator} chatClubId={activeClubId}>
+      {content}
+    </FieldLiveChatShell>;
 
-    if (venuePage === "live" && !canOperateFieldMatch) return <VenueLeagueSpectatorPage venue={venue} season={venueSeason||{}} teams={teams} onBack={()=>setVenuePage("landing")}/>;
+    if (venuePage === "liveSpectator") return withLiveFieldChat(<VenueLeagueSpectatorPage requestedFixtureId={watchFixture ?? fieldNavTarget?.entryRequest?.fixtureId ?? ""} venue={venue} season={venueSeason||{}} teams={teams} onBack={()=>{setWatchFixture(null);setVenuePage("landing");}}/>);
+
+    if (venuePage === "live" && !canOperateFieldMatch) return withLiveFieldChat(<VenueLeagueSpectatorPage venue={venue} season={venueSeason||{}} teams={teams} onBack={()=>setVenuePage("landing")}/>);
 
     if(venuePage === "live" && fieldStartPreview?.venueId===venue.id &&
       fieldStartPreview?.seasonId===venueSeason?.id){
-      return <FieldStartingBooth venue={venue} season={venueSeason}
+      return withLiveFieldChat(<FieldStartingBooth venue={venue} season={venueSeason}
         fixture={fieldStartPreview.fixture} teams={teams}
-        identity={enteredIdentity} activeRole={effectiveRole} onDraftChange={keepFieldLineupDraft}/>;
+        identity={enteredIdentity} activeRole={effectiveRole} onDraftChange={keepFieldLineupDraft}/>);
     }
 
     if (venuePage === "live") {
@@ -5824,7 +5832,7 @@ export default function VenueEntryPage({
         officialFixture?.seasonId === venueSeason?.id ? officialFixture : null;
       const fixture = selected || liveMatch;
       const liveDocumentId = fixture?.liveDocumentId || "current";
-      return (
+      return withLiveFieldChat(
         <VenueLiveMatchRuntime
           key={`${venue.id}:${venueSeason?.id}:${liveDocumentId}`}
           dataScope={{kind:"venueLeague", environment:"official", venueId:venue.id,

@@ -1237,9 +1237,9 @@ function PlayerBenchChip({
       className={`bench-player live-bench-chip ${isSelected ? "selected" : ""} ${
         isSub ? "is-sub" : ""
       }`}
+      aria-pressed={Boolean(isSelected)}
       onClick={onClick}
       disabled={disabled}
-      aria-pressed={Boolean(isSelected)}
       title={
         isSelected
           ? `${name} selected`
@@ -1295,9 +1295,10 @@ function PlayerBenchChip({
         )}
       </span>
 
-      <span className={isSub ? "live-bench-chip-text is-sub" : ""}>
+      <span className={isSub ? "live-bench-chip-text is-sub" : "live-bench-chip-text"}>
         {numberBelow?<><span className="live-chip-player-name">{separated.name}{suffix}</span>{separated.number&&<span className="live-chip-player-number">{separated.number}</span>}</>:<>{name}{suffix}</>}
       </span>
+      {isSelected&&<span className="fanm-player-selected">✓ Selected</span>}
     </button>
   );
 }
@@ -1753,7 +1754,7 @@ function LineupBoard({
   };
 
   return (
-    <div className="live-lineup-column">
+    <div className="live-lineup-column" style={{"--lineup-kit-color":getTeamAccent(team || {}).dot,"--lineup-kit-border":getTeamAccent(team || {}).border}}>
       <h3 className="live-bench-title">
         <TeamColorBadge team={team || { label: title }} fallback={title || "OTHER TEAM"} />
       </h3>
@@ -1909,7 +1910,7 @@ function LineupBoard({
         <h4 className="live-bench-title">Bench / Subs</h4>
 
         {benchList.length === 0 ? (
-          <p className="muted">No bench players available.</p>
+          null
         ) : (
           <ul className="bench-list live-bench-list">
             {benchList.map((p) => {
@@ -6716,7 +6717,8 @@ export function FriendlyLiveMatchPage({
                     </strong>
                   </div>
 
-                  <PlayerChoiceGrid
+                  {assistName&&<p className="fanm-goal-picked" role="status">✓ Assist: {displayCompactPlayerName(assistName)}</p>}
+                      <PlayerChoiceGrid
                     title="Assist"
                     players={assistOptions}
                     team={

@@ -11,8 +11,9 @@ async function recentNight(db,user,body){
  if(active?.liveMatchDraft&&!['completed','cancelled','finished'].includes(active.liveMatchDraft.status)&&(active.liveMatchDraft.startedAtISO||active.liveMatchDraft.running||['active','running','live','paused'].includes(active.liveMatchDraft.status)))return {night:null};
  if(kind==='field'&&active?.id){const live=(await group.collection('seasons').doc(active.id).collection('matches').doc('current').get()).data();if(live&&!live.isFinished&&(live.startedAtMs||live.startedAtISO||live.running))return {night:null};}
  for(const candidate of recentRecordedMatches(state,{kind,ownerId}).slice(0,8)){
-  const match=group.collection('video_highlights').doc(candidate.matchId),clips=await match.collection('raw').where('status','==','approved').limit(10).get();
-  for(const doc of clips.docs){const clip=doc.data();if(clip.isThrowback||clip.highlightEra==='throwback'||!(clip.playbackUrl||clip.mediaUrl||clip.videoUrl||clip.storagePath))continue;if((await match.collection('deletions').doc(doc.id).get()).exists)continue;return {night:candidate};}
+  const match=group.collection('video_highlights').doc(candidate.matchId),rawClips=await match.collection('raw').where('status','in',['approved','archived']).limit(40).get();
+  const archivedClips=await match.collection('archived').where('status','in',['approved','archived']).limit(40).get();
+  for(const doc of [...rawClips.docs,...archivedClips.docs]){const clip=doc.data();if(clip.isThrowback||clip.highlightEra==='throwback'||!(clip.playbackUrl||clip.mediaUrl||clip.videoUrl||clip.storagePath))continue;if((await match.collection('deletions').doc(doc.id).get()).exists)continue;return {night:candidate};}
  }
  return {night:null};
 }

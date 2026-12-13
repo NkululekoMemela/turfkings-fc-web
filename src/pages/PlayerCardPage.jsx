@@ -13,7 +13,7 @@ import {
   getPlayerPhotosCollection,
 } from "../core/clubFirestorePaths";
 import { useAuth } from "../auth/AuthContext.jsx";
-import { toBlob } from "html-to-image";
+import {capturePlayerCard} from "../core/playerCardExport.mjs";
 import {saveFieldExport} from "../core/saveFieldExport.js";
 import { buildClubIdentity } from "../core/clubIdentity.js";
 import {
@@ -1757,6 +1757,7 @@ export function PlayerCardPage({
 
   const [cloudPhotosIndex, setCloudPhotosIndex] = useState({});
   const [savingCardId, setSavingCardId] = useState("");
+  const cardSaveBusy = useRef(false);
   const [carrySnapshotByPlayer, setCarrySnapshotByPlayer] = useState({});
   const [championshipStarsByPlayer, setChampionshipStarsByPlayer] = useState({});
   const [headerScrolled, setHeaderScrolled] = useState(false);
@@ -2888,24 +2889,22 @@ export function PlayerCardPage({
   }, [onBack]);
 
   async function saveCardImage(player) {
+    const node = cardRefs.current[player.id];
+    if (!node || cardSaveBusy.current) return;
+    cardSaveBusy.current = true;
     try {
-      const node = cardRefs.current[player.id];
-      if (!node || savingCardId) return;
 
       setSavingCardId(player.id);
 
-      node.dataset.exporting="true";
-      const blob = await toBlob(node, {
-        pixelRatio: 3,
-        backgroundColor: "#0b1220",
-      });
-      if (!blob) throw Error("Could not prepare the card.");
-      await saveFieldExport(blob, `${slugFromName(player.displayName || player.name)}_card.png`, "Player card");
+      const blob = await capturePlayerCard(node);
+      const result = await saveFieldExport(blob, `${slugFromName(player.displayName || player.name)}_card.png`, "Player card");
+      if (result?.saved && result.location) window.alert(`Player card saved to ${result.location}.`);
     } catch (err) {
       console.error("Failed to save card:", err);
-      window.alert("Could not save this card as an image.");
+      window.alert(`Could not save this card. ${err?.message || "Please try again."}`);
     } finally {
       const node=cardRefs.current[player.id];if(node)delete node.dataset.exporting;
+      cardSaveBusy.current = false;
       setSavingCardId("");
     }
   }
@@ -3141,7 +3140,7 @@ export function PlayerCardPage({
                     opacity: savingCardId === p.id ? 0.88 : 1,
                     overflow: "hidden",
                   }}
-                  title="Double-click to save card. On mobile, long-press to save."
+                  title="Tap the glowing logo to save this card."
                 >
                   {activeClubWatermarkLogo && (
                     <button type="button" className="player-card-download-badge"

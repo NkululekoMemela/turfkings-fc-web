@@ -315,7 +315,6 @@ export default function VenueLandingPage({
   onTakeoverMatch,
   nextFixtureLabel = "",
   previewFixture = null,
-  replayReady = false,
   takeoverFixtureLabel = "",
   startTeamIds = [],
   practiceStartColours,
@@ -1754,7 +1753,7 @@ export default function VenueLandingPage({
               className={matchDayReady ? "secondary-btn" : "primary-btn"}
               style={tileButtonStyle(isMobile, matchDayReady ? {} : activePrimaryStyle)}
               data-practice-guide="field-match-start"
-              aria-label={matchDayReady ? "Match day complete. End this match day." : startingMatch ? "Opening referee booth" : `${replayReady ? "Replay Match" : "Start Match"}${nextFixtureLabel ? `: ${nextFixtureLabel}` : ""}`}
+              aria-label={matchDayReady ? "Match day complete. End this match day." : startingMatch ? "Opening referee booth" : `Start Match${nextFixtureLabel ? `: ${nextFixtureLabel}` : ""}`}
               aria-busy={startingMatch}
               disabled={startingMatch || matchDayReady}
               onClick={handleStartMatchClick}
@@ -1768,8 +1767,8 @@ export default function VenueLandingPage({
                     <span className="field-start-crests"><FieldTileCrests ids={startTeamIds} teams={teams} colours={fixtureToday ? startColours : undefined} /></span>
                   </span>
                 ) : showTakeover ? null : "⚽",
-                desktopLines: [matchDayReady ? "Match day complete" : startingMatch ? "Opening referee booth…" : replayReady ? "Replay Match" : "Start Match"],
-                mobileLines: matchDayReady ? ["Match day", "complete"] : startingMatch ? ["Opening", "booth…"] : [replayReady ? "Replay" : "Start", "Match"],
+                desktopLines: [matchDayReady ? "Match day complete" : startingMatch ? "Opening referee booth…" : "Start Match"],
+                mobileLines: matchDayReady ? ["Match day", "complete"] : startingMatch ? ["Opening", "booth…"] : ["Start", "Match"],
               })}
             </button>
             {startTeamIds.length !== 2 && hasLiveMatch && (

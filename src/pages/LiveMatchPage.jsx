@@ -111,7 +111,7 @@ export function LiveMatchPage(props) {
       : <FriendlyLiveMatchPage {...sharedProps} />;
 
   return (
-    <>
+    <div className="fanm-live-match-shell">
       <PlayerNumberContext.Provider value={numberLabel}>
       {routedLivePage}
       </PlayerNumberContext.Provider>
@@ -126,7 +126,7 @@ export function LiveMatchPage(props) {
           "turf-kings"
         }
       />
-    </>
+    </div>
   );
 }
 

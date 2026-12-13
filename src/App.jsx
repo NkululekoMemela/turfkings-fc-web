@@ -3,7 +3,7 @@ import {highlightDiscussionRequest} from "./storage/highlightDiscussionGateway.j
 import ClubAuthorityDialog from './components/ClubAuthorityDialog.jsx';
 import {buildDefaultParticipationEntries} from "../functions/clubMatchDayParticipation.mjs";
 import ClubMatchDaySummary from "./components/ClubMatchDaySummary.jsx";
-import {clubStartAvailability,clubDayNeedsAttention,clubScheduledDayEnd,clubResultDay,clubDayScoreRows,sastDay,clubOpenDayResults} from "../functions/clubMatchDayPolicy.mjs";
+import {hasOpenMiniLeagueDay,clubStartAvailability,clubDayNeedsAttention,clubScheduledDayEnd,clubResultDay,clubDayScoreRows,sastDay,clubOpenDayResults} from "../functions/clubMatchDayPolicy.mjs";
 import {identityBelongsToUser, readReturningIdentity, saveReturningIdentity} from "./auth/returningSession.mjs";
 import FieldChatLauncher from "./components/FieldChatLauncher.jsx";
 import FieldCurtainReveal from "./components/FieldCurtainReveal.jsx";
@@ -2025,6 +2025,9 @@ function resolveCameraTeamLogoUrl(team = {}) {
         String(identity?.abbr || "")
           .trim()
           .toUpperCase() === abbrev
+    ) || FANM_PRO_CLUBS.find(identity =>
+      String(identity.name || "").toLowerCase() ===
+      String(team?.label || team?.name || "").trim().toLowerCase()
     ) || null;
 
   const rawLogo = String(
@@ -2053,7 +2056,9 @@ function resolveCameraTeamLogoUrl(team = {}) {
    */
   const publicOrigin =
     typeof window !== "undefined" &&
-    window.location?.protocol === "https:"
+    window.location?.protocol === "https:" &&
+    !Capacitor.isNativePlatform() &&
+    !["localhost","127.0.0.1","::1"].includes(window.location.hostname)
       ? window.location.origin
       : "https://five-asides-near-me.web.app";
 
@@ -4482,8 +4487,9 @@ function MainApp() {
   const clubViewerKeyRef=useRef(clubViewerKey);clubViewerKeyRef.current=clubViewerKey;
   const selectedClubView=clubCompletedView?.key===clubViewerKey?clubCompletedView:null;
   const publishedMatchType=matchType;
+  const continuingMiniLeagueDay=publishedMatchType===MATCH_TYPE.LEAGUE&&hasOpenMiniLeagueDay(activeSeasonForPracticeUi||{results,matchType:publishedMatchType});
   const nextMatchReadiness=selectClubNextMatch({preferred:publishedMatchType,week:nextSignupWeek,
-    liveMode:(isPracticeMode||isCompanyClub)?publishedMatchType:hasLiveMatch?(liveMatchDraft?.matchType||publishedMatchType):null});
+    liveMode:(isPracticeMode||isCompanyClub||continuingMiniLeagueDay)?publishedMatchType:hasLiveMatch?(liveMatchDraft?.matchType||publishedMatchType):null});
   const effectiveNextMode=nextMatchReadiness.mode||publishedMatchType;
   const browseMatchType=(page===PAGE_VIEW_HIGHLIGHTS&&highlightNightMode)||clubBrowseMode({published:publishedMatchType,choice:clubBrowseChoice,clubId:activeClubId,uid:authUser?.uid,canManage:isAdmin||isCaptain,fallback:effectiveNextMode});
   useEffect(() => {
@@ -5885,7 +5891,8 @@ function MainApp() {
   const clubStartGate=clubStartAvailability({mode:matchType,count:nextSignupWeek?.signupCount||0,
     practice:isPracticeMode||isCompanyClub,exhibition:Boolean(browsedExhibition),
     exhibitionMinimum:nextMatchReadiness.reason==="exhibition"?nextMatchReadiness.minimum:5,
-    live:hasLiveMatch||browsedExhibition?.status==="live"});
+    live:hasLiveMatch||browsedExhibition?.status==="live"||
+      (matchType===MATCH_TYPE.LEAGUE&&!browsedExhibition&&hasOpenMiniLeagueDay(activeSeasonForPracticeUi||{results,matchType}))});
   const openClubDayResults=clubOpenDayResults(activeSeasonForPracticeUi||{results});
   const openClubDayId=openClubDayResults.map(clubResultDay).filter(Boolean).sort().at(-1)||'';
   const openClubDayRows=clubDayScoreRows(openClubDayResults.filter(r=>clubResultDay(r)===openClubDayId),[...teams,...getActiveFriendlyTeams(fiveVFiveTeams)]);
@@ -6288,9 +6295,9 @@ function MainApp() {
     if (USE_V2) {
       updateActiveSeason((prevSeason) => {
         const eventMeta = buildMatchMetadata({
-          matchType: prevSeason?.matchType || matchType,
-          gameFormat: prevSeason?.gameFormat || gameFormat,
-          matchMode: prevSeason?.matchMode || matchMode,
+          matchType: prevSeason.liveMatchDraft?.matchType || matchType,
+          gameFormat: prevSeason.liveMatchDraft?.gameFormat || gameFormat,
+          matchMode: prevSeason.liveMatchDraft?.matchMode || matchMode,
         });
 
         const nextEvent = { ...event, ...eventMeta };
@@ -6488,6 +6495,7 @@ function MainApp() {
 
         const newResult = {
           ...matchMeta,
+          completedAtISO: new Date().toISOString(),
           kickoffAt: prevSeason.liveMatchDraft?.startedAtISO || null,
           videoHighlightsMatchId: liveVideoHighlightsMatchId || null,
           videoHighlightsMatchDate: prevSeason.liveMatchDraft?.startedAtISO || new Date().toISOString(),
@@ -10356,7 +10364,7 @@ function MainApp() {
             teams: browseMatchType === MATCH_TYPE.FRIENDLY ? getActiveFriendlyTeams(fiveVFiveTeams) : teams,
           })}
           upcomingDateLabel={matchDateLabel(
-            hasLiveMatch && liveMatchDraft?.startedAtISO
+            (hasLiveMatch || continuingMiniLeagueDay) && liveMatchDraft?.startedAtISO
               ? liveMatchDraft.startedAtISO
               : nextSignupWeek?.kickoffMs
           )}

@@ -2174,5 +2174,9 @@ service cloud.firestore {
                           && topLevel != "fieldLostFoundItems"
                           && topLevel != "fieldLostFoundClaims";
     }
-  }
+
+    // FANM public Club publications, read-only access.
+    match /newsStories/{storyId} { allow read: if true; }
+    match /newsPolls/{pollId} { allow read: if true; }
+}
 }

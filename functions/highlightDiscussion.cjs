@@ -76,7 +76,9 @@ async function notifyComment({db,threadId,commentId,send,auth=getAuth()}){
  const [raw,archive,tombstone]=await Promise.all([match.collection('raw').doc(c.clipId).get(),match.collection('archived').doc(c.clipId).get(),match.collection('deletions').doc(c.clipId).get()]);
  const clip=archive.data()||raw.data();if(!clip||tombstone.exists||!['approved','archived'].includes(clip.status))return;
  const runtime=require('./notificationRuntime.cjs');
- const ids=(await require('./highlightCommentAudience.cjs').commentAudience(db,c,auth)).filter(uid=>uid!==message.uid);
+ const audience=require('./highlightCommentAudience.cjs');
+ const ids=(await audience.commentAudience(db,c,auth)).filter(uid=>uid!==message.uid);
+ if(await audience.crossRoleCommentRecipient(db,c,message.uid,clip,auth))ids.push(message.uid);
  if(!ids.length)return;
  const records=await runtime.registeredTokens(db,ids),devices=new Map();
  for(const record of records){if(!devices.has(record.uid))devices.set(record.uid,[]);devices.get(record.uid).push(record);}
