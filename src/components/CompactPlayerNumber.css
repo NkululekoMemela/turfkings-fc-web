@@ -39,3 +39,16 @@
 .live-scorer-choice-grid.live-player-choice-grid > .live-sub-divider { display: none !important; }
 .goal-scorer-team-card:has(.live-scorer-choice-grid) { padding-inline: 10px !important; }
 .live-scorer-choice-grid.live-player-choice-grid .live-bench-avatar img { width: 100% !important; height: 100% !important; }
+
+/* Keep the match and its validation notice in one full-width flex child. */
+.fanm-live-match-shell{display:block;flex:1 1 100%;width:100%;min-width:0;max-width:100%;}
+.fanm-live-match-shell>.live-number-note{box-sizing:border-box;display:block;width:100%;margin:8px 0;padding:10px 12px;border:1px solid #fb718566;border-radius:12px;background:#31151f;color:#ffe4e6;overflow-wrap:anywhere;}
+.fanm-live-match-shell .live-bench-chip[aria-pressed=true]{outline:3px solid #a7f3d0!important;outline-offset:1px;box-shadow:0 0 0 4px #064e3b!important;background:#14532d!important;color:#fff!important;}
+.fanm-live-match-shell .fanm-player-selected{display:block;font-size:10px;font-weight:750;color:#a7f3d0;margin-top:3px;}
+.fanm-live-match-shell .live-lineup-column .player-shirt:not(.with-photo){background:var(--lineup-kit-color,#38bdf8)!important;border-color:var(--lineup-kit-border,#bae6fd)!important;box-shadow:inset 0 0 0 2px #ffffff30,0 2px 8px #0005!important;}
+
+.fanm-goal-picked{color:#bbf7d0;font-size:12px;padding:6px 8px;background:#14532d88;border:1px solid #86efac66;border-radius:8px;}
+
+.fanm-live-match-shell .fanm-player-selected{position:absolute;right:4px;bottom:3px;font-size:9px;background:#052e16;padding:1px 4px;border-radius:5px;pointer-events:none;}
+
+.fanm-live-match-shell .live-scorer-choice-grid .live-bench-chip>.live-bench-chip-text{min-width:0;flex:1;text-align:left;white-space:normal!important;overflow:visible!important;}

@@ -2102,7 +2102,7 @@ export function LandingPage({
             {startGate.count} signed up · {startGate.minimum} needed {isThreeTeamLeague?'for a mini-league':'for a match'}
           </p>
           {blockedStartAttempts>1&&<p className="club-match-start-hint">Ask your players to sign up, or try practice mode if you wanted to test this button.</p>}
-        </> : matchReadiness&&!hasLiveMatch&&!nextExhibition ? <p className="club-match-readiness">{matchReadiness.count} signed up</p> : null}
+        </> : matchReadiness&&!hasLiveMatch&&!nextExhibition ? <p className="club-match-readiness">{matchReadiness.reason === "live" ? "Match day in progress" : `${matchReadiness.count} signed up`}</p> : null}
 
         {canStartMatch ? (
           <div
@@ -2284,7 +2284,7 @@ export function LandingPage({
 
 
 
-            {canStartMatch && typeof onOpenBackupModal === "function" && (
+            {isThreeTeamLeague && canStartMatch && typeof onOpenBackupModal === "function" && (
               <button
                 className={`secondary-btn ${endDayAttention?"club-end-day-attention":""}`}
                 data-practice-guide="club-day-end"

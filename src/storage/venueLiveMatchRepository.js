@@ -1,3 +1,4 @@
+import {withGuestPlayerSnapshot} from "./guestScouting.js";
 import {buildFieldInitialMatch} from "../../functions/fieldInitialMatch.mjs";
 import {resolveGameFormat} from "../core/matchConfig.js";
 import {readBooth, queueBoothPatch, rememberBoothContext} from "./fieldBoothJournal.js";
@@ -235,15 +236,9 @@ async function loadClubSnapshots({
   return combineClubSnapshots(entries);
 }
 
-export function loadVenueLeaguePlayers({
-  firestore,
-  teams,
-}) {
-  return loadClubSnapshots({
-    firestore,
-    teams,
-    collectionForClub: getPlayersCollection,
-  });
+export async function loadVenueLeaguePlayers({firestore,teams}) {
+ const entries=await Promise.all(participatingClubIds(teams).map(async clubId=>({clubId,snapshot:await withGuestPlayerSnapshot(await getDocs(getPlayersCollection(firestore,clubId)),clubId)})));
+ return combineClubSnapshots(entries);
 }
 
 export async function loadVenuePaidMatchPlayers({

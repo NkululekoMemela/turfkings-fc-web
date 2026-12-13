@@ -1,3 +1,4 @@
+import {withGuestPlayerSnapshot} from "../storage/guestScouting.js";
 import {clubDebutNames,missingBaselinePlayers} from '../../functions/playerDebutPolicy.mjs';
 import ClubPageRibbon from '../components/ClubPageRibbon.jsx';
 // src/pages/PeerReviewPage.jsx
@@ -236,7 +237,7 @@ export function PeerReviewPage({
           playerPhotosByName &&
           Object.keys(playerPhotosByName).length > 20;
 
-        const membersSnap = await getDocs(getPublicMembersCollection(db, safeActiveClubId));
+        const membersSnap = await withGuestPlayerSnapshot(await getDocs(getPublicMembersCollection(db, safeActiveClubId)),safeActiveClubId,isPracticeMode);
         const photosSnap = alreadyLoaded
           ? null
           : await getDocs(getPlayerPhotosCollection(db, safeActiveClubId));

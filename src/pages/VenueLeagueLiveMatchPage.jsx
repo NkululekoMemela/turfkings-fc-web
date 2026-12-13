@@ -1245,6 +1245,7 @@ function PlayerBenchChip({
       className={`bench-player live-bench-chip ${isSelected ? "selected" : ""} ${
         isSub ? "is-sub" : ""
       }`}
+      aria-pressed={Boolean(isSelected)}
       onClick={onClick}
       disabled={disabled}
       title={isSub ? "This player is currently a sub and cannot be selected." : ""}
@@ -1288,9 +1289,10 @@ function PlayerBenchChip({
         )}
       </span>
 
-      <span className={isSub ? "live-bench-chip-text is-sub" : ""}>
+      <span className={isSub ? "live-bench-chip-text is-sub" : "live-bench-chip-text"}>
         {numberBelow?<><span className="live-chip-player-name">{separated.name}{suffix}</span>{separated.number&&<span className="live-chip-player-number">{separated.number}</span>}</>:<>{name}{suffix}</>}
       </span>
+      {isSelected&&<span className="fanm-player-selected">✓ Selected</span>}
     </button>
   );
 }
@@ -1420,8 +1422,8 @@ function PlayerChoiceGrid({
                       : {
                           borderRadius: 12,
                           padding: 3,
-                          border: `1px solid ${teamAccent}`,
-                          boxShadow: `inset 4px 0 0 ${teamAccent}`,
+                          border: `1px solid ${teamAccent?.border || "#94a3b8"}`,
+                          boxShadow: `inset 4px 0 0 ${teamAccent?.dot || "#94a3b8"}`,
                         }
                   }
                 >
@@ -2101,7 +2103,7 @@ function LineupBoard({
   };
 
   return (
-    <div className="live-lineup-column">
+    <div className="live-lineup-column" style={{"--lineup-kit-color":getTeamAccent(team || {}).dot,"--lineup-kit-border":getTeamAccent(team || {}).border}}>
       <h3 className="live-bench-title">
         <TeamColorBadge team={team || { label: title }} />
       </h3>
@@ -2748,7 +2750,7 @@ function LineupBoard({
           )}
 
         {benchList.length === 0 ? (
-          <p className="muted">No bench players available.</p>
+          null
         ) : (
           <ul className="bench-list live-bench-list">
             {benchList.map((p) => {
@@ -2826,13 +2828,13 @@ function LineupBoard({
             }
           >
             <label className="muted small live-guest-label live-guest-label-hidden">
-              Add guest player
+              Add walk-in player
             </label>
             <div className="live-guest-row">
               <input
                 type="text"
                 className="text-input"
-                placeholder="Guest player name"
+                placeholder="Walk-in player name"
                 value={guestName}
                 onChange={(e) => setGuestName(e.target.value)}
               />
@@ -2841,7 +2843,7 @@ function LineupBoard({
                 className="secondary-btn"
                 onClick={handleGuestAdd}
               >
-                + Guest
+                + Walk-in
               </button>
             </div>
           </div>
@@ -8089,6 +8091,7 @@ export function VenueLeagueLiveMatchPage({
                         </strong>
                       </div>
 
+                      {assistName&&<p className="fanm-goal-picked" role="status">✓ Assist: {displayCompactPlayerName(assistName)}</p>}
                       <PlayerChoiceGrid
                         title="Assist"
                         players={assistOptions}

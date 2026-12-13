@@ -24,12 +24,14 @@ export default function HighlightMatchCleanup({kind,ownerId,matchId,label,onDele
   }
  }
  const Container=compact?'details':'section';
- return <Container className="fanm-match-cleanup" style={compact?{margin:'6px 0 12px',color:'#b6cbd5',fontSize:12}:{margin:'12px 0',padding:14,border:'1px solid #f59e0b55',borderRadius:16,background:'#241b1b',color:'#fff'}}>
-  {compact?<summary style={{cursor:'pointer',width:'fit-content',marginLeft:'auto',padding:'6px 8px'}}>Manage match videos</summary>:<strong>Clean up this game’s videos</strong>}
-  <p style={{fontSize:'.8rem'}}>This removes this game’s stored videos, including archived clips, while keeping match results.</p>
-  <button type="button" className="secondary-btn" disabled={busy||!matchId} onClick={remove} style={{minHeight:44,width:compact?'auto':'100%',fontSize:compact?12:undefined}}>
-   {busy?'Cleaning up…':'Delete all videos in this game'}
+ return <Container className="fanm-match-cleanup" data-compact={compact?"true":"false"} style={compact?{margin:0,color:'#b6cbd5',fontSize:12}:{margin:'12px 0',padding:14,border:'1px solid #f59e0b55',borderRadius:16,background:'#241b1b',color:'#fff'}}>
+  {compact?<summary aria-label={`Manage videos for ${label||'this match'}`} title="Match options">⋯</summary>:<strong>Clean up this game’s videos</strong>}
+  <div className={compact?'fanm-match-cleanup-menu':undefined}>
+  <p style={{fontSize:'.8rem'}}>Permanently remove this match’s videos. Match results stay.</p>
+  <button type="button" className="secondary-btn" disabled={busy||!matchId} onClick={remove} style={{minHeight:40,width:compact?'auto':'100%',fontSize:compact?12:undefined}}>
+   {busy?'Deleting…':'Delete match videos'}
   </button>
   {message&&<p role="status" aria-live="polite" style={{fontSize:'.8rem',overflowWrap:'anywhere'}}>{message}</p>}
+  </div>
  </Container>;
 }

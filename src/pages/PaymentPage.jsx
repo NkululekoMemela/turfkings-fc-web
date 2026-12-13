@@ -1,6 +1,6 @@
 import BookingTermsDetails from "../legal/BookingTermsDetails.jsx";
 import { calculateLateBookingFee } from "../../functions/lateBookingPolicy.mjs";
-import { getActiveFirebaseFunctionsBaseUrl } from "../firebaseConfig.js";
+import {auth, getActiveFirebaseFunctionsBaseUrl } from "../firebaseConfig.js";
 // src/pages/PaymentPage.jsx
 import React, { useEffect, useMemo, useState } from "react";
 import {
@@ -109,6 +109,7 @@ async function postJson(url, body) {
     method: "POST",
     headers: {
       "Content-Type": "application/json",
+      ...(auth.currentUser?.emailVerified ? {Authorization:`Bearer ${await auth.currentUser.getIdToken()}`} : {}),
     },
     body: JSON.stringify(body || {}),
   });
@@ -691,13 +692,13 @@ export default function PaymentPage({
           paymentReference: buildReferenceLabel(primaryDisplayName),
           returnUrl,
           successUrl: returnUrl
-            ? `${returnUrl}?paymentStatus=success&signupDocId=${encodeURIComponent(signupDocId)}`
+            ? `${returnUrl}?paymentStatus=success&signupDocId=${encodeURIComponent(signupDocId)}${identity?.guestGrantId?`&guestVisit=${encodeURIComponent(identity.guestGrantId)}`:""}`
             : "",
           cancelUrl: returnUrl
-            ? `${returnUrl}?paymentStatus=cancel&signupDocId=${encodeURIComponent(signupDocId)}`
+            ? `${returnUrl}?paymentStatus=cancel&signupDocId=${encodeURIComponent(signupDocId)}${identity?.guestGrantId?`&guestVisit=${encodeURIComponent(identity.guestGrantId)}`:""}`
             : "",
           failureUrl: returnUrl
-            ? `${returnUrl}?paymentStatus=failure&signupDocId=${encodeURIComponent(signupDocId)}`
+            ? `${returnUrl}?paymentStatus=failure&signupDocId=${encodeURIComponent(signupDocId)}${identity?.guestGrantId?`&guestVisit=${encodeURIComponent(identity.guestGrantId)}`:""}`
             : "",
         }
       );
@@ -718,7 +719,7 @@ export default function PaymentPage({
       }
 
       const ref = matchSignupDocRef(signupDocId);
-      setDoc(
+      if(!identity?.isGuest) setDoc(
         ref,
         {
           signupDocId,
