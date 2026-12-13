@@ -1,3 +1,4 @@
+import {fieldChatActorName} from "../core/fieldChatActorName.mjs";
 import {fieldHighlightAttachment} from "../core/fieldHighlightAttachment.mjs";
 import VideoFramePreview from "../components/VideoFramePreview.jsx";
 import {uploadFormationChatImage} from "../storage/formationChatImage.js";
@@ -218,7 +219,7 @@ export default function VenueFieldChatPage({
         return undefined;
       }
       const name = activeStaff
-        ? String(staff.fullName || "").trim()
+        ? fieldChatActorName(staff, currentUser)
         : String(currentUser.email || "").trim();
       const role = activeStaff
         ? String(staff.role || "field_manager")
@@ -263,7 +264,7 @@ export default function VenueFieldChatPage({
         setAccessError("Your active Club membership could not be verified.");
         return;
       }
-      const name = String(member.fullName || "").trim();
+      const name = fieldChatActorName(member, currentUser);
       const clubName = String(club?.name || clubId);
       if (!name) {
         setActor(null);

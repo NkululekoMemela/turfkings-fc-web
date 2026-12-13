@@ -1,9 +1,11 @@
+import GuestScoutHub from "./components/GuestScoutHub.jsx";
+import useGuestPlayers from "./hooks/useGuestPlayers.js";
 import {recentHighlightNight} from "./storage/recentHighlightNight.js";
 import {highlightDiscussionRequest} from "./storage/highlightDiscussionGateway.js";
 import ClubAuthorityDialog from './components/ClubAuthorityDialog.jsx';
 import {buildDefaultParticipationEntries} from "../functions/clubMatchDayParticipation.mjs";
 import ClubMatchDaySummary from "./components/ClubMatchDaySummary.jsx";
-import {clubStartAvailability,clubDayNeedsAttention,clubScheduledDayEnd,clubResultDay,clubDayScoreRows,sastDay,clubOpenDayResults} from "../functions/clubMatchDayPolicy.mjs";
+import {hasOpenMiniLeagueDay,clubStartAvailability,clubDayNeedsAttention,clubScheduledDayEnd,clubResultDay,clubDayScoreRows,sastDay,clubOpenDayResults} from "../functions/clubMatchDayPolicy.mjs";
 import {identityBelongsToUser, readReturningIdentity, saveReturningIdentity} from "./auth/returningSession.mjs";
 import FieldChatLauncher from "./components/FieldChatLauncher.jsx";
 import FieldCurtainReveal from "./components/FieldCurtainReveal.jsx";
@@ -2025,6 +2027,9 @@ function resolveCameraTeamLogoUrl(team = {}) {
         String(identity?.abbr || "")
           .trim()
           .toUpperCase() === abbrev
+    ) || FANM_PRO_CLUBS.find(identity =>
+      String(identity.name || "").toLowerCase() ===
+      String(team?.label || team?.name || "").trim().toLowerCase()
     ) || null;
 
   const rawLogo = String(
@@ -2053,7 +2058,9 @@ function resolveCameraTeamLogoUrl(team = {}) {
    */
   const publicOrigin =
     typeof window !== "undefined" &&
-    window.location?.protocol === "https:"
+    window.location?.protocol === "https:" &&
+    !Capacitor.isNativePlatform() &&
+    !["localhost","127.0.0.1","::1"].includes(window.location.hostname)
       ? window.location.origin
       : "https://five-asides-near-me.web.app";
 
@@ -2842,7 +2849,7 @@ function MainApp() {
 
     let lastField='';try{lastField=localStorage.getItem(`fanm-last-field:${activeFirebaseProjectId}:${authUser.uid}`)||'';}catch{}
     if(/^[A-Za-z0-9_-]{1,150}$/.test(lastField)&&authUser.emailVerified){
-      import('firebase/firestore').then(async({getDoc,getDocFromCache,doc})=>{const ref=doc(db,'leagueVenues',lastField);let snapshot;try{snapshot=await getDocFromCache(ref);}catch{}if(!snapshot?.exists())snapshot=await Promise.race([getDoc(ref),new Promise((_,reject)=>setTimeout(()=>reject(Error('Field connection timed out.')),5000))]);if(auth.currentUser?.uid!==authUser.uid||nativeNotificationOpenedRef.current)return;if(snapshot.exists()&&!snapshot.data().deleted){setPortalOriginClubId('');setSelectedLeagueVenue({...snapshot.data(),id:snapshot.id});const night=await recentHighlightNight('field',lastField);if(auth.currentUser?.uid!==authUser.uid||nativeNotificationOpenedRef.current)return;if(night)setFieldNavTarget({page:'videos',highlightMatchId:night.matchId,id:Date.now()});setPage(PAGE_VENUE_ENTRY);}else setPage(PAGE_ENTRY);}).catch(()=>{if(!nativeNotificationOpenedRef.current)setPage(PAGE_ENTRY);}).finally(()=>setNativeStartupReady(true));
+      import('firebase/firestore').then(async({getDoc,getDocFromCache,doc})=>{const ref=doc(db,'leagueVenues',lastField);let snapshot;try{snapshot=await getDocFromCache(ref);}catch{}if(!snapshot?.exists())snapshot=await Promise.race([getDoc(ref),new Promise((_,reject)=>setTimeout(()=>reject(Error('Field connection timed out.')),5000))]);if(auth.currentUser?.uid!==authUser.uid||nativeNotificationOpenedRef.current)return;if(snapshot.exists()&&!snapshot.data().deleted){setPortalOriginClubId('');setSelectedLeagueVenue({...snapshot.data(),id:snapshot.id});setPage(PAGE_VENUE_ENTRY);setNativeStartupReady(true);const night=await recentHighlightNight('field',lastField);if(auth.currentUser?.uid!==authUser.uid||nativeNotificationOpenedRef.current)return;if(night)setFieldNavTarget({page:'videos',highlightMatchId:night.matchId,id:Date.now()});setPage(PAGE_VENUE_ENTRY);}else setPage(PAGE_ENTRY);}).catch(()=>{if(!nativeNotificationOpenedRef.current)setPage(PAGE_ENTRY);}).finally(()=>setNativeStartupReady(true));
       return;
     }
 
@@ -2905,6 +2912,17 @@ function MainApp() {
           setPage(PAGE_WELCOME);
           window.dispatchEvent(new Event("facebook-review-open"));
           return;
+        }
+        if(['guest_scout_invitation','guest_scout_refund'].includes(data.type)||(data.type==='payment_confirmation'&&/^guest_[a-f0-9]{64}$/.test(data.signupDocId||''))){
+          nativeStartupRoutedRef.current=true;setNativeStartupReady(true);
+          setSessionMode('official');writeSessionModeIntent('official');setShowSessionSelector(false);
+          const request={homeClubId:data.homeClubId||'',campaignId:data.campaignId||'',clubId:data.clubId||'',guestGrantId:data.type==='payment_confirmation'?data.signupDocId.slice(6):'',manageClubId:data.type==='guest_scout_refund'?data.clubId:'',recipientUid:auth.currentUser?.uid};
+          sessionStorage.setItem('fanm_guest_scout_open',JSON.stringify(request));
+          if(data.type==='guest_scout_invitation'&&/^[A-Za-z0-9_-]{1,150}$/.test(data.homeClubId||'')&&data.homeClubId!==data.clubId){
+            setPage(PAGE_LANDING);
+            if(data.homeClubId!==activeClubId){setSelectedHomeClub(buildClubIdentity({id:data.homeClubId}));return;}
+          }
+          window.dispatchEvent(new CustomEvent('guest-scout-open',{detail:request}));return;
         }
         const directDestination=notificationDestination(data);
         if(directDestination){
@@ -3425,7 +3443,10 @@ function MainApp() {
 
   const [shopPreference,setShopPreference]=useState("");
   const [shopPollDraft,setShopPollDraft]=useState(null);
-  const members = useMembers(activeClubId);
+  const permanentMembers = useMembers(activeClubId);
+  const visitingPlayers = useGuestPlayers(activeClubId,isPracticeMode);
+  const members = permanentMembers;
+  const footballMembers = useMemo(()=>[...permanentMembers,...visitingPlayers.filter(p=>p.paid).map(p=>({...p,id:p.playerId,memberId:p.playerId,name:p.shortName,role:'guest',isGuest:true}))],[permanentMembers,visitingPlayers]);
 
   const [showAdminReclaimNudge, setShowAdminReclaimNudge] = useState(true);
   const [preloadedPlayerPhotosByName, setPreloadedPlayerPhotosByName] = useState({});
@@ -4482,8 +4503,9 @@ function MainApp() {
   const clubViewerKeyRef=useRef(clubViewerKey);clubViewerKeyRef.current=clubViewerKey;
   const selectedClubView=clubCompletedView?.key===clubViewerKey?clubCompletedView:null;
   const publishedMatchType=matchType;
+  const continuingMiniLeagueDay=publishedMatchType===MATCH_TYPE.LEAGUE&&hasOpenMiniLeagueDay(activeSeasonForPracticeUi||{results,matchType:publishedMatchType});
   const nextMatchReadiness=selectClubNextMatch({preferred:publishedMatchType,week:nextSignupWeek,
-    liveMode:(isPracticeMode||isCompanyClub)?publishedMatchType:hasLiveMatch?(liveMatchDraft?.matchType||publishedMatchType):null});
+    liveMode:(isPracticeMode||isCompanyClub||continuingMiniLeagueDay)?publishedMatchType:hasLiveMatch?(liveMatchDraft?.matchType||publishedMatchType):null});
   const effectiveNextMode=nextMatchReadiness.mode||publishedMatchType;
   const browseMatchType=(page===PAGE_VIEW_HIGHLIGHTS&&highlightNightMode)||clubBrowseMode({published:publishedMatchType,choice:clubBrowseChoice,clubId:activeClubId,uid:authUser?.uid,canManage:isAdmin||isCaptain,fallback:effectiveNextMode});
   useEffect(() => {
@@ -5885,7 +5907,8 @@ function MainApp() {
   const clubStartGate=clubStartAvailability({mode:matchType,count:nextSignupWeek?.signupCount||0,
     practice:isPracticeMode||isCompanyClub,exhibition:Boolean(browsedExhibition),
     exhibitionMinimum:nextMatchReadiness.reason==="exhibition"?nextMatchReadiness.minimum:5,
-    live:hasLiveMatch||browsedExhibition?.status==="live"});
+    live:hasLiveMatch||browsedExhibition?.status==="live"||
+      (matchType===MATCH_TYPE.LEAGUE&&!browsedExhibition&&hasOpenMiniLeagueDay(activeSeasonForPracticeUi||{results,matchType}))});
   const openClubDayResults=clubOpenDayResults(activeSeasonForPracticeUi||{results});
   const openClubDayId=openClubDayResults.map(clubResultDay).filter(Boolean).sort().at(-1)||'';
   const openClubDayRows=clubDayScoreRows(openClubDayResults.filter(r=>clubResultDay(r)===openClubDayId),[...teams,...getActiveFriendlyTeams(fiveVFiveTeams)]);
@@ -6288,9 +6311,9 @@ function MainApp() {
     if (USE_V2) {
       updateActiveSeason((prevSeason) => {
         const eventMeta = buildMatchMetadata({
-          matchType: prevSeason?.matchType || matchType,
-          gameFormat: prevSeason?.gameFormat || gameFormat,
-          matchMode: prevSeason?.matchMode || matchMode,
+          matchType: prevSeason.liveMatchDraft?.matchType || matchType,
+          gameFormat: prevSeason.liveMatchDraft?.gameFormat || gameFormat,
+          matchMode: prevSeason.liveMatchDraft?.matchMode || matchMode,
         });
 
         const nextEvent = { ...event, ...eventMeta };
@@ -6488,6 +6511,7 @@ function MainApp() {
 
         const newResult = {
           ...matchMeta,
+          completedAtISO: new Date().toISOString(),
           kickoffAt: prevSeason.liveMatchDraft?.startedAtISO || null,
           videoHighlightsMatchId: liveVideoHighlightsMatchId || null,
           videoHighlightsMatchDate: prevSeason.liveMatchDraft?.startedAtISO || new Date().toISOString(),
@@ -6591,7 +6615,7 @@ function MainApp() {
             playerAppearances: buildFriendlyActualParticipationEntries({
               teams: friendlyTeamsSnapshot,
               results: [newResult],
-              members,
+              members:footballMembers,
               verifiedLineups,
               lineupTimeline: authoritativeLineupTimeline,
             }),
@@ -6793,7 +6817,7 @@ function MainApp() {
           playerAppearances: buildDefaultParticipationEntries({
             teams: friendlyTeamsSnapshot,
             results: [newResult],
-            members,
+            members:footballMembers,
           }),
         };
 
@@ -7636,7 +7660,7 @@ function MainApp() {
     const defaults = results.length ? buildDefaultParticipationEntries({
       teams: participationTeams,
       results,
-      members,
+      members:footballMembers,
     }) : (friendlyMatchDayHistory||[]).filter(d=>(d.results||[]).some(r=>clubResultDay(r)===openClubDayId)).flatMap(d=>d.playerAppearances||[]);
 
     setPendingParticipationEntries(defaults);
@@ -8374,18 +8398,14 @@ function MainApp() {
       );
     };
 
+    const cameraPlayerWithGuest = player => {
+      const guest=visitingPlayers.find(g=>g.paid&&(g.playerId===player.id||safeLower(g.fullName)===safeLower(player.name)||slugFromLooseName(g.fullName)===player.id));
+      return guest?{...player,id:guest.playerId,name:guest.fullName,photoUrl:guest.photoUrl||resolveCameraPlayerPhoto(player)}:{...player,photoUrl:resolveCameraPlayerPhoto(player)};
+    };
     const cameraLaunchTeams = {
       ...launchTeams,
-
-      teamAPlayers: (launchTeams.teamAPlayers || []).map((player) => ({
-        ...player,
-        photoUrl: resolveCameraPlayerPhoto(player),
-      })),
-
-      teamBPlayers: (launchTeams.teamBPlayers || []).map((player) => ({
-        ...player,
-        photoUrl: resolveCameraPlayerPhoto(player),
-      })),
+      teamAPlayers: (launchTeams.teamAPlayers || []).map(cameraPlayerWithGuest),
+      teamBPlayers: (launchTeams.teamBPlayers || []).map(cameraPlayerWithGuest),
     };
 
     /*
@@ -8864,6 +8884,7 @@ function MainApp() {
         page === PAGE_LANDING ? (showExhibitionDesk ? "app-root--exhibition" : "app-root--landing") : ""
       } ${page === PAGE_VENUE_ENTRY ? "app-root--field" : ""}`}
     >
+      <GuestScoutHub showBell={[PAGE_LANDING,PAGE_ENTRY].includes(page)} clubId={activeClubId} canManage={Boolean(isAdmin||isCaptain)} enabled={!isPracticeMode&&Boolean(authUser?.emailVerified)}/>
       {authorityReview&&<ClubAuthorityDialog {...authorityReview} onClose={()=>setAuthorityReview(null)}/>}
       {[PAGE_LANDING, PAGE_MATCH_SIGNUP, PAGE_SQUADS, PAGE_FORMATIONS].includes(page) &&
         !isPracticeMode && canAccessMatchSignup && authUser?.uid && !showExhibitionDesk &&
@@ -10356,7 +10377,7 @@ function MainApp() {
             teams: browseMatchType === MATCH_TYPE.FRIENDLY ? getActiveFriendlyTeams(fiveVFiveTeams) : teams,
           })}
           upcomingDateLabel={matchDateLabel(
-            hasLiveMatch && liveMatchDraft?.startedAtISO
+            (hasLiveMatch || continuingMiniLeagueDay) && liveMatchDraft?.startedAtISO
               ? liveMatchDraft.startedAtISO
               : nextSignupWeek?.kickoffMs
           )}
@@ -10660,7 +10681,7 @@ function MainApp() {
             }
             setPage(PAGE_PEER_REVIEW);
           }}
-          members={members}
+          members={footballMembers}
           activeSeasonId={USE_V2 ? safeV2ForStats?.activeSeasonId : null}
           seasons={USE_V2 ? safeV2ForStats?.seasons || [] : []}
           playerPhotosByName={effectivePlayerPhotosByName}
@@ -10722,7 +10743,7 @@ function MainApp() {
           isAdmin={isAdmin}
           isCaptain={isCaptain}
           isPlayer={isPlayer}
-          members={members}
+          members={footballMembers}
           teams={browseMatchType === MATCH_TYPE.FRIENDLY ? getActiveFriendlyTeams(fiveVFiveTeams) : teams}
           friendlyTeams={
             isPracticeMode ? teams : getActiveFriendlyTeams(fiveVFiveTeams)

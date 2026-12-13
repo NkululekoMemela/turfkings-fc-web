@@ -679,6 +679,7 @@ function getHighlightSeasonId(highlight = {}) {
 
 function HighlightCard({
   highlight,
+  votingEnabled = true,
   teams = [],
   matchType = "FRIENDLY",
   likeCount = 0,
@@ -752,7 +753,7 @@ function HighlightCard({
     onLike?.(highlight);
   };
 
-  const eligibleForLike = (highlight.status === "approved" || isArchivedTopVotedClip(highlight)) &&
+  const eligibleForLike = votingEnabled && (highlight.status === "approved" || isArchivedTopVotedClip(highlight)) &&
     !(highlight.highlightEra === "throwback" || highlight.isThrowback) &&
     ["goal", "save", "skill", "momish"].includes(highlight.normalizedType);
 
@@ -2364,28 +2365,15 @@ export function VideoHighlightsPage({
   }, [videoMode, activeClubId, initialMatchFilter]);
 
 
+  // Depend on match identities, not new clip-array objects created during rendering.
+  const likeMatchKey = JSON.stringify([...new Set([...allHighlights, ...archivedHighlights]
+    .map(clip => String(clip?.matchId || resolvedMatchId || "").trim()).filter(Boolean))].sort());
+  const likeRevisionRef = useRef(0);
   useEffect(() => {
     let cancelled = false;
-
+    const revision = likeRevisionRef.current;
     const loadClubFeedLikes = async () => {
-      const matchIds = [
-        ...new Set(
-          [
-            ...allHighlights,
-            ...(Array.isArray(archivedHighlights)
-              ? archivedHighlights
-              : []),
-          ]
-            .map((clip) =>
-              String(
-                clip?.matchId ||
-                resolvedMatchId ||
-                ""
-              ).trim()
-            )
-            .filter(Boolean)
-        ),
-      ];
+      const matchIds = JSON.parse(likeMatchKey);
 
       if (!matchIds.length) {
         if (!cancelled) {
@@ -2402,10 +2390,10 @@ export function VideoHighlightsPage({
         const result =
           await VideoHighlightsRepository
             .loadHighlightLikesForMatchesFromFirebase(
-              matchIds
+              matchIds, activeClubId
             );
 
-        if (cancelled) return;
+        if (cancelled || revision !== likeRevisionRef.current) return;
 
         setLikeCountsByClip(
           result?.countsByClip || {}
@@ -2451,10 +2439,9 @@ export function VideoHighlightsPage({
       cancelled = true;
     };
   }, [
-    allHighlights,
-    archivedHighlights,
+    likeMatchKey,
     identityKey,
-    resolvedMatchId,
+    activeClubId,
   ]);
 
   const normalizeLikeIdentity = (value) =>
@@ -3550,13 +3537,14 @@ export function VideoHighlightsPage({
     }
   };
 
+  const likeInFlightRef = useRef(new Set());
   const toggleLike = async (highlight) => {
     /*
      * Matchday/weekly winners remain open for season/month voting.
      * Their frozen weekly result remains in weeklyVoteCount while
      * new unique-user likes continue accumulating separately.
      */
-    if (!isLoggedIn || !highlight) return;
+    if (!isLoggedIn || !highlight || ["throwback","throwbacks"].includes(mainTab) || highlight.isThrowback || highlight.highlightEra === "throwback") return;
 
     const clipId = String(
       highlight.clipId ||
@@ -3578,6 +3566,10 @@ export function VideoHighlightsPage({
       return;
     }
 
+    const requestKey = `${clipMatchId}:${clipId}`;
+    if (likeInFlightRef.current.has(requestKey)) return;
+    likeInFlightRef.current.add(requestKey);
+    likeRevisionRef.current += 1;
     const wasLiked = likedClipIds.has(clipId);
 
     // Optimistic heart response.
@@ -3605,6 +3597,7 @@ export function VideoHighlightsPage({
           .toggleHighlightLike({
             matchId: clipMatchId,
             clipId,
+            desiredLiked: !wasLiked,
             userId: identityKey,
             userName: identityName,
             clubId: activeClubId,
@@ -3651,6 +3644,8 @@ export function VideoHighlightsPage({
         error?.message ||
         "Could not update this like."
       );
+    } finally {
+      likeInFlightRef.current.delete(requestKey);
     }
   };
 
@@ -5189,8 +5184,8 @@ export function VideoHighlightsPage({
 
         {!fixtureFilter&&(mainTab==='currentWeek'||mainTab==='throwback')&&<HighlightFilters type={selectedFilter} onType={setSelectedFilter} player={selectedPlayerFilter} onPlayer={setSelectedPlayerFilter} viewed={watchedFilter} onViewed={setWatchedFilter} review={selectedTab} onReview={setSelectedTab} moderator={isModerator} players={playerOptions} rejected={(mainTab === "throwback" ? throwbackHighlights : scrollingHighlights).some(clip => clip.status === "rejected")}/>}
         {(mainTab==='currentWeek'||mainTab==='throwback')&&<>
-          <div className="club-video-match-tiles">
-            <HighlightMatchFolders compact kind="club" ownerId={activeClubId} voting={mainTab==='currentWeek'}
+          <div className={videoMode === "FRIENDLY" ? "club-friendly-video-match-tiles" : "club-video-match-tiles"}>
+            <HighlightMatchFolders compact={videoMode !== "FRIENDLY"} kind="club" ownerId={activeClubId} voting={mainTab==='currentWeek'}
               fixtures={fixtureChoices} value={fixtureFilter} onChange={value=>{setFixtureFilter(value);if(value)requestAnimationFrame(()=>document.querySelector('.highlight-match-open')?.scrollIntoView({block:'start',behavior:'smooth'}));}}/>
           </div>
 
@@ -5259,6 +5254,7 @@ export function VideoHighlightsPage({
                     <React.Fragment key={`${highlightFixtureId(highlight,UNASSIGNED_HIGHLIGHT_FIXTURE)}:${highlight.id}`}>
 
                       <HighlightCard
+                    votingEnabled={!["throwback","throwbacks"].includes(mainTab)}
                     key={highlight.id}
                     highlight={highlight}
                     compactCurrentWeek={mainTab === "currentWeek"}
@@ -5272,8 +5268,7 @@ export function VideoHighlightsPage({
                     }
                     isModerator={isModerator}
                     canLike={
-                      isLoggedIn &&
-                      !likesLoading
+                      isLoggedIn
                     }
                     isLiked={likedClipIds.has(
                       String(
@@ -5370,6 +5365,7 @@ export function VideoHighlightsPage({
                       {group.clips.map((clip, index) => (
                         <div key={clip.id} className="tkh-winner-card-wrap">
                           <HighlightCard
+                    votingEnabled={!["throwback","throwbacks"].includes(mainTab)}
                             highlight={clip}
                             compactWinner={mainTab === "winners"}
                             feedPosition={index + 1}
@@ -5384,8 +5380,7 @@ export function VideoHighlightsPage({
                             isModerator={isModerator}
                             canLike={
                               mainTab === "winners" &&
-                              isLoggedIn &&
-                              !likesLoading
+                              isLoggedIn
                             }
                             isLiked={likedClipIds.has(
                               String(clip.clipId || clip.id || "")

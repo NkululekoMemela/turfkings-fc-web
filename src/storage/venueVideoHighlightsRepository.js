@@ -1,3 +1,4 @@
+import {fieldHighlightVenue} from "../core/fieldHighlightScope.mjs";
 import {deleteHighlightRequest} from "./highlightDeletionGateway.js";
 import {captureHighlightPoster} from "../core/highlightPoster.js";
 // src/storage/VideoHighlightsRepository.js
@@ -52,14 +53,7 @@ const DEFAULT_HIGHLIGHT_VISIBILITY_DAYS = 5;
 const RECORDING_DEVICE_ONLINE_WINDOW_SECONDS = 45;
 
 function venueIdFromMatch(matchId, suppliedVenueId = "") {
-  const match = String(matchId || "").match(/^venue__(.+?)__/);
-  const venueId = match?.[1] || "";
-  const supplied = String(suppliedVenueId || "").trim();
-
-  if (!venueId || (supplied && supplied !== DEFAULT_CLUB_ID && supplied !== venueId)) {
-    throw new Error("Field video requires a matching venue fixture ID.");
-  }
-  return venueId;
+ return fieldHighlightVenue(matchId, suppliedVenueId, DEFAULT_CLUB_ID);
 }
 
 function matchRef(matchId, venueId = "") {
@@ -774,13 +768,14 @@ export async function toggleHighlightLike({
   userName = "",
   clubId = "",
   category = "",
+  desiredLiked,
 } = {}) {
   if (!matchId) throw new Error("Missing matchId.");
   if (!clipId) throw new Error("Missing clipId.");
   if (!userId) throw new Error("Missing userId.");
 
   const safeClubId =
-    String(clubId || DEFAULT_CLUB_ID).trim().toLowerCase() ||
+    String(clubId || DEFAULT_CLUB_ID).trim() ||
     DEFAULT_CLUB_ID;
 
   const target = highlightLikeDoc(
@@ -791,8 +786,9 @@ export async function toggleHighlightLike({
   );
   const existing = await getDoc(target);
 
-  if (existing.exists()) {
-    await deleteDoc(target);
+  const shouldLike = typeof desiredLiked === "boolean" ? desiredLiked : !existing.exists();
+  if (!shouldLike) {
+    if (existing.exists()) await deleteDoc(target);
 
     return {
       matchId,
@@ -802,6 +798,7 @@ export async function toggleHighlightLike({
     };
   }
 
+  if (existing.exists()) return {...existing.data(), liked: true};
   const likedAtISO = new Date().toISOString();
 
   const payload = {
@@ -843,7 +840,7 @@ export async function loadHighlightLikesFromFirebase(
   }
 
   const safeClubId =
-    String(clubId || DEFAULT_CLUB_ID).trim().toLowerCase() ||
+    String(clubId || DEFAULT_CLUB_ID).trim() ||
     DEFAULT_CLUB_ID;
 
   const snap = await getDocs(
@@ -1658,7 +1655,7 @@ export async function loadCurrentAwardLeadersFromFirebase(
   clubId
 ) {
   const safeClubId =
-    String(clubId || DEFAULT_CLUB_ID).trim().toLowerCase() ||
+    String(clubId || DEFAULT_CLUB_ID).trim() ||
     DEFAULT_CLUB_ID;
 
   /*
@@ -1833,7 +1830,7 @@ export async function loadAllClubHighlightsForAudit(venueId) {
 
 export async function getClubFeaturedHighlight(clubId) {
   const safeClubId =
-    String(clubId || DEFAULT_CLUB_ID).trim().toLowerCase() ||
+    String(clubId || DEFAULT_CLUB_ID).trim() ||
     DEFAULT_CLUB_ID;
 
   try {

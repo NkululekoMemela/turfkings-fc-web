@@ -69,25 +69,27 @@ exports.highlightDiscussion=onRequest({region:'us-central1',cors:true,invoker:'p
  if(req.method!=='POST')return res.status(405).json({error:'Use POST.'});
  try{const token=String(req.headers.authorization||'').match(/^Bearer (.+)$/)?.[1];if(!token)return res.status(401).json({error:'Sign in first.'});const user=await getAuth().verifyIdToken(token,true);if(!user.email_verified||user.cameraSession)return res.status(403).json({error:'Use your verified player account.'});return res.json(req.body?.action==='recent'?await require('./recentHighlightNight.cjs').recentNight(getFirestore(),user,req.body):await discussionAction({db:getFirestore(),user,body:req.body}));}catch(e){console.error('Highlight discussion',e.message);return res.status(400).json({error:e.message||'Could not open this discussion.'});}
 });
-async function notifyComment({db,threadId,commentId,send,auth=getAuth()}){
+async function notifyComment({db,threadId,commentId,send,auth=getAuth(),includeSender=db.projectId==="five-asides-near-me-staging"||process.env.GCLOUD_PROJECT==="five-asides-near-me-staging"}){
  const thread=db.doc(`highlightThreads/${threadId}`),[parent,comment]=await Promise.all([thread.get(),thread.collection('comments').doc(commentId).get()]);
  if(!parent.exists||!comment.exists)return;
  const c=parent.data(),message=comment.data(),match=db.doc(`${c.kind==='field'?'leagueVenues':'clubs'}/${c.ownerId}/video_highlights/${c.matchId}`);
  const [raw,archive,tombstone]=await Promise.all([match.collection('raw').doc(c.clipId).get(),match.collection('archived').doc(c.clipId).get(),match.collection('deletions').doc(c.clipId).get()]);
  const clip=archive.data()||raw.data();if(!clip||tombstone.exists||!['approved','archived'].includes(clip.status))return;
  const runtime=require('./notificationRuntime.cjs');
- const ids=(await require('./highlightCommentAudience.cjs').commentAudience(db,c,auth)).filter(uid=>uid!==message.uid);
+ const audience=require('./highlightCommentAudience.cjs');
+ const ids=(await audience.commentAudience(db,c,auth)).filter(uid=>uid!==message.uid);
+ if(includeSender||await audience.crossRoleCommentRecipient(db,c,message.uid,clip,auth))ids.push(message.uid);
  if(!ids.length)return;
  const records=await runtime.registeredTokens(db,ids),devices=new Map();
  for(const record of records){if(!devices.has(record.uid))devices.set(record.uid,[]);devices.get(record.uid).push(record);}
  const wanted=ids.filter(uid=>devices.has(uid));
  for(let start=0;start<wanted.length;start+=6){
   const outcomes=await Promise.allSettled(wanted.slice(start,start+6).map(async uid=>{
-   if((await thread.collection('preferences').doc(uid).get()).data()?.muted)return;
+   if(!(includeSender&&uid===message.uid)&&(await thread.collection('preferences').doc(uid).get()).data()?.muted)return;
    let recipient;try{recipient=await auth.getUser(uid);}catch(error){if(['auth/user-not-found','auth/invalid-uid'].includes(error.code))return;throw error;}
    if(!recipient.emailVerified||recipient.disabled)return;
    const image=clip.thumbnailUrl||clip.posterUrl||clip.previewImageUrl||'';
-   await send({tokenRecords:devices.get(uid),title:`${message.name} · Video comment`,body:runtime.preview(message.text),imageUrl:image,data:{type:'highlight_comment',eventId:commentId,matchId:c.matchId,clipId:c.clipId,kind:c.kind,ownerId:c.ownerId,[c.kind==='field'?'venueId':'clubId']:c.ownerId,groupLogoUrl:image,contentImageUrl:image}});
+   await send({tokenRecords:devices.get(uid),title:`${message.name} · Video comment`,body:runtime.preview(message.text),imageUrl:image,data:{type:'highlight_comment',...(includeSender&&uid===message.uid?{selfTest:'true'}:{}),eventId:commentId,matchId:c.matchId,clipId:c.clipId,kind:c.kind,ownerId:c.ownerId,[c.kind==='field'?'venueId':'clubId']:c.ownerId,groupLogoUrl:image,contentImageUrl:image}});
   }));
   const failed=outcomes.find(result=>result.status==='rejected');if(failed)throw failed.reason;
  }

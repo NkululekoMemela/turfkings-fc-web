@@ -1,3 +1,4 @@
+import useGuestPlayers from "../hooks/useGuestPlayers.js";
 import FormationTeamSelector from "../components/FormationTeamSelector.jsx";
 import {useExhibitionMatchday} from "../storage/useExhibitionMatchday.js";
 import {clubChallengeRequest} from "../storage/clubChallengeGateway.js";
@@ -990,7 +991,9 @@ export function FormationsPage({
   const gameType = gameFormatToFormationGameType(exhibitionScope ? exhibitionCandidate.format : gameFormat);
   const usesTeamLineups = true;
 
-  const [players, setPlayers] = useState([]);
+  const [permanentPlayers, setPlayers] = useState([]);
+  const guestPlayers = useGuestPlayers(activeClubId,isPracticeMode);
+  const players = useMemo(()=>[...permanentPlayers,...guestPlayers.filter(p=>p.paid).map(p=>({...p,id:p.playerId,name:p.shortName,aliases:[p.playerId]}))],[permanentPlayers,guestPlayers]);
   const [selectedPlayer, setSelectedPlayer] = useState(null);
   const [
     goalkeeperRestrictionsByTeam,
@@ -2686,7 +2689,7 @@ export function FormationsPage({
 
                 {isTemporaryOpponentTeam ? (
                   <div className="field-row">
-                    <label>Guest player</label>
+                    <label>Opponent player</label>
                     <PremiumSelect
                       className="lineups-select"
                       value={selectedPhotoPlayerName}
@@ -2697,7 +2700,7 @@ export function FormationsPage({
                       disabled={uploadingPhoto || teamPhotoUploadPlayers.length === 0}
                     >
                       {teamPhotoUploadPlayers.length === 0 ? (
-                        <option value="">No guest players yet</option>
+                        <option value="">No opponent players yet</option>
                       ) : (
                         teamPhotoUploadPlayers.map((name) => (
                           <option key={`guest-photo-${name}`} value={name}>
@@ -2707,7 +2710,7 @@ export function FormationsPage({
                       )}
                     </PremiumSelect>
                     <p className="muted small">
-                      Guest photos are saved for this temporary opponent list only. They do not create permanent Turf Kings player records.
+                      Opponent photos are saved for this temporary opponent list only. They do not create permanent Turf Kings player records.
                     </p>
                   </div>
                 ) : (

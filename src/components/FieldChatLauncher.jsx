@@ -4,7 +4,7 @@ import './FieldChatLauncher.css';
 const storageKey = 'fanm_field_chat_launcher_bottom';
 const clamp = value => Math.min(Math.max(Number(value) || 96, 96), Math.max(96, window.innerHeight - 144));
 
-export default function FieldChatLauncher({onOpen}) {
+export default function FieldChatLauncher({onOpen, buttonRef}) {
   const [bottom, setBottom] = useState(() => {
     try { return clamp(localStorage.getItem(storageKey)); } catch { return 96; }
   });
@@ -42,7 +42,7 @@ export default function FieldChatLauncher({onOpen}) {
     wake();
     if (!start.moved && !cancelled) onOpen();
   };
-  return <button type="button"
+  return <button ref={buttonRef} type="button"
     className={`field-chat-launcher${idle ? ' is-idle' : ''}${dragging ? ' is-dragging' : ''}`}
     style={{bottom: `calc(${bottom}px + env(safe-area-inset-bottom, 0px))`}}
     aria-label="Open Field chat" title="Field chat · Drag up or down to move"

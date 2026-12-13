@@ -1,3 +1,5 @@
+import GuestPlayerCards from "../components/GuestPlayerCards.jsx";
+import useGuestPlayers from "../hooks/useGuestPlayers.js";
 import ExhibitionKitPicker, {exhibitionKitLabel} from "../components/ExhibitionKitPicker.jsx";
 import ExhibitionTeamsheetExport from "../components/ExhibitionTeamsheetExport.jsx";
 import ClubChallengeInbox from "../components/ClubChallengeInbox.jsx";
@@ -884,7 +886,9 @@ export function SquadsPage({
     return normalized.length === 2 ? normalized : buildDefaultFiveVFiveTeams();
   });
 
-  const [allPlayers, setAllPlayers] = useState([]);
+  const [permanentPlayers, setAllPlayers] = useState([]);
+  const guestPlayers = useGuestPlayers(activeClubId,isPracticeMode);
+  const allPlayers = useMemo(()=>[...permanentPlayers,...guestPlayers.filter(p=>p.paid).map(p=>({...p,id:p.playerId,fullName:p.fullName,shortName:p.shortName}))],[permanentPlayers,guestPlayers]);
   const [playersLoading, setPlayersLoading] = useState(true);
   const [playersError, setPlayersError] = useState("");
   const [pendingNames, setPendingNames] = useState({});
@@ -2821,18 +2825,25 @@ export function SquadsPage({
         throw new Error("Captain changes are locked by admin.");
       }
 
-      const cleanOne = (list) =>
-        list.map((t) => {
+      const cleanOne = (list) => {
+        const used = new Set();
+        return list.map((t) => {
           const label = String(t.label || "").trim();
           const identityAbbrev = normalizeAbbrev(t.teamIdentity?.abbr || "");
           const smartAbbrev = identityAbbrev || makeUniqueTeamAbbrev(t.id, label || t.label, list);
-          const abbrev = normalizeAbbrev(smartAbbrev || t.abbrev || "");
+          let abbrev = normalizeAbbrev(smartAbbrev || t.abbrev || "") || "TEAM";
+          const base = abbrev.slice(0, 3).padEnd(3, "T");
+          for (let suffix = 0; used.has(abbrev); suffix++) {
+            abbrev = base + String.fromCharCode(65 + suffix);
+          }
+          used.add(abbrev);
           const teamColorName = toTitleCase(t.teamColorName || "");
           const typedHex = normalizeHexColor(t.teamColorHex || "");
           const derivedTheme = getThemeFromColorName(teamColorName);
           const teamColorHex = derivedTheme?.accent || (isValidHexColor(typedHex) ? typedHex : "");
           return { ...t, label, abbrev, teamColorHex, teamColorName };
         });
+      };
 
       // Save from the exact teams currently shown in Squad Shape Preview.
       // This prevents stale hidden/local state from overwriting preview edits.
@@ -3735,6 +3746,7 @@ export function SquadsPage({
 
   return (
     <div className="page squads-page">
+      {!isPracticeMode&&guestPlayers.length>0&&<details className="card" style={{marginBottom:12}}><summary>Guest player cards · balance your teams</summary><GuestPlayerCards clubId={activeClubId}/></details>}
       <ClubPageRibbon title={<>Manage Squads</>} onHome={onBack}/>
       {showExhibitionOption && !showExhibition && <div className="exhibition-squad-switch">
         <button type="button" className="secondary-btn" aria-expanded={showExhibition}

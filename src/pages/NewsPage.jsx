@@ -22,7 +22,6 @@ import { auth, db } from "../firebaseConfig.js";
 import {
   getClubStateDoc,
   getPlayersCollection,
-  getPlayerPhotosCollection,
 } from "../core/clubFirestorePaths";
 import {
   collection,
@@ -402,14 +401,16 @@ export function NewsPage({
           playerPhotosByName &&
           Object.keys(playerPhotosByName).length > 20;
 
-        const playersSnap = await getDocs(getPlayersCollection(db, safeActiveClubId));
-        const photosSnap = alreadyLoaded
-          ? null
-          : await getDocs(getPlayerPhotosCollection(db, safeActiveClubId));
+        const [playersResult, photosResult] = await Promise.allSettled([
+          getDocs(getPlayersCollection(db, safeActiveClubId)),
+          alreadyLoaded ? Promise.resolve(null) : getDocs(collection(db, "clubs", safeActiveClubId, "publicPlayerPhotos")),
+        ]);
+        const playersSnap = playersResult.status === "fulfilled" ? playersResult.value : null;
+        const photosSnap = photosResult.status === "fulfilled" ? photosResult.value : null;
 
         if (!isMounted) return;
 
-        setPlayerCanonicalMap(buildPlayersRegistry(playersSnap));
+        setPlayerCanonicalMap(playersSnap ? buildPlayersRegistry(playersSnap) : {});
         setCloudPhotosIndex(photosSnap ? buildCloudPhotosIndex(photosSnap) : {});
       } catch (error) {
         console.error("[NewsPage] failed to load player photo helpers:", error);
@@ -3211,7 +3212,7 @@ Votes for this poll will no longer be shown.`
   };
 
   const renderCustomStoriesAt = (slotKey) => {
-    const stories = sortedActiveCustomStories.filter((story) => story?.slotKey === slotKey);
+    const stories = sortedActiveCustomStories.filter((story) => (CUSTOM_STORY_SLOT_OPTIONS.some(option => option.value === story?.slotKey) || story?.slotKey === "top" ? story.slotKey : "after-hero") === slotKey);
     return <>
       {isTurfKingsClub && !event.archived && (event.slotKey||"before-old-stories")===slotKey && renderYearEndPoster()}
       {stories.map((story) => renderCustomStoryCard(story))}

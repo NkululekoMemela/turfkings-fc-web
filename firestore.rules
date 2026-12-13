@@ -321,10 +321,16 @@ service cloud.firestore {
         && get(/databases/$(database)/documents/clubs/$(clubId)).data.get("clubType", "") != "company"
         && (clubAdministrator(clubId) || (isSignedIn() && !isCameraSession()
           && request.auth.token.get("email_verified", false) == true
-          && request.resource.data.get("profileOwnerUid", "") == request.auth.uid));
+          && request.resource.data.get("profileOwnerUid", "") == request.auth.uid
+          && request.resource.data.get("guestGrantId", "") == ""
+          && request.resource.data.get("isGuest", false) == false
+          && !signupId.matches('guest_.*')));
       allow update: if signupKind in ["pendingSignups", "matchSignups"]
         && get(/databases/$(database)/documents/clubs/$(clubId)).data.get("clubType", "") != "company"
         && (clubAdministrator(clubId) || (ownsSignup(clubId,resource.data)
+          && resource.data.get("guestGrantId", "") == ""
+          && request.resource.data.get("guestGrantId", "") == ""
+          && !signupId.matches('guest_.*')
           && request.resource.data.get("payerUserId", "") == resource.data.get("payerUserId", "")
           && request.resource.data.get("profileOwnerUid", "") in [resource.data.get("profileOwnerUid", ""),request.auth.uid]));
       allow delete: if signupKind in ["pendingSignups", "matchSignups"] && clubAdministrator(clubId)
@@ -372,12 +378,12 @@ service cloud.firestore {
     match /clubStateOperators/{document=**} { allow read, write: if false; }
 
     match /clubs/{clubId}/{collectionName}/{document=**} {
-      allow read: if !(collectionName in ["members", "players", "playerPhotos", "humanMembers", "pendingSignups", "matchSignups", "numberReservations", "numberOffers", "numberQuotes", "playerDebuts", "exhibitionTickets", "exhibitionWithdrawals"]);
+      allow read: if !(collectionName in ["members", "players", "playerPhotos", "humanMembers", "pendingSignups", "matchSignups", "numberReservations", "numberOffers", "numberQuotes", "playerDebuts", "exhibitionTickets", "exhibitionWithdrawals", "guestRefundRequests"]);
       allow write: if isSignedIn() && !isCameraSession()
         && request.auth.token.get("email_verified", false) == true
         && (clubStateOperator(clubId) || clubDataParticipant(clubId))
         && !(collectionName in ["state", "members", "players", "playerPhotos", "humanMembers", "pendingSignups", "matchSignups",
-          "publicMembers", "publicPlayers", "publicPlayerPhotos", "publicPendingSignups", "publicMatchSignups", "numberReservations", "numberOffers", "numberQuotes", "playerDebuts", "exhibitionTickets", "exhibitionWithdrawals"]);
+          "publicMembers", "publicPlayers", "publicPlayerPhotos", "publicPendingSignups", "publicMatchSignups", "numberReservations", "numberOffers", "numberQuotes", "playerDebuts", "exhibitionTickets", "exhibitionWithdrawals", "guestRefundRequests"]);
     }
 
     // ---------------------------------------------------------
@@ -1373,6 +1379,28 @@ service cloud.firestore {
           if cameraCanAccessVenueMatch(venueId, matchId)
           || fieldVideoWriter();
 
+        match /likes/{likeId} {
+          function ownVote(data) {
+            return isSignedIn() && !isCameraSession()
+              && request.auth.token.get("email_verified", false) == true
+              && data.userId == request.auth.uid.lower()
+              && data.matchId == matchId
+              && data.clipId is string && data.clipId.size() > 0
+              && likeId == data.clipId.replace('[^a-zA-Z0-9_-]', '_') + "__" + request.auth.uid.lower()
+              && (exists(/databases/$(database)/documents/leagueVenues/$(venueId)/video_highlights/$(matchId)/raw/$(data.clipId))
+                || exists(/databases/$(database)/documents/leagueVenues/$(venueId)/video_highlights/$(matchId)/archived/$(data.clipId)));
+          }
+          allow read: if true;
+          allow create: if ownVote(request.resource.data)
+            && request.resource.data.keys().hasOnly([
+              "matchId", "clipId", "userId", "userName", "clubId", "category", "likedAtISO", "likedAtServer"
+            ]) && request.resource.data.clubId == venueId
+            && request.resource.data.userName is string
+            && request.resource.data.userName.size() <= 100;
+          allow delete: if ownVote(resource.data);
+          allow update: if false;
+        }
+
         match /{document=**} {
           allow read: if true;
           allow create, update, delete:
@@ -1518,19 +1546,32 @@ service cloud.firestore {
           : chatActiveStaff();
       }
 
+      function chatNameValue(value) {
+        return value is string && value.size() > 0 && value.size() <= 100;
+      }
+
+      function chatProfileName(profile) {
+        return chatNameValue(profile.get("fullName", "")) ? profile.fullName
+          : chatNameValue(profile.get("displayName", "")) ? profile.displayName
+          : chatNameValue(profile.get("name", "")) ? profile.name
+          : chatNameValue(profile.get("shortName", "")) ? profile.shortName
+          : chatNameValue(request.auth.token.get("name", "")) ? request.auth.token.name
+          : request.auth.token.get("email", "");
+      }
+
       function chatActorName() {
         let staffPath = chatStaffPath(request.auth.uid);
         let participantPath = chatParticipantPath(request.auth.uid);
         return !chatUsesClubIdentity()
           ? (
               exists(staffPath)
-                ? get(staffPath).data.get("fullName", "")
+                ? chatProfileName(get(staffPath).data)
                 : request.auth.token.get("email", "")
             )
-          : get(chatMemberPath(
+          : chatProfileName(get(chatMemberPath(
               get(participantPath).data.clubId,
               get(participantPath).data.memberId
-            )).data.get("fullName", "");
+            )).data);
       }
 
       function chatActorRole() {
@@ -2135,8 +2176,23 @@ service cloud.firestore {
     match /highlightDiscussionLimits/{document=**} { allow read, write: if false; }
     match /highlightMediaJobs/{document=**} { allow read, write: if false; }
 
+    // Guest checkout records are server-owned; preserve legacy non-guest payment access.
+    function guestPayment(data) {
+      return data.get("guestGrantId", "") != ""
+        || data.get("signupDocId", "").matches('guest_.*');
+    }
+    match /payments/{paymentId} {
+      allow read: if isSignedIn() && !isCameraSession()
+        && (!guestPayment(resource.data) || resource.data.get("userId", "") == request.auth.uid
+          || clubAdministrator(resource.data.get("activeClubId", resource.data.get("clubId", "!"))));
+      allow create: if isSignedIn() && !isCameraSession() && !guestPayment(request.resource.data);
+      allow update: if isSignedIn() && !isCameraSession()
+        && !guestPayment(resource.data) && !guestPayment(request.resource.data);
+      allow delete: if isSignedIn() && !isCameraSession() && !guestPayment(resource.data);
+    }
+
     match /{topLevel}/{document=**} {
-      allow read, write: if !(topLevel in ["highlightThreads","highlightDiscussionLimits","highlightMediaJobs","clubAuthorityReminders", "clubAuthorityRequests", "clubAuthorityGrants", "clubAuthorityVerifiers", "clubAuthorityInbox", "clubAuthorityCommunityInbox", "clubAuthorityAudit", "clubAuthorityLimits"])
+      allow read, write: if !(topLevel in ["payments","guest-players","guestScoutCampaigns","guestScoutInboxes","guestScoutPreferences","highlightThreads","highlightDiscussionLimits","highlightMediaJobs","clubAuthorityReminders", "clubAuthorityRequests", "clubAuthorityGrants", "clubAuthorityVerifiers", "clubAuthorityInbox", "clubAuthorityCommunityInbox", "clubAuthorityAudit", "clubAuthorityLimits"])
                          && isSignedIn()
                          && !isCameraSession()
                          && !(topLevel in ["kitShopProducts","kitShopConfig","kitShopOrders","kitShopCustomers"])
@@ -2174,5 +2230,9 @@ service cloud.firestore {
                           && topLevel != "fieldLostFoundItems"
                           && topLevel != "fieldLostFoundClaims";
     }
-  }
+
+    // FANM public Club publications, read-only access.
+    match /newsStories/{storyId} { allow read: if true; }
+    match /newsPolls/{pollId} { allow read: if true; }
+}
 }

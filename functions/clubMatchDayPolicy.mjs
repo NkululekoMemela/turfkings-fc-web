@@ -17,6 +17,12 @@ function clubDayScoreRows(results = [], teams = []) {
   const label = (r, side) => r[`team${side}Snapshot`]?.label || r[`team${side}Snapshot`]?.name || teams.find((t) => t.id === r[`team${side}Id`])?.label || r[`team${side}Label`] || `Team ${side}`;
   return list(results).filter((r) => r.goalsA != null && r.goalsB != null).map((r) => ({ matchNo: r.matchNo ?? r.matchNumber ?? null, teamA: label(r, "A"), teamB: label(r, "B"), goalsA: Number(r.goalsA), goalsB: Number(r.goalsB), mode: r.matchType === "FRIENDLY" ? "Friendly" : "Mini-league" }));
 }
+function hasOpenMiniLeagueDay(season = {}) {
+  return list(season.results).some(result =>
+    (result.matchType || season.matchType) === "LEAGUE" &&
+    result.goalsA != null && result.goalsB != null && !result.cancelled
+  );
+}
 function clubStartAvailability({ mode = "FRIENDLY", count = 0, practice = false, exhibition = false, exhibitionMinimum = 5, live = false }) {
   const minimum = exhibition ? exhibitionMinimum : mode === "LEAGUE" ? 15 : 10;
   return { allowed: practice || live || Number(count) >= minimum, minimum, count: Math.max(0, Number(count) || 0) };
@@ -93,6 +99,7 @@ function clubOpenDayResults(season = {}) {
   return [...list(season.results), ...list(season.friendlyMatchDayHistory).filter((d) => !d.closedAt).flatMap((d) => list(d.results))];
 }
 export {
+  hasOpenMiniLeagueDay,
   closeClubDaySeason,
   clubDayNeedsAttention,
   clubDayScoreRows,
