@@ -1,3 +1,5 @@
+import {isPracticeDataScope} from "../core/dataScope.js";
+import useGuestPlayers from "../hooks/useGuestPlayers.js";
 import RefereeEventList from "../components/RefereeEventList.jsx";
 import RefereeReplacementAlert from "../components/RefereeReplacementAlert.jsx";
 import RefereePlayerLabel from "../components/RefereePlayerLabel.jsx";
@@ -13,6 +15,7 @@ import React, { useEffect, useMemo, useRef, useState } from "react";
 import { getTeamById } from "../core/teams.js";
 import { db } from "../firebaseConfig.js";
 import {
+  getPlayersCollection,
   getMatchDoc,
   getScopedMatchDoc,
   getPlayerPhotosCollection,
@@ -79,7 +82,6 @@ function resolveLiveMatchDoc(
 }
 const SOUND_URL = `${import.meta.env.BASE_URL}alarm.mp4`;
 const ROTATION_SOUND_URL = `${import.meta.env.BASE_URL}Player_Change.mp4`;
-const PLAYERS_COLLECTION = "players";
 const ROTATION_INTERVAL_SECONDS = 5 * 60;
 
 function normalizeRotationReminderMode(value) {
@@ -1952,13 +1954,13 @@ function LineupBoard({
         {!disabled && (
           <div className="live-guest-add">
             <label className="muted small live-guest-label">
-              Add guest player
+              Add walk-in player
             </label>
             <div className="live-guest-row">
               <input
                 type="text"
                 className="text-input"
-                placeholder="Guest player name"
+                placeholder="Walk-in player name"
                 value={guestName}
                 onChange={(e) => setGuestName(e.target.value)}
               />
@@ -1967,7 +1969,7 @@ function LineupBoard({
                 className="secondary-btn"
                 onClick={handleGuestAdd}
               >
-                + Guest
+                + Walk-in
               </button>
             </div>
           </div>
@@ -2132,7 +2134,9 @@ export function FriendlyLiveMatchPage({
     lineupStorageKey,
   } = friendlyFormat;
 
-  const [players, setPlayers] = useState([]);
+  const [permanentPlayers, setPlayers] = useState([]);
+  const guestPlayers = useGuestPlayers(safeActiveClubId,isPracticeDataScope(dataScope));
+  const players = useMemo(()=>[...permanentPlayers,...guestPlayers.filter(p=>p.paid).map(p=>({...p,id:p.playerId,name:p.shortName,aliases:[p.playerId]}))],[permanentPlayers,guestPlayers]);
   const [playersLoading, setPlayersLoading] = useState(true);
 
   const [showGoalRecorder, setShowGoalRecorder] = useState(false);
@@ -2314,7 +2318,7 @@ export function FriendlyLiveMatchPage({
       setPlayersLoading(true);
 
       try {
-        const snap = await getDocs(collection(db, PLAYERS_COLLECTION));
+        const snap = await getDocs(getPlayersCollection(db, safeActiveClubId));
         if (cancelled) return;
 
         const list = snap.docs.map((d) => {

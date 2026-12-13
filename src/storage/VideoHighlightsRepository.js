@@ -745,6 +745,7 @@ export async function toggleHighlightLike({
   userName = "",
   clubId = "",
   category = "",
+  desiredLiked,
 } = {}) {
   if (!matchId) throw new Error("Missing matchId.");
   if (!clipId) throw new Error("Missing clipId.");
@@ -762,8 +763,9 @@ export async function toggleHighlightLike({
   );
   const existing = await getDoc(target);
 
-  if (existing.exists()) {
-    await deleteDoc(target);
+  const shouldLike = typeof desiredLiked === "boolean" ? desiredLiked : !existing.exists();
+  if (!shouldLike) {
+    if (existing.exists()) await deleteDoc(target);
 
     return {
       matchId,
@@ -773,6 +775,7 @@ export async function toggleHighlightLike({
     };
   }
 
+  if (existing.exists()) return {...existing.data(), liked: true};
   const likedAtISO = new Date().toISOString();
 
   const payload = {

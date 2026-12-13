@@ -1,3 +1,5 @@
+import useGuestPlayers from "../hooks/useGuestPlayers.js";
+import {guestScoutRequest} from "../storage/guestScouting.js";
 import {DEFAULT_MATCH_SIGNUP_SETTINGS,mergeMatchSignupSettings,buildDateId,buildMatchKickoffDate,getMatchStartTimeForWeek,parseClubWeeklySchedule,getWeekdayName,buildMatchDayFromDate,getPrimarySignupScopeMonth,getMonthWednesdays,signupMatrixWeeks} from "../core/clubSignupCalendar.mjs";
 import {ExhibitionColumnHead, ExhibitionBookingCell, ExhibitionDetailsBubble} from "../components/ExhibitionBookingColumn.jsx";
 import {getPlayersPerSide} from "../core/matchConfig.js";
@@ -231,6 +233,7 @@ async function resolveProfileDocTarget({
   userId,
   activeClubId = "turf-kings",
 }) {
+  if(identity?.isGuest && identity?.guestGrantId)return {collection:'guest-players',id:identity.guestGrantId,exists:true,data:{whatsappNumber:identity.whatsappNumber||''}};
   const candidates = buildProfileDocCandidates({
     identity,
     currentUser,
@@ -447,6 +450,7 @@ export default function MatchSignupPage({
   onBack,
   onProceedToPayment,
   practiceCompanyFunding = false,
+  guestVisit=null,
   initialTicketOpen=null,
   leagueSeasonEntry=null,
 }) {
@@ -604,7 +608,8 @@ export default function MatchSignupPage({
   const [bulkPaidBusy, setBulkPaidBusy] = useState(false);
   const [bulkPaidMessage, setBulkPaidMessage] = useState("");
   const [bulkPaidError, setBulkPaidError] = useState("");
-  const [matchSignupSettings, setMatchSignupSettings] = useState(DEFAULT_MATCH_SIGNUP_SETTINGS);
+  const [storedMatchSignupSettings, setMatchSignupSettings] = useState(DEFAULT_MATCH_SIGNUP_SETTINGS);
+  const matchSignupSettings = useMemo(()=>guestVisit?{...storedMatchSignupSettings,weeklyPrice:guestVisit.price}:storedMatchSignupSettings,[storedMatchSignupSettings,guestVisit]);
   const [clubPaymentSettings, setClubPaymentSettings] = useState(() =>
     resolveClubPaymentSettings(activeClub || {})
   );
@@ -814,11 +819,11 @@ export default function MatchSignupPage({
 
     return Array.from(byId.values()).sort((a, b) => a.date - b.date);
   }, [effectiveMatchSignupSettings, sharedChallengeFixtures]);
-  const weeks = useMemo(() => signupMatrixWeeks({
+  const weeks = useMemo(() => guestVisit ? [buildMatchDayFromDate(new Date(guestVisit.matchDayId+"T12:00:00"),{id:guestVisit.matchDayId,isChallenge:false,costPerGame:guestVisit.price,maxPlayers:10})] : signupMatrixWeeks({
     settings: effectiveMatchSignupSettings,
     fixtures: sharedChallengeFixtures,
     blockedDates: isPracticeMode ? [] : clubBookingSettings.blockedSignupDates || [],
-  }), [effectiveMatchSignupSettings, sharedChallengeFixtures, clubBookingSettings, isPracticeMode]);
+  }), [effectiveMatchSignupSettings, sharedChallengeFixtures, clubBookingSettings, isPracticeMode, guestVisit]);
 
   /*
     Visible/payable cycle:
@@ -1180,7 +1185,7 @@ export default function MatchSignupPage({
   }, [signupForMode]);
 
   const beneficiary = useMemo(() => {
-    if (signupForMode === "existing_player") {
+    if (!guestVisit && signupForMode === "existing_player") {
       const found = existingPlayerOptions.find(
         (item) => String(item.id) === String(existingPlayerTargetId)
       );
@@ -1203,7 +1208,7 @@ export default function MatchSignupPage({
       };
     }
 
-    if (signupForMode === "guest") {
+    if (!guestVisit && signupForMode === "guest") {
       const cleanGuestName = toTitleCaseLoose(guestPlayerName || "");
       const fullName = cleanGuestName || "Guest Player";
       return {
@@ -1226,6 +1231,7 @@ export default function MatchSignupPage({
     };
   }, [
     signupForMode,
+    guestVisit,
     existingPlayerOptions,
     existingPlayerTargetId,
     guestPlayerName,
@@ -1236,12 +1242,12 @@ export default function MatchSignupPage({
 
   const pendingId = useMemo(
     () =>
-      buildPendingSignupId({
+      guestVisit?.signupDocId || buildPendingSignupId({
         signupType,
         beneficiaryPlayerId: beneficiary.playerId,
         monthKey: calendarMonthKey,
       }),
-    [signupType, beneficiary.playerId, calendarMonthKey]
+    [signupType, beneficiary.playerId, calendarMonthKey, guestVisit?.signupDocId]
   );
 
   useEffect(() => {
@@ -1553,6 +1559,7 @@ export default function MatchSignupPage({
             docId: data.docId,
             stableKey: beneficiaryStableKey,
             userId: beneficiaryId,
+            isGuest:Boolean(data.isGuest),
             fullName: beneficiaryName,
             shortName: beneficiaryShortName,
             beneficiaryType: data.beneficiaryType || "self",
@@ -1779,6 +1786,11 @@ export default function MatchSignupPage({
   const getCostForWeekId = (weekId) => Number(weekById.get(weekId)?.costPerGame || matchSignupSettings.weeklyPrice || COST_PER_GAME);
 
   async function setDoc(ref, data, options) {
+    if(guestVisit){
+      if(ref.parent.id==='guest-players')return guestScoutRequest({action:'updateSignup',guestGrantId:guestVisit.id,clubId:activeClubId,docId:guestVisit.signupDocId,data});
+      if(['pendingSignups','matchSignups'].includes(ref.parent.id))return guestScoutRequest({action:'updateSignup',guestGrantId:guestVisit.id,clubId:activeClubId,docId:ref.id,data});
+      throw Error('Guest access cannot change the host Club profile or other players.');
+    }
     if(!isPracticeMode && ref.path.startsWith(`clubs/${activeClubId}/`) && ["pendingSignups","matchSignups"].includes(ref.parent.id)){
       const fixtureLimits=Object.fromEntries(allMonthWeeks.filter(week=>week.isChallenge).map(week=>[week.id,week.maxPlayers]));
       await playerPrivacyRequest({action:"signup",clubId:activeClubId,kind:ref.parent.id,docId:ref.id,data,merge:options?.merge===true,defaultLimit:MAX_PLAYERS,fixtureLimits});
@@ -1847,7 +1859,12 @@ export default function MatchSignupPage({
   const isFullyPaidSelection =
     effectiveSelectedWeeks.length > 0 && weeksToPayNow.length === 0;
 
-  const getPlayerPhoto = useSignupPlayerPhotos(activeClubId);
+  const regularPlayerPhoto = useSignupPlayerPhotos(activeClubId);
+  const visitingPlayers = useGuestPlayers(activeClubId,isPracticeMode);
+  const getPlayerPhoto = useMemo(()=>name=>{
+    const guest=visitingPlayers.find(p=>normKey(p.fullName)===normKey(name)||normKey(p.shortName)===normKey(name));
+    return guest?.photoUrl||regularPlayerPhoto(name);
+  },[regularPlayerPhoto,visitingPlayers]);
 
   const photoData =
     getPlayerPhoto(beneficiary.fullName) || getPlayerPhoto(beneficiary.shortName);
@@ -1858,6 +1875,7 @@ export default function MatchSignupPage({
       uid: user.userId || "",
       playerId: user.userId || "",
       memberId: user.userId || "",
+      isGuest:Boolean(user.isGuest || String(user.userId||"").startsWith("guest_")),
       fullName: user.fullName,
       shortName: user.shortName || firstNameOf(user.fullName),
       stableKey: user.stableKey,
@@ -6580,7 +6598,7 @@ const getSpecialColumnStyle = (week, base = {}, edge = "middle") => {
 
       <section className="card signup-grid-card">
         <div className="signup-grid-title-row">
-          <h3>Pick your match days</h3>
+          <h3>{guestVisit?"Your invited match day":"Pick your match days"}</h3>
           <div
             className={`signup-top-status ${
               selectedCount > 0 ? "is-active" : "is-idle"
@@ -6712,7 +6730,7 @@ const getSpecialColumnStyle = (week, base = {}, edge = "middle") => {
                         </div>
                         <div className="matrix-player-text">
                           <div className="matrix-player-name">
-                            {player.shortName}
+                            <span className={player.isGuest?"guest-player-name":undefined}>{player.shortName}</span>{player.isGuest && <small className="guest-scout-badge">Guest</small>}
                           </div>
                           {player.isCurrent && (
                             <div className="matrix-player-tag">
@@ -6780,7 +6798,7 @@ const getSpecialColumnStyle = (week, base = {}, edge = "middle") => {
                               .join(" ")}
                             data-practice-guide="club-booking-select" onClick={() => toggleWeek(week)}
                             disabled={
-                              beneficiaryNeedsSelection ||
+                              Boolean(guestVisit) || beneficiaryNeedsSelection ||
                               (status.key === "full" && !signed)
                             }
                             style={getSpecialColumnStyle(week, {
@@ -6864,7 +6882,7 @@ const getSpecialColumnStyle = (week, base = {}, edge = "middle") => {
                             .join(" ")}
                           data-practice-guide="club-booking-select" onClick={() => toggleWeek(week)}
                           disabled={
-                            beneficiaryNeedsSelection ||
+                            Boolean(guestVisit) || beneficiaryNeedsSelection ||
                             isPaid ||
                             (status.key === "full" && !signed)
                           }

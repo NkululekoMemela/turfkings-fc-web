@@ -870,6 +870,8 @@ async function settleVerifiedPayment({
   const signupRef = db.collection("clubs").doc(activeClubId).collection("matchSignups").doc(signupDocId);
   const signupSnap = await signupRef.get();
   const signupData = signupSnap.exists ? (signupSnap.data() || {}) : {};
+  if(signupData.guestGrantId)return require("./guestScouting.cjs").settleGuestPayment({db,paymentRef,paymentData,signupData,payload:yocoPayload});
+
 
   const costPerGame = Number(
     signupData.costPerGame ||
@@ -1155,6 +1157,7 @@ exports.createYocoCheckout = onRequest(
       const tSignupRead0 = Date.now();
       const signupSnap = await signupRef.get();
       const signupData = signupSnap.exists ? (signupSnap.data() || {}) : {};
+      await require("./guestScouting.cjs").checkoutGuard(db,signupData,req,Date.now(),"yoco");
       console.log("[createYocoCheckout] signup read ms:", Date.now() - tSignupRead0);
 
       const clubSnap = await db.collection("clubs").doc(activeClubId).get();
@@ -1498,6 +1501,7 @@ exports.createPaystackCheckout = onRequest(
 
       const signupSnap = await signupRef.get();
       const signupData = signupSnap.exists ? (signupSnap.data() || {}) : {};
+      await require("./guestScouting.cjs").checkoutGuard(db,signupData,req,Date.now(),"paystack");
 
       const paymentState = computeSignupPaymentState({
         signup: signupData,
@@ -6035,3 +6039,10 @@ exports.onHighlightComment=require("./highlightDiscussion.cjs").onHighlightComme
 exports.optimizeClubHighlight=require("./highlightMedia.cjs").optimizeClubHighlight;
 exports.optimizeFieldHighlight=require("./highlightMedia.cjs").optimizeFieldHighlight;
 exports.backfillHighlightMedia=require("./highlightMedia.cjs").backfillHighlightMedia;
+
+// Guest scouting uses isolated, expiring visits, never permanent Club membership writes.
+exports.guestScouting=require("./guestScoutingHttp.cjs").guestScouting;
+exports.deliverGuestScouts=onSchedule({region:REGION,schedule:"every 5 minutes",timeoutSeconds:540,retryCount:3},()=>require("./guestScoutingDelivery.cjs").deliver({db,auth:admin.auth(),messaging:admin.messaging()}));
+exports.onGuestRefundRequested=onDocumentCreated({region:REGION,document:"clubs/{clubId}/guestRefundRequests/{requestId}",retry:true},event=>require("./guestScoutingDelivery.cjs").notifyRefund({db,auth:admin.auth(),messaging:admin.messaging(),event}));
+
+exports.onGuestScoutLaunched=onDocumentCreated({region:REGION,document:"guestScoutCampaigns/{campaignId}",timeoutSeconds:540,retry:true},event=>require("./guestScoutingDelivery.cjs").deliver({db,auth:admin.auth(),messaging:admin.messaging(),campaignId:event.params.campaignId}));

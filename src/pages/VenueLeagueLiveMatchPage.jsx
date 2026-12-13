@@ -2828,13 +2828,13 @@ function LineupBoard({
             }
           >
             <label className="muted small live-guest-label live-guest-label-hidden">
-              Add guest player
+              Add walk-in player
             </label>
             <div className="live-guest-row">
               <input
                 type="text"
                 className="text-input"
-                placeholder="Guest player name"
+                placeholder="Walk-in player name"
                 value={guestName}
                 onChange={(e) => setGuestName(e.target.value)}
               />
@@ -2843,7 +2843,7 @@ function LineupBoard({
                 className="secondary-btn"
                 onClick={handleGuestAdd}
               >
-                + Guest
+                + Walk-in
               </button>
             </div>
           </div>

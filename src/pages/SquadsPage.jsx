@@ -1,3 +1,5 @@
+import GuestPlayerCards from "../components/GuestPlayerCards.jsx";
+import useGuestPlayers from "../hooks/useGuestPlayers.js";
 import ExhibitionKitPicker, {exhibitionKitLabel} from "../components/ExhibitionKitPicker.jsx";
 import ExhibitionTeamsheetExport from "../components/ExhibitionTeamsheetExport.jsx";
 import ClubChallengeInbox from "../components/ClubChallengeInbox.jsx";
@@ -884,7 +886,9 @@ export function SquadsPage({
     return normalized.length === 2 ? normalized : buildDefaultFiveVFiveTeams();
   });
 
-  const [allPlayers, setAllPlayers] = useState([]);
+  const [permanentPlayers, setAllPlayers] = useState([]);
+  const guestPlayers = useGuestPlayers(activeClubId,isPracticeMode);
+  const allPlayers = useMemo(()=>[...permanentPlayers,...guestPlayers.filter(p=>p.paid).map(p=>({...p,id:p.playerId,fullName:p.fullName,shortName:p.shortName}))],[permanentPlayers,guestPlayers]);
   const [playersLoading, setPlayersLoading] = useState(true);
   const [playersError, setPlayersError] = useState("");
   const [pendingNames, setPendingNames] = useState({});
@@ -3742,6 +3746,7 @@ export function SquadsPage({
 
   return (
     <div className="page squads-page">
+      {!isPracticeMode&&guestPlayers.length>0&&<details className="card" style={{marginBottom:12}}><summary>Guest player cards · balance your teams</summary><GuestPlayerCards clubId={activeClubId}/></details>}
       <ClubPageRibbon title={<>Manage Squads</>} onHome={onBack}/>
       {showExhibitionOption && !showExhibition && <div className="exhibition-squad-switch">
         <button type="button" className="secondary-btn" aria-expanded={showExhibition}

@@ -1,3 +1,4 @@
+import {withGuestPlayerSnapshot} from "../storage/guestScouting.js";
 import PlayerTableIdentity from '../components/PlayerTableIdentity.jsx';
 import ClubMatchDayDropup from "../components/ClubMatchDayDropup.jsx";
 import ClubPageRibbon from '../components/ClubPageRibbon.jsx';
@@ -697,7 +698,7 @@ export function StatsPage({
 
     async function loadPlayersRegistry() {
       try {
-        const playersSnap = await getDocs(getPlayersCollection(db, safeActiveClubId));
+        const playersSnap = await withGuestPlayerSnapshot(await getDocs(getPlayersCollection(db, safeActiveClubId)),safeActiveClubId,isPracticeMode);
         if (!isMounted) return;
 
         const { mapNameToCanon, mapCanonToShort } = buildPlayersRegistry(playersSnap);

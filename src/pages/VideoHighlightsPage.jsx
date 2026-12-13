@@ -2365,28 +2365,15 @@ export function VideoHighlightsPage({
   }, [videoMode, activeClubId, initialMatchFilter]);
 
 
+  // Depend on match identities, not new clip-array objects created during rendering.
+  const likeMatchKey = JSON.stringify([...new Set([...allHighlights, ...archivedHighlights]
+    .map(clip => String(clip?.matchId || resolvedMatchId || "").trim()).filter(Boolean))].sort());
+  const likeRevisionRef = useRef(0);
   useEffect(() => {
     let cancelled = false;
-
+    const revision = likeRevisionRef.current;
     const loadClubFeedLikes = async () => {
-      const matchIds = [
-        ...new Set(
-          [
-            ...allHighlights,
-            ...(Array.isArray(archivedHighlights)
-              ? archivedHighlights
-              : []),
-          ]
-            .map((clip) =>
-              String(
-                clip?.matchId ||
-                resolvedMatchId ||
-                ""
-              ).trim()
-            )
-            .filter(Boolean)
-        ),
-      ];
+      const matchIds = JSON.parse(likeMatchKey);
 
       if (!matchIds.length) {
         if (!cancelled) {
@@ -2403,10 +2390,10 @@ export function VideoHighlightsPage({
         const result =
           await VideoHighlightsRepository
             .loadHighlightLikesForMatchesFromFirebase(
-              matchIds
+              matchIds, activeClubId
             );
 
-        if (cancelled) return;
+        if (cancelled || revision !== likeRevisionRef.current) return;
 
         setLikeCountsByClip(
           result?.countsByClip || {}
@@ -2452,10 +2439,9 @@ export function VideoHighlightsPage({
       cancelled = true;
     };
   }, [
-    allHighlights,
-    archivedHighlights,
+    likeMatchKey,
     identityKey,
-    resolvedMatchId,
+    activeClubId,
   ]);
 
   const normalizeLikeIdentity = (value) =>
@@ -3583,6 +3569,7 @@ export function VideoHighlightsPage({
     const requestKey = `${clipMatchId}:${clipId}`;
     if (likeInFlightRef.current.has(requestKey)) return;
     likeInFlightRef.current.add(requestKey);
+    likeRevisionRef.current += 1;
     const wasLiked = likedClipIds.has(clipId);
 
     // Optimistic heart response.
@@ -3610,6 +3597,7 @@ export function VideoHighlightsPage({
           .toggleHighlightLike({
             matchId: clipMatchId,
             clipId,
+            desiredLiked: !wasLiked,
             userId: identityKey,
             userName: identityName,
             clubId: activeClubId,

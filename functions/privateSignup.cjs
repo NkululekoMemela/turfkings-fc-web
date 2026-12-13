@@ -11,6 +11,11 @@ async function save({db,user,body}) {
   const patch=body.data;
   if(!patch || Array.isArray(patch) || typeof patch!=="object" || JSON.stringify(patch).length>150000)throw new Error("Invalid booking details.");
   const ref=db.doc(`clubs/${clubId}/${kind}/${docId}`);
+  if(docId.startsWith("guest_")||patch.guestGrantId){
+    const guestCurrent=(await ref.get()).data();
+    const club=(await db.doc(`clubs/${clubId}`)).get();
+    if(!privacy.adminOf(club.data(),user))return require("./guestScouting.cjs").updateSignup({db,user,body:{...body,guestGrantId:guestCurrent?.guestGrantId||patch.guestGrantId}});
+  }
   return db.runTransaction(async tx=>{
     const [clubSnap,currentSnap]=await tx.getAll(db.doc(`clubs/${clubId}`),ref);
     const club=clubSnap.data(),current=currentSnap.data() || {};

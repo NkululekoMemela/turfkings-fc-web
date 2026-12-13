@@ -1,3 +1,5 @@
+import useGuestPlayers from "../hooks/useGuestPlayers.js";
+const GuestPlayerCards=React.lazy(()=>import("../components/GuestPlayerCards.jsx"));
 import "./PlayerCardDownload.css";
 import ClubPageRibbon from '../components/ClubPageRibbon.jsx';
 // src/pages/PlayerCardPage.jsx
@@ -1689,6 +1691,8 @@ function buildPlayerActivityByName(matchHistory = [], canonicalMap) {
 
 export function PlayerCardPage({
   fieldCards = null,
+  guestPreview = false,
+  onlyPlayerNames = null,
   teams,
   matchHistory = [],
   allEvents,
@@ -1708,7 +1712,11 @@ export function PlayerCardPage({
   isPracticeMode = false,
   dataScope = null,
 }) {
+  const [cardAudience,setCardAudience] = useState("club");
   const safeActiveClubId = activeClubId || "turf-kings";
+  const visitingPlayers=useGuestPlayers(safeActiveClubId,isPracticeMode||guestPreview||fieldCards!==null);
+  useEffect(()=>{setCardAudience("club");},[safeActiveClubId]);
+  useEffect(()=>{if(!visitingPlayers.length)setCardAudience("club");},[visitingPlayers.length]);
 
   const footballStateDocRef = () =>
     isPracticeMode
@@ -2529,7 +2537,7 @@ export function PlayerCardPage({
   ]);
 
   useEffect(() => {
-    if (fieldCards !== null) return;
+    if (fieldCards !== null || guestPreview) return;
     if (typeof window === "undefined") return;
     if (!activeSeasonId) return;
     if (!playersLoaded || !participationLoaded || !baselineLoaded) return;
@@ -2729,6 +2737,7 @@ export function PlayerCardPage({
     const thirtyDaysAgo = Date.now() - 30 * 24 * 60 * 60 * 1000;
 
     return playersWithPeriodLeader.filter((p) => {
+      if(onlyPlayerNames)return onlyPlayerNames.some(name=>safeLower(resolveCanonicalName(name))===safeLower(p.name||p.displayName));
       const playerKey = safeLower(p.name || p.displayName || "");
       const activity = playerActivityByName[playerKey] || null;
       const playedThisSeason = fieldCards !== null ? p.gamesPlayed > 0 :
@@ -2785,6 +2794,8 @@ export function PlayerCardPage({
     });
   }, [
     playersWithPeriodLeader,
+    onlyPlayerNames,
+    resolveCanonicalName,
     fieldCards,
     playerActivityByName,
     seasonActivityFilter,
@@ -2934,9 +2945,15 @@ export function PlayerCardPage({
     return { symbol: "", color: "transparent" };
   }
 
+  const audienceToggle = !guestPreview && !isPracticeMode && fieldCards===null && visitingPlayers.length>0 &&
+    <button type="button" className="guest-cards-toggle" aria-pressed={cardAudience==='guests'}
+      onClick={()=>setCardAudience(value=>value==='guests'?'club':'guests')}>
+      <span aria-hidden="true">✦</span> Guest players · {visitingPlayers.length}
+    </button>;
+
   return (
     <div className="page player-cards-page">
-      {fieldCards === null && <ClubPageRibbon title={<>
+      {fieldCards === null && !guestPreview && <ClubPageRibbon title={<>
                 Player cards
 
               </>} onHome={onBack} meta={<><div
@@ -3084,7 +3101,7 @@ export function PlayerCardPage({
           </div>
 
           <div className="player-card-filter">
-            <label>Search</label>
+            <div className="player-card-search-heading"><label>Search</label>{audienceToggle}</div>
             <input
               type="text"
               aria-label="Search by player or team"
@@ -3096,8 +3113,11 @@ export function PlayerCardPage({
         </div>
       </section>
 
+      {savingCardId&&<p className="player-card-save-status" role="status">Preparing your player card…</p>}
       <section className="card player-card-grid-card">
-        {!playersLoaded || !participationLoaded || !baselineLoaded ? (
+        {cardAudience==='guests' && visitingPlayers.length>0 ? (
+          <React.Suspense fallback={<p role="status">Loading guest player cards…</p>}><GuestPlayerCards clubId={safeActiveClubId} players={visitingPlayers}/></React.Suspense>
+        ) : !playersLoaded || !participationLoaded || !baselineLoaded ? (
           <p className="muted">Loading player cards…</p>
         ) : filteredPlayers.length === 0 ? (
           <p className="muted">

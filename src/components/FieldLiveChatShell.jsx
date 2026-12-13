@@ -1,5 +1,6 @@
 import React, {useEffect, useRef, useState} from "react";
 import {createPortal} from "react-dom";
+import FieldChatLauncher from "./FieldChatLauncher.jsx";
 import FieldChatBoundary from "./FieldChatBoundary.jsx";
 import VenueFieldChatPage from "../pages/VenueFieldChatPage.jsx";
 
@@ -28,12 +29,7 @@ export default function FieldLiveChatShell({children, ...chatProps}) {
     return () => {document.removeEventListener("keydown", key); document.body.style.overflow = previousOverflow;};
   }, [open]);
   return <div style={{width:"100%", minWidth:0}}>
-    <div style={{display:"flex", justifyContent:"flex-end", padding:"8px 12px"}}>
-      <button ref={button} type="button" className="secondary-btn"
-        aria-haspopup="dialog" aria-expanded={open} onClick={() => setOpen(true)}>
-        💬 Field chat
-      </button>
-    </div>
+    <FieldChatLauncher buttonRef={button} onOpen={() => setOpen(true)}/>
     {children}
     {open && createPortal(<div ref={dialog} tabIndex={-1} role="dialog" aria-modal="true" aria-label="Field chat">
       <FieldChatBoundary onBack={close}>
