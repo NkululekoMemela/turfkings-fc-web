@@ -1,3 +1,5 @@
+import {buildPlatformPlayerSnapshot,evaluatePlatformPlayerState} from "../core/platformPlayer/platformPlayerService.js";
+import {planPlatformPlayerWrite} from "../core/platformPlayer/platformPlayerManager.js";
 import {fieldAlert} from "../components/FieldDialog.jsx";
 import ClubAdminNoticeHeader from "../components/ClubAdminNoticeHeader.jsx";
 import ClubChallengeInbox from "../components/ClubChallengeInbox.jsx";
@@ -6357,7 +6359,7 @@ onClick={() => {
         </div>
       )}
 
-      {isAdminViewer && notificationCount > 0 && (
+      {isAdminViewer && notificationCount > 0 && isAdminNoticePanelOpen && (
         <div className="tk-admin-notification-dock" aria-live="polite">
           {!isAdminNoticePanelOpen ? (
             <button

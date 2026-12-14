@@ -22,7 +22,9 @@ async function deliver({db,auth,messaging,now=Date.now(),campaignId=null}){
    const home=(await db.doc(`clubs/${match[1]}`).get()).data();if(!home||home.deleted||["deleted","archived","suspended"].includes(home.status))continue;
    const prefs=(await db.doc(`guestScoutPreferences/${user.uid}`).get()).data();if(prefs?.enabled===false)continue;
    const inbox=db.doc(`guestScoutInboxes/${user.uid}/invitations/${document.id}`);
-   await inbox.set({campaignId:document.id,createdAtMs:c.createdAtMs,expiresAtMs:c.kickoffMs,homeClubIds:require("firebase-admin/firestore").FieldValue.arrayUnion(match[1]),audienceVersion:2});
+   const previous=(await inbox.get()).data();
+   if(previous?.rejectedVersion===Number(c.revision||1))continue;
+   await inbox.set({campaignId:document.id,createdAtMs:c.createdAtMs,expiresAtMs:c.kickoffMs,homeClubIds:require("firebase-admin/firestore").FieldValue.arrayUnion(match[1]),audienceVersion:2},{merge:true});
    const count=await import("./clubMatchReadiness.mjs");
    const rows=await Promise.all(["pendingSignups","matchSignups"].map(kind=>db.collection(`clubs/${c.clubId}/${kind}`).get()));
    const spots=Math.max(0,10-count.countClubSignups({weekId:c.matchDayId,pending:rows[0].docs.map(d=>({...d.data(),docId:d.id})),confirmed:rows[1].docs.map(d=>({...d.data(),docId:d.id}))}));
@@ -30,7 +32,7 @@ async function deliver({db,auth,messaging,now=Date.now(),campaignId=null}){
    const records=await runtime.registeredTokens(db,[user.uid]);
    await runtime.reliableBatch({db,messaging,tokenRecords:records,title:`${c.clubName} needs ${spots} guest player${spots===1?"":"s"}`,
     body:`Play on ${new Date(c.kickoffMs).toLocaleString("en-ZA",{timeZone:"Africa/Johannesburg",weekday:"short",day:"numeric",month:"short",hour:"2-digit",minute:"2-digit"})}. R${c.price} contribution. ${c.location}. Tap to accept and book.`,
-    data:{type:"guest_scout_invitation",homeClubId:match[1],clubId:c.clubId,campaignId:document.id,eventId:document.id,matchDayId:c.matchDayId,route:"guest-scout"}});
+    data:{type:"guest_scout_invitation",homeClubId:match[1],clubId:c.clubId,campaignId:document.id,eventId:document.id+":"+Number(c.revision||1),matchDayId:c.matchDayId,route:"guest-scout"}});
   }
   await document.ref.update({memberCursor:page.docs.at(-1)?.ref.path||c.memberCursor||"",audienceComplete:page.size<100,audienceVersion:2});
  }

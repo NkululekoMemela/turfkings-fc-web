@@ -2191,8 +2191,14 @@ service cloud.firestore {
       allow delete: if isSignedIn() && !isCameraSession() && !guestPayment(resource.data);
     }
 
+    match /guestScoutAvailability/{campaignId} {
+      allow read: if isSignedIn() && !isCameraSession()
+        && request.auth.token.get("email_verified", false) == true;
+      allow write: if false;
+    }
+
     match /{topLevel}/{document=**} {
-      allow read, write: if !(topLevel in ["payments","guest-players","guestScoutCampaigns","guestScoutInboxes","guestScoutPreferences","highlightThreads","highlightDiscussionLimits","highlightMediaJobs","clubAuthorityReminders", "clubAuthorityRequests", "clubAuthorityGrants", "clubAuthorityVerifiers", "clubAuthorityInbox", "clubAuthorityCommunityInbox", "clubAuthorityAudit", "clubAuthorityLimits"])
+      allow read, write: if !(topLevel in ["guestScoutAvailability","payments","guest-players","guestScoutCampaigns","guestScoutInboxes","guestScoutPreferences","highlightThreads","highlightDiscussionLimits","highlightMediaJobs","clubAuthorityReminders", "clubAuthorityRequests", "clubAuthorityGrants", "clubAuthorityVerifiers", "clubAuthorityInbox", "clubAuthorityCommunityInbox", "clubAuthorityAudit", "clubAuthorityLimits"])
                          && isSignedIn()
                          && !isCameraSession()
                          && !(topLevel in ["kitShopProducts","kitShopConfig","kitShopOrders","kitShopCustomers"])

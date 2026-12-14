@@ -34,12 +34,10 @@ function cleanString(value, fallback = "") {
 }
 
 function normalizeClubId(value) {
-  return (
-    cleanString(value, DEFAULT_CLUB_ID)
-      .toLowerCase()
-      .replace(/\s+/g, "-")
-      .replace(/[^a-z0-9_-]/g, "") || DEFAULT_CLUB_ID
-  );
+  const id=cleanString(value,DEFAULT_CLUB_ID);
+  // Firestore document IDs are case-sensitive. Never slugify an existing ID.
+  if(/^[A-Za-z0-9_-]{1,150}$/.test(id))return id;
+  throw new Error("Invalid Club ID.");
 }
 
 function firstAvailable(...values) {
@@ -58,6 +56,9 @@ export function isTurfKingsClub(clubOrId) {
 }
 
 export function buildClubIdentity(club = {}) {
+  club=club&&typeof club==="object"?club:{};
+  const {raw,...display}=club;
+  club={...(raw||{}),...display};
   const id = normalizeClubId(club?.id || club?.clubId || DEFAULT_CLUB_ID);
   const builtInClub = BUILT_IN_CLUBS[id] || null;
   const turfKings = id === DEFAULT_CLUB_ID;
@@ -65,7 +66,7 @@ export function buildClubIdentity(club = {}) {
 
   const name =
     builtInClub?.name ||
-    cleanString(club?.name || club?.clubName, "Unnamed Club");
+    cleanString(club?.name || club?.clubName, "Club");
 
   const shortName =
     builtInClub?.shortName ||
@@ -73,6 +74,7 @@ export function buildClubIdentity(club = {}) {
 
   const uploadedLogo = firstAvailable(
     club?.logoUrl,
+    club?.branding?.logoUrl,
     club?.branding?.uploadedLogoUrl,
     club?.media?.logoOriginalUrl,
     club?.media?.logoTransparentUrl,
@@ -117,6 +119,11 @@ export function buildClubIdentity(club = {}) {
 
   return {
     raw: club || {},
+    schedule: club.schedule || {},
+    bookingSettings: club.bookingSettings || {},
+    paymentSettings: club.paymentSettings || {},
+    clubType: club.clubType,
+    status: club.status,
     id,
     name,
     shortName,
