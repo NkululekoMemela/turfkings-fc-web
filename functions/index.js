@@ -6056,3 +6056,11 @@ exports.notificationDevice=require("./notificationDevice.cjs").notificationDevic
 
 // Preserve the legacy HTTP endpoint; deploy review notifications under a new trigger name.
 exports.onFacebookHighlightQueueCreated=require("./facebookHighlightNotifications.cjs").buildHandler();
+
+// Separate Firestore trigger names preserve existing production HTTP endpoints.
+exports.onFieldLiveScoreUpdated=Object.assign((...args)=>exports.onFieldLiveScore(...args),exports.onFieldLiveScore,{__endpoint:{...exports.onFieldLiveScore.__endpoint}});
+exports.onClubPlayerDebutUpdated=Object.assign((...args)=>exports.onClubPlayerDebut(...args),exports.onClubPlayerDebut,{__endpoint:{...exports.onClubPlayerDebut.__endpoint}});
+exports.onFieldPlayerDebutUpdated=Object.assign((...args)=>exports.onFieldPlayerDebut(...args),exports.onFieldPlayerDebut,{__endpoint:{...exports.onFieldPlayerDebut.__endpoint}});
+exports.notifyClubChallengeLifecycleUpdated=Object.assign((...args)=>exports.notifyClubChallengeLifecycle(...args),exports.notifyClubChallengeLifecycle,{__endpoint:{...exports.notifyClubChallengeLifecycle.__endpoint}});
+exports.onGuestPendingCapacityUpdated=Object.assign((...args)=>exports.onGuestPendingCapacityChanged(...args),exports.onGuestPendingCapacityChanged,{__endpoint:{...exports.onGuestPendingCapacityChanged.__endpoint}});
+exports.onGuestScoutCampaignReopened=Object.assign((...args)=>exports.onGuestScoutReopened(...args),exports.onGuestScoutReopened,{__endpoint:{...exports.onGuestScoutReopened.__endpoint}});
