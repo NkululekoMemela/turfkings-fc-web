@@ -1,3 +1,4 @@
+import {useClubNotificationNotice} from "./ClubNotificationBell.jsx";
 import {fieldSeasonClosureSummary} from "../../functions/fieldSeasonClosure.mjs";
 import PremiumSelect from "./PremiumSelect.jsx";
 import {fieldConfirm,fieldAlert,fieldPrompt} from './FieldDialog.jsx';
@@ -287,6 +288,8 @@ export function ClubFieldSeasonInvitation({ clubId }) {
     window.addEventListener("field-season-invitation-open", reopen);
     return () => window.removeEventListener("field-season-invitation-open", reopen);
   }, [clubId, venue?.id, season?.id, key]);
+  const pendingInvitation=canManageClubField(club,user)&&fieldSeasonRegistrationOpen(season,now)&&invitation?.status==='pending';
+  useClubNotificationNotice('field-season',{clubId,count:pendingInvitation?1:0,title:'Field league invitation',onOpen:()=>{try{localStorage.removeItem(`field-season-invitation-seen:${clubId}:${key}`);}catch{}setDismissed(previous=>previous.filter(value=>value!==key));setError('');}});
   if (!canManageClubField(club, user) ||
       !fieldSeasonRegistrationOpen(season, now) ||
       invitation?.status !== "pending") return null;
@@ -312,19 +315,6 @@ export function ClubFieldSeasonInvitation({ clubId }) {
 
   return (
     <>
-      <div className="tk-admin-notification-dock field-season-notification-dock">
-        <button type="button" className="tk-admin-notification-bell"
-          aria-label="Open Field season invitation"
-          title="Field season invitation"
-          onClick={() => {
-            try { localStorage.removeItem(storageKey); } catch {}
-            setDismissed(previous => previous.filter(value => value !== key));
-            setError("");
-          }}>
-          <span aria-hidden="true">🔔</span>
-          <em className="tk-admin-notification-count">1</em>
-        </button>
-      </div>
       {!previouslySeen && !dismissed.includes(key) && (
       <SeasonDialog title="Your Club is invited" premium busy={busy} onClose={later}
         logoUrl={venue.branding?.logoUrl || venue.logoUrl || venue.image || ""}>

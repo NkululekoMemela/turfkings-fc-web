@@ -42,7 +42,7 @@ async function count(records,week){return (await import("./clubMatchReadiness.mj
 async function inspect(db,clubId,user,now){
  await canManage(db,clubId,user);const {club,weeks}=await schedule(db,clubId,now);const records=await bookings(db,clubId);
  const upcoming=weeks.filter(w=>w.kickoffMs>now&&w.kickoffMs-now<=2*DAY&&!w.isChallenge);
- for(const week of upcoming){const n=await count(records,week.id);if(n<TARGET){const id=hash(clubId+":"+week.id);const campaign=(await db.doc(`guestScoutCampaigns/${id}`).get()).data();return {id,clubName:club.name||clubId,matchDayId:week.id,kickoffMs:week.kickoffMs,signupCount:n,spots:TARGET-n,launched:Boolean(campaign),closed:Boolean(campaign&&campaign.status!=="open")};}}
+ for(const week of upcoming){const n=await count(records,week.id);if(n<TARGET){const id=hash(clubId+":"+week.id);const campaign=(await db.doc(`guestScoutCampaigns/${id}`).get()).data();return {id,clubName:club.name||clubId,logoUrl:club.branding?.logoUrl||club.logoUrl||"",matchDayId:week.id,kickoffMs:week.kickoffMs,signupCount:n,spots:TARGET-n,launched:Boolean(campaign&&campaign.status==="open"),closed:Boolean(campaign&&campaign.status!=="open")};}}
  return null;
 }
 async function launch(db,clubId,weekId,user,now){
@@ -53,14 +53,27 @@ async function launch(db,clubId,weekId,user,now){
   if(!week||week.kickoffMs<=now||week.kickoffMs-now>2*DAY)throw Error("Scout during the final 48 hours before a regular Club match.");
   if(Number(club.bookingSettings?.maxPlayers||25)<TARGET)throw Error("The Club booking limit is below 10. Ask the administrator to update it before scouting.");
   const n=await count(records,weekId);if(n>=TARGET)throw Error("This match already has 10 players.");
-  if(old)return {id,...old};
+  if(old?.status==="open")return {id,...old};
   const fee=Number(week.costPerGame||65);if(!Number.isFinite(fee)||fee<=0)throw Error("Set the match contribution before inviting guests.");
   const data={id,clubId,clubName:String(club.name||club.clubName||clubId),matchDayId:week.id,kickoffMs:week.kickoffMs,
    // Seven full days after the match date, interpreted in South Africa.
    expiresAtMs:Date.parse(week.id+"T00:00:00+02:00")+8*DAY,
-   price:fee,target:TARGET,status:"open",createdByUid:user.uid,createdAtMs:now,memberCursor:"",audienceComplete:false,
+   logoUrl:String(club.branding?.logoUrl||club.logoUrl||""),price:fee,target:TARGET,status:"open",revision:Number(old?.revision||0)+1,createdByUid:user.uid,createdAtMs:now,memberCursor:"",audienceComplete:false,
    location:String(club.playingAddress||club.locationDetails?.fullAddress||club.locationDetails?.address||club.location?.address||club.address?.formattedAddress||club.address?.formatted|| (typeof club.address==="string"?club.address:"") ||club.locationName||"Confirm the playing address with the captain").slice(0,250)};
-  tx.create(ref,data);return data;
+  if(old)tx.set(ref,data);else tx.create(ref,data);
+  tx.set(db.doc(`guestScoutAvailability/${id}`),{clubId,spots:TARGET-n,open:true,kickoffMs:week.kickoffMs,version:data.revision,updatedAtMs:now});
+  return data;
+ });
+}
+async function respond(db,campaignId,user,response,version,now){
+ if(!["reject","later"].includes(response))throw Error("Choose Reject or Later.");
+ const ref=db.doc(`guestScoutInboxes/${user.uid}/invitations/${key(campaignId)}`);
+ return db.runTransaction(async tx=>{
+  const [invitation,campaign]=await tx.getAll(ref,db.doc(`guestScoutCampaigns/${campaignId}`));
+  const c=campaign.data();if(!invitation.exists||!c)throw Error("This invitation is unavailable.");
+  const current=Number(c.revision||1);if(Number(version)!==current)throw Error("This invitation changed. Reopen it first.");
+  tx.set(ref,{...(response==="reject"?{rejectedVersion:current}:{laterVersion:current}),respondedAtMs:now},{merge:true});
+  return {ok:true};
  });
 }
 async function membership(db,user,host,preferredHomeClubId=""){
@@ -111,7 +124,9 @@ async function accept(db,campaignId,user,now,preferredHomeClubId=""){
   tx.create(grantRef,data);
   for(const kind of ["pendingSignups","matchSignups"]){tx.create(db.doc(`clubs/${campaign.clubId}/${kind}/${data.signupDocId}`),signup);tx.set(db.doc(`clubs/${campaign.clubId}/${privacy.publicCollection[kind]}/${data.signupDocId}`),privacy.projection(kind,signup));}
   // Every acceptance contends on this document as well as the signup collections.
-  tx.update(ref,{lastAcceptanceAtMs:now,acceptanceCount:FieldValue.increment(1)});
+  const placesLeft=Math.max(0,TARGET-await count(records,campaign.matchDayId)-1);
+  tx.update(ref,{lastAcceptanceAtMs:now,acceptanceCount:FieldValue.increment(1),...(placesLeft===0?{status:"filled"}:{})});
+  tx.set(db.doc(`guestScoutAvailability/${campaignId}`),{clubId:campaign.clubId,spots:placesLeft,open:placesLeft>0,kickoffMs:campaign.kickoffMs,version:Number(campaign.revision||1),updatedAtMs:now});
   return publicVisit(data);
  });
 }
@@ -202,20 +217,30 @@ async function handle({db,user,body,now=Date.now()}){
  switch(body.action){
  case "inspect":return {prompt:await inspect(db,key(body.clubId),user,now)};
  case "launch":return {campaign:await launch(db,key(body.clubId),body.matchDayId,user,now)};
- case "accept":return {visit:await accept(db,body.campaignId,user,now,body.homeClubId||"")};
+ case "respond":return respond(db,body.campaignId,user,body.response,body.version,now);
+ case "accept":{
+  const campaign=(await db.doc(`guestScoutCampaigns/${key(body.campaignId)}`).get()).data();
+  if(campaign){const owned=await privacy.ownMemberships(db,user,campaign.clubId);
+   for(const member of owned){const m=member.data();if(m.status!=="active"||m.role==="spectator"||!valid(m.playerId))continue;
+    const player=(await db.doc(`clubs/${campaign.clubId}/players/${m.playerId}`).get()).data();
+    if(player&&player.status!=="inactive")return {existingMember:true,clubId:campaign.clubId,matchDayId:campaign.matchDayId};
+   }
+  }
+  return {visit:await accept(db,body.campaignId,user,now,body.homeClubId||"")};
+ }
  case "updateSignup":return updateSignup({db,user,body,now});
  case "refund":return refund(db,key(body.guestGrantId),user,body.reason,now);
- case "visit":{const visit=await ownVisit(db,body.guestGrantId,user,now);const club=(await db.doc(`clubs/${visit.hostClubId}`).get()).data();return {visit:{...publicVisit(visit),whatsappNumber:visit.whatsappNumber},club:{id:visit.hostClubId,name:club.name,weeklyPlayTime:club.weeklyPlayTime,playTime:club.playTime,schedule:club.schedule,logoUrl:club.logoUrl,branding:club.branding,bookingSettings:club.bookingSettings,paymentSettings:club.paymentSettings}};}
+ case "visit":{const visit=await ownVisit(db,body.guestGrantId,user,now);const club=(await db.doc(`clubs/${visit.hostClubId}`).get()).data();return {visit:{...publicVisit(visit),whatsappNumber:visit.whatsappNumber},club:require("./clubNavigation.cjs").publicClub(club,visit.hostClubId)};}
  case "roster":return {players:await roster(db,body.clubId,now)};
  case "preferences":await db.doc(`guestScoutPreferences/${user.uid}`).set({enabled:body.enabled!==false});return {ok:true};
  case "inbox":{
   const [invites,visits,prefs]=await Promise.all([db.collection(`guestScoutInboxes/${user.uid}/invitations`).where("expiresAtMs",">",now).get(),db.collection("guest-players").where("uid","==",user.uid).get(),db.doc(`guestScoutPreferences/${user.uid}`).get()]);
-  const invitations=[];for(const entry of invites.docs){const c=(await db.doc(`guestScoutCampaigns/${entry.id}`).get()).data();if(c?.status==="open"&&c.kickoffMs>now){const spots=Math.max(0,TARGET-await count(await bookings(db,c.clubId),c.matchDayId));if(spots)invitations.push({homeClubIds:entry.data().homeClubIds||[],id:c.id,clubName:c.clubName,clubId:c.clubId,matchDayId:c.matchDayId,kickoffMs:c.kickoffMs,price:c.price,location:c.location,spots});}}
+  const invitations=[];for(const entry of invites.docs){const c=(await db.doc(`guestScoutCampaigns/${entry.id}`).get()).data();if(c?.status==="open"&&c.kickoffMs>now&&entry.data().rejectedVersion!==Number(c.revision||1)){const host=(await db.doc(`clubs/${c.clubId}`).get()).data();if(!active(host))continue;const spots=Math.max(0,TARGET-await count(await bookings(db,c.clubId),c.matchDayId));if(spots)invitations.push({version:Number(c.revision||1),homeClubIds:entry.data().homeClubIds||[],id:c.id,logoUrl:require("./clubNavigation.cjs").clubLogo(host)||c.logoUrl||"",clubName:host.name||host.clubName||c.clubName,clubId:c.clubId,matchDayId:c.matchDayId,kickoffMs:c.kickoffMs,price:c.price,location:c.location,spots});}}
   return {invitations,visits:visits.docs.map(d=>publicVisit(d.data())).filter(v=>v.expiresAtMs>now),enabled:prefs.data()?.enabled!==false};
  }
  case "refunds":await canManage(db,key(body.clubId),user);return {requests:(await db.collection(`clubs/${body.clubId}/guestRefundRequests`).get()).docs.map(d=>({id:d.id,...d.data()}))};
  case "reviewRefund":{await canManage(db,key(body.clubId),user);if(!["approved","declined","refunded"].includes(body.status))throw Error("Choose a refund decision.");const note=String(body.note||"").trim();if(note.length<5||note.length>500)throw Error("Record the reason or payment reference.");await db.doc(`clubs/${body.clubId}/guestRefundRequests/${key(body.requestId)}`).update({status:body.status,reviewNote:note,reviewedByUid:user.uid,reviewedAtMs:now});return {ok:true};}
- case "close":await canManage(db,key(body.clubId),user);{const ref=db.doc(`guestScoutCampaigns/${key(body.campaignId)}`),c=(await ref.get()).data();if(c?.clubId!==body.clubId)throw Error("This is another Club’s invitation.");await ref.update({status:"closed"});return {ok:true};}
+ case "close":await canManage(db,key(body.clubId),user);{const ref=db.doc(`guestScoutCampaigns/${key(body.campaignId)}`),c=(await ref.get()).data();if(c?.clubId!==body.clubId)throw Error("This is another Club’s invitation.");await ref.update({status:"closed"});await db.doc(`guestScoutAvailability/${body.campaignId}`).set({open:false,spots:0},{merge:true});return {ok:true};}
  default:throw Error("Unknown guest scouting action.");
  }
 }

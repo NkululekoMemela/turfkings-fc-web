@@ -6046,3 +6046,10 @@ exports.deliverGuestScouts=onSchedule({region:REGION,schedule:"every 5 minutes",
 exports.onGuestRefundRequested=onDocumentCreated({region:REGION,document:"clubs/{clubId}/guestRefundRequests/{requestId}",retry:true},event=>require("./guestScoutingDelivery.cjs").notifyRefund({db,auth:admin.auth(),messaging:admin.messaging(),event}));
 
 exports.onGuestScoutLaunched=onDocumentCreated({region:REGION,document:"guestScoutCampaigns/{campaignId}",timeoutSeconds:540,retry:true},event=>require("./guestScoutingDelivery.cjs").deliver({db,auth:admin.auth(),messaging:admin.messaging(),campaignId:event.params.campaignId}));
+
+exports.onGuestPendingCapacityChanged=require("./guestAvailability.cjs").onGuestPendingCapacityChanged;
+exports.onGuestConfirmedCapacityChanged=require("./guestAvailability.cjs").onGuestConfirmedCapacityChanged;
+
+exports.onGuestScoutReopened=require("./guestAvailability.cjs").onGuestScoutReopened;
+
+exports.notificationDevice=require("./notificationDevice.cjs").notificationDevice;

@@ -451,6 +451,7 @@ export default function MatchSignupPage({
   onProceedToPayment,
   practiceCompanyFunding = false,
   guestVisit=null,
+  initialMatchDayId='',
   initialTicketOpen=null,
   leagueSeasonEntry=null,
 }) {
@@ -835,6 +836,12 @@ export default function MatchSignupPage({
     from the live payment grid, admin verification buttons, and "weeks paid"
     counters so the admin panel does not become crowded over time.
   */
+  useEffect(()=>{
+    if(!initialMatchDayId||!weeks.some(week=>week.id===initialMatchDayId))return;
+    const timer=setTimeout(()=>matrixScrollRef.current?.querySelector('[data-invited-match="true"]')?.scrollIntoView({block:'nearest',inline:'center',behavior:'smooth'}),150);
+    return()=>clearTimeout(timer);
+  },[initialMatchDayId,JSON.stringify(weeks.map(week=>week.id))]);
+
   const visibleWeekIds = useMemo(
     () => new Set(weeks.map((week) => week.id)),
     [weeks]
@@ -6646,6 +6653,7 @@ const getSpecialColumnStyle = (week, base = {}, edge = "middle") => {
             {signupColumns.map(({week,fixture}) => fixture ? <ExhibitionColumnHead key={fixture.fixtureId} fixture={fixture}/> : (
               <div
                 key={`head-${week.id}`}
+                data-invited-match={week.id===initialMatchDayId?'true':undefined}
                 className={`matrix-week-head status-${week.status.key} ${week.isChallenge ? "is-challenge-week" : ""}`}
                 title={week.fullLabel}
                 style={getSpecialColumnStyle(week, week.isChallenge ? { position: "relative", overflow: "hidden" } : {}, "top")}
@@ -6678,7 +6686,7 @@ const getSpecialColumnStyle = (week, base = {}, edge = "middle") => {
                   {isMobile ? week.shortLabel : week.label}
                 </div>
                 <div className={`matrix-week-status ${week.status.key}`}>
-                  {week.isChallenge ? "Challenge" : isMobile ? week.status.shortLabel : week.status.label}
+                  {week.id===initialMatchDayId?'Invited game':week.isChallenge ? "Challenge" : isMobile ? week.status.shortLabel : week.status.label}
                 </div>
                 <div className="matrix-week-count">{week.count} signed</div>
               </div>

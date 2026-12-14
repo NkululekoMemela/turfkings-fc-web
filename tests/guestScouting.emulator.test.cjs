@@ -112,3 +112,39 @@ test('A guest with multiple memberships can use their current home Club card, bu
  const v=await scout.accept(db,c.id,u,now,other);assert.equal(v.homeClubId,other);assert.equal(v.homePlayerId,'other-home-profile');
  const v2=await scout.accept(db,c.id,f.users[1],now,other);assert.equal(v2.homeClubId,f.home);assert.notEqual(v2.homePlayerId,'other-home-profile');
 });
+test('Reject hides this invitation, Later keeps it, and a reopened invitation can be answered again',async()=>{
+ const f=await seed('responses'),c=await scout.launch(db,f.host,week,f.owner,now),u=f.users[0];
+ const ref=db.doc(`guestScoutInboxes/${u.uid}/invitations/${c.id}`);await ref.set({campaignId:c.id,expiresAtMs:c.kickoffMs});
+ const inbox=()=>scout.handle({db,user:u,body:{action:'inbox'},now});
+ assert((await inbox()).invitations.some(i=>i.id===c.id));
+ await scout.handle({db,user:u,body:{action:'respond',campaignId:c.id,response:'later',version:1},now});
+ assert((await inbox()).invitations.some(i=>i.id===c.id));
+ await scout.handle({db,user:u,body:{action:'respond',campaignId:c.id,response:'reject',version:1},now});
+ assert(!(await inbox()).invitations.some(i=>i.id===c.id));
+ await assert.rejects(scout.handle({db,user:f.users[1],body:{action:'respond',campaignId:c.id,response:'reject',version:1},now}),/unavailable/);
+ await scout.handle({db,user:f.owner,body:{action:'close',clubId:f.host,campaignId:c.id},now});
+ assert.equal((await scout.inspect(db,f.host,f.owner,now)).launched,false);
+ const next=await scout.launch(db,f.host,week,f.owner,now+1000);assert.equal(next.revision,2);
+ assert((await inbox()).invitations.some(i=>i.id===c.id&&i.version===2));
+ await assert.rejects(scout.handle({db,user:u,body:{action:'respond',campaignId:c.id,response:'reject',version:1},now}),/changed/);
+});
+test('Live availability shrinks on acceptance and closes every invitation when the tenth place is taken',async()=>{
+ const f=await seed('capacity'),c=await scout.launch(db,f.host,week,f.owner,now);
+ const availability=db.doc('guestScoutAvailability/'+c.id);assert.equal((await availability.get()).data().spots,2);
+ await scout.accept(db,c.id,f.users[0],now);assert.equal((await availability.get()).data().spots,1);
+ await scout.accept(db,c.id,f.users[1],now);assert.equal((await availability.get()).data().spots,0);assert.equal((await availability.get()).data().open,false);
+ assert.equal((await db.doc('guestScoutCampaigns/'+c.id).get()).data().status,'filled');
+ const g=await seed('regular-capacity'),regular=await scout.launch(db,g.host,week,g.owner,now);
+ for(const i of [8,9])await db.doc(`clubs/${g.host}/matchSignups/local-${i}`).set({playerId:'local-'+i,beneficiaryStableKey:'uid:local-'+i,selectedWeeks:[week]});
+ await require('../functions/guestAvailability.cjs').refreshAvailability(db,g.host,now);
+ assert.equal((await db.doc('guestScoutAvailability/'+regular.id).get()).data().open,false);
+});
+
+test('An invited account already playing for the host opens normal signup without a duplicate guest identity',async()=>{
+ const f=await seed('normal-member'),c=await scout.launch(db,f.host,week,f.owner,now),u=f.users[0];
+ await db.doc(`clubs/${f.host}/members/${u.uid}`).set({uid:u.uid,email:u.email,status:'active',role:'player',playerId:'regular'});
+ await db.doc(`clubs/${f.host}/players/regular`).set({name:'Existing Player',status:'active'});
+ const result=await scout.handle({db,user:u,body:{action:'accept',campaignId:c.id,homeClubId:f.home},now});
+ assert.equal(result.existingMember,true);assert.equal(result.clubId,f.host);
+ assert.equal((await db.doc('guest-players/'+scout.visitId(c.id,u.uid)).get()).exists,false);
+});

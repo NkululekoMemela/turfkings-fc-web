@@ -1,0 +1,4 @@
+.tk-admin-notification-dock.club-shared-notification-dock{position:fixed!important;right:max(12px,env(safe-area-inset-right))!important;left:auto!important;bottom:auto!important;z-index:4000;pointer-events:none;display:flex;align-items:flex-end;flex-direction:column;gap:8px}
+.club-shared-notification-dock .tk-admin-notification-bell{pointer-events:auto}
+.club-notification-menu{pointer-events:auto;padding:6px;background:#0d2232;color:#fff;border:1px solid #84b7c955;border-radius:16px;box-shadow:0 10px 30px #0006;width:min(280px,calc(100vw - 24px))}
+.club-notification-menu button{display:flex;justify-content:space-between;gap:16px;width:100%;background:none;color:inherit;padding:13px;border:0;border-radius:10px;font:600 14px system-ui;text-align:left;cursor:pointer}.club-notification-menu button:hover,.club-notification-menu button:focus-visible{background:#213f50}.club-notification-menu strong{color:#c6ffb0}

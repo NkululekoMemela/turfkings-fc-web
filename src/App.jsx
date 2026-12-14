@@ -1,3 +1,6 @@
+import {loadClubEntry} from "./storage/clubNavigation.js";
+import ClubNotificationBell from "./components/ClubNotificationBell.jsx";
+import {ClubFieldSeasonInvitation} from "./components/FieldSeasonInvitations.jsx";
 import GuestScoutHub from "./components/GuestScoutHub.jsx";
 import useGuestPlayers from "./hooks/useGuestPlayers.js";
 import {recentHighlightNight} from "./storage/recentHighlightNight.js";
@@ -2808,6 +2811,23 @@ function MainApp() {
   ]);
 
   const activeClubId = activeClubIdentity.id;
+  const [signupInvitationFocus,setSignupInvitationFocus]=useState(null);
+  const clubNavigationEpoch=useRef(0);
+  const resolveClubDestination=async clubId=>{
+    const generation=++clubNavigationEpoch.current;
+    const entry=await loadClubEntry(clubId);
+    if(generation!==clubNavigationEpoch.current)throw Error('Another Club was opened. Reopen this invitation.');
+    const club=buildClubIdentity(entry.club),nextIdentity=ensureIdentityShape(entry.identity);
+    window.localStorage.setItem(getIdentityStorageKey(club.id),JSON.stringify(nextIdentity));
+    setSelectedHomeClub(club);setIdentity(nextIdentity);
+    return entry;
+  };
+  const openExistingGuestHost=async destination=>{
+    await resolveClubDestination(destination.clubId);
+    setSessionMode('official');writeSessionModeIntent('official');setShowSessionSelector(false);
+    setSignupInvitationFocus({clubId:destination.clubId,matchDayId:destination.matchDayId});
+    setPage(PAGE_MATCH_SIGNUP);
+  };
   const [highlightNightFocus,setHighlightNightFocus]=useState('');
   const [highlightNightMode,setHighlightNightMode]=useState('');
   useEffect(()=>{if(page!==PAGE_VIEW_HIGHLIGHTS){setHighlightNightFocus('');setHighlightNightMode('');}},[page]);
@@ -2920,7 +2940,7 @@ function MainApp() {
           sessionStorage.setItem('fanm_guest_scout_open',JSON.stringify(request));
           if(data.type==='guest_scout_invitation'&&/^[A-Za-z0-9_-]{1,150}$/.test(data.homeClubId||'')&&data.homeClubId!==data.clubId){
             setPage(PAGE_LANDING);
-            if(data.homeClubId!==activeClubId){setSelectedHomeClub(buildClubIdentity({id:data.homeClubId}));return;}
+            if(data.homeClubId!==activeClubId){await resolveClubDestination(data.homeClubId);return;}
           }
           window.dispatchEvent(new CustomEvent('guest-scout-open',{detail:request}));return;
         }
@@ -2933,9 +2953,11 @@ function MainApp() {
           setNativeStartupReady(true);
           setNativeChatOpenRequest(null);
           setSessionMode("official");writeSessionModeIntent("official");setShowSessionSelector(false);
-          if(directDestination.clubId!==activeClubId)setSelectedHomeClub(buildClubIdentity({id:directDestination.clubId}));
+          await resolveClubDestination(directDestination.clubId);
+          if(notificationEpoch!==nativeNotificationEpochRef.current||auth.currentUser?.uid!==notificationUid)return;
           if(directDestination.kind==="club-page"){
             setNativePollOpenRequest(null);setNativeTicketOpenRequest(null);
+            if(directDestination.page==='signup')setSignupInvitationFocus({clubId:directDestination.clubId,matchDayId:directDestination.matchDayId});
             const pages={squads:PAGE_SQUADS,formations:PAGE_FORMATIONS,payments:PAGE_MATCH_SIGNUP,signup:PAGE_MATCH_SIGNUP,highlights:PAGE_VIEW_HIGHLIGHTS,league:PAGE_CLUB_LEAGUE_SEASON,shop:PAGE_SHOP};
             setPage(pages[directDestination.page] || PAGE_LANDING);
           }else if(directDestination.kind==="challenge-invitation"){
@@ -2995,7 +3017,7 @@ function MainApp() {
             writeSessionModeIntent("official");
             setShowSessionSelector(false);
             if (scope.clubId !== activeClubId) {
-              setSelectedHomeClub(buildClubIdentity({id: scope.clubId}));
+              await resolveClubDestination(scope.clubId);
             }
             if (data.type !== "field_season_squad_invitation") {
               try {
@@ -3020,7 +3042,9 @@ function MainApp() {
           const discussion=await highlightDiscussionRequest({action:'list',includeClip:true,kind:'club',ownerId:data.ownerId,matchId:data.matchId,clipId:data.clipId});
           if(notificationEpoch!==nativeNotificationEpochRef.current||auth.currentUser?.uid!==notificationUid)return;
           sessionStorage.setItem('fanm-highlight-comment-focus',JSON.stringify({kind:'club',ownerId:data.ownerId,matchId:data.matchId,clipId:data.clipId}));
-          setSelectedHomeClub(buildClubIdentity({id:data.ownerId}));setHighlightNightFocus(data.matchId);setHighlightNightMode(String(discussion.clip?.matchType||discussion.clip?.matchContext?.matchType||data.matchId).toUpperCase().includes('FRIENDLY')?MATCH_TYPE.FRIENDLY:MATCH_TYPE.LEAGUE);
+          await resolveClubDestination(data.ownerId);
+          if(notificationEpoch!==nativeNotificationEpochRef.current||auth.currentUser?.uid!==notificationUid)return;
+          setHighlightNightFocus(data.matchId);setHighlightNightMode(String(discussion.clip?.matchType||discussion.clip?.matchContext?.matchType||data.matchId).toUpperCase().includes('FRIENDLY')?MATCH_TYPE.FRIENDLY:MATCH_TYPE.LEAGUE);
           setSessionMode('official');writeSessionModeIntent('official');setShowSessionSelector(false);
           nativeStartupRoutedRef.current=true;setNativeStartupReady(true);setPage(PAGE_VIEW_HIGHLIGHTS);return;
         }
@@ -3119,13 +3143,8 @@ function MainApp() {
         setSessionMode("official");writeSessionModeIntent("official");setShowSessionSelector(false);
 
 
-        if (notificationClubId !== activeClubId) {
-          setSelectedHomeClub(
-            buildClubIdentity({
-              id: notificationClubId,
-            })
-          );
-        }
+        await resolveClubDestination(notificationClubId);
+        if(notificationEpoch!==nativeNotificationEpochRef.current||auth.currentUser?.uid!==notificationUid)return;
 
         if (opensAdminEntry) {
           if (data.type === "field_season_invitation" &&
@@ -8879,12 +8898,12 @@ function MainApp() {
   };
 
   return (
-    <ClubRibbonProvider club={activeClubIdentity} mode={browseMatchType===MATCH_TYPE.LEAGUE?'Mini-league':'Friendly'} onHome={handleBackToLanding}><div
+    <ClubNotificationBell clubId={activeClubId} enabled={page===PAGE_LANDING&&!isPracticeMode&&!showExhibitionDesk}><ClubRibbonProvider club={activeClubIdentity} mode={browseMatchType===MATCH_TYPE.LEAGUE?'Mini-league':'Friendly'} onHome={handleBackToLanding}><div
       className={`app-root ${showBottomNav && !clubChromeHidden ? "has-bottom-nav" : ""} ${clubChromeHidden ? "app-root--club-chrome-hidden" : ""} ${
         page === PAGE_LANDING ? (showExhibitionDesk ? "app-root--exhibition" : "app-root--landing") : ""
       } ${page === PAGE_VENUE_ENTRY ? "app-root--field" : ""}`}
     >
-      <GuestScoutHub showBell={[PAGE_LANDING,PAGE_ENTRY].includes(page)} clubId={activeClubId} canManage={Boolean(isAdmin||isCaptain)} enabled={!isPracticeMode&&Boolean(authUser?.emailVerified)}/>
+      <GuestScoutHub onExistingMemberSignup={openExistingGuestHost} clubId={activeClubId} canManage={Boolean(isAdmin||isCaptain)} enabled={page===PAGE_LANDING&&!isPracticeMode&&!showExhibitionDesk&&Boolean(authUser?.emailVerified)}/>
       {authorityReview&&<ClubAuthorityDialog {...authorityReview} onClose={()=>setAuthorityReview(null)}/>}
       {[PAGE_LANDING, PAGE_MATCH_SIGNUP, PAGE_SQUADS, PAGE_FORMATIONS].includes(page) &&
         !isPracticeMode && canAccessMatchSignup && authUser?.uid && !showExhibitionDesk &&
@@ -10319,6 +10338,7 @@ function MainApp() {
       )}
 
       {page === PAGE_LANDING && (<>
+        {!isPracticeMode&&!showExhibitionDesk&&<ClubFieldSeasonInvitation clubId={activeClubId}/>}
         {clubChallengesEnabled && !isPracticeMode && !showExhibitionDesk && authUser?.uid && auth.currentUser?.emailVerified &&
           <ClubChallengeInbox key={`challenge:${activeClubId}:${authUser.uid}`} clubId={activeClubId}
             userId={authUser.uid} promptOnly invitationOpen={challengeInvitationOpen?.clubId === activeClubId ? challengeInvitationOpen : null} onChange={exhibition.refresh} />}
@@ -10452,9 +10472,11 @@ function MainApp() {
 
       {isCompanyClub && !isPracticeMode && canAccessMatchSignup && [PAGE_MATCH_SIGNUP,PAGE_PAYMENT].includes(page) &&
         <CompanyWeeklySignup leagueSeasonEntry={!isPracticeMode && <ClubLeagueSeasonEntry key={activeClubId} clubId={activeClubId} onOpen={() => setPage(PAGE_CLUB_LEAGUE_SEASON)}/>} key={activeClubId} clubId={activeClubId} isPracticeMode={isPracticeMode} onBack={handleBackToLanding}/>}
-      {page === PAGE_MATCH_SIGNUP && canAccessMatchSignup && (!isCompanyClub || isPracticeMode) && (
+      {page===PAGE_MATCH_SIGNUP&&(!footballStateReady||footballLoadedScopeRef.current!==footballScopeKey)&&<p role="status">Opening this Club’s signup…</p>}
+      {page === PAGE_MATCH_SIGNUP && footballStateReady && footballLoadedScopeRef.current===footballScopeKey && canAccessMatchSignup && (!isCompanyClub || isPracticeMode) && (
         <BookingPageBoundary key={activeClubId} onBack={() => setPage(PAGE_LANDING)}>
         <MatchSignupPage
+          initialMatchDayId={signupInvitationFocus?.clubId===activeClubId?signupInvitationFocus.matchDayId:''}
           leagueSeasonEntry={!isPracticeMode && <ClubLeagueSeasonEntry key={activeClubId} clubId={activeClubId} onOpen={() => setPage(PAGE_CLUB_LEAGUE_SEASON)}/>}
           exhibition={exhibition}
           clubModeLabel={matchType===MATCH_TYPE.LEAGUE?"Mini-league":"Friendly"}
@@ -12136,6 +12158,6 @@ function MainApp() {
         />
       ) : null}
 
-    </div></ClubRibbonProvider>
+    </div></ClubRibbonProvider></ClubNotificationBell>
   );
 }
