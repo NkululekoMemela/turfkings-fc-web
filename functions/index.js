@@ -6053,3 +6053,6 @@ exports.onGuestConfirmedCapacityChanged=require("./guestAvailability.cjs").onGue
 exports.onGuestScoutReopened=require("./guestAvailability.cjs").onGuestScoutReopened;
 
 exports.notificationDevice=require("./notificationDevice.cjs").notificationDevice;
+
+// Preserve the legacy HTTP endpoint; deploy review notifications under a new trigger name.
+exports.onFacebookHighlightQueueCreated=require("./facebookHighlightNotifications.cjs").buildHandler();
