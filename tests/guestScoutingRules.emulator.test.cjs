@@ -36,3 +36,11 @@ test('Guest payment records cannot be created or edited by clients or have their
  await assertFails(setDoc(doc(db,'payments/guest-receipt'),{signupDocId:'normal',status:'paid'}));
  await assertSucceeds(setDoc(doc(db,'payments/legacy-non-guest'),{signupDocId:'normal',status:'pending'}));
 });
+
+test('Live guest capacity can be read by verified players but never changed by a client',async()=>{
+ const db=env.authenticatedContext('guest',{email:'g@example.test',email_verified:true}).firestore();
+ await env.withSecurityRulesDisabled(async ctx=>setDoc(doc(ctx.firestore(),'guestScoutAvailability/campaign'),{clubId:'host',spots:2,open:true,version:1}));
+ await assertSucceeds(getDoc(doc(db,'guestScoutAvailability/campaign')));
+ await assertFails(setDoc(doc(db,'guestScoutAvailability/campaign'),{spots:10,open:true}));
+ await assertFails(getDoc(doc(env.unauthenticatedContext().firestore(),'guestScoutAvailability/campaign')));
+});

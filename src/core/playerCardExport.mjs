@@ -1,30 +1,31 @@
 import {embedTeamsheetLogo} from './fieldTeamsheetExport.mjs';
 
-// Export a separate, bounded snapshot. Keep the visible card and its animation untouched.
-export async function capturePlayerCard(node, {render, embed=embedTeamsheetLogo}={}) {
+// A direct canvas renderer avoids blank SVG foreignObject exports on Android WebViews.
+export async function capturePlayerCard(node,{render,embed=embedTeamsheetLogo}={}){
  if(!node)throw Error('Player card is not ready yet.');
- const width=Math.ceil(node.getBoundingClientRect().width);
- if(!width)throw Error('Open the player card before saving it.');
- const clone=node.cloneNode(true);
- clone.dataset.exporting='true';
- Object.assign(clone.style,{position:'fixed',left:'-100000px',top:'0',width:width+'px',maxWidth:'none',margin:'0',opacity:'1',pointerEvents:'none'});
+ const rect=node.getBoundingClientRect(),width=Math.ceil(rect.width),height=Math.ceil(rect.height);
+ if(width<180||height<200||height/width>5||height>2400)throw Error('Open the full player card, then try saving again.');
+ const clone=node.cloneNode(true);clone.dataset.exporting='true';
+ Object.assign(clone.style,{position:'fixed',left:'0',top:'0',width:width+'px',height:height+'px',minHeight:'0',maxWidth:'none',maxHeight:'none',margin:'0',opacity:'1',transform:'none',pointerEvents:'none',zIndex:'-2147483647'});
  node.parentElement.appendChild(clone);
- try {
+ try{
   await Promise.all([...clone.querySelectorAll('img')].map(async image=>{
-   const source=image.currentSrc||image.src;
-   if(!source)return;
-   // Native HTTP can read public artwork that a WebView displays but cannot fetch via CORS.
+   const source=image.currentSrc||image.src;if(!source)return;
    try{image.src=await embed(source);}catch{image.src=source;}
    image.removeAttribute('srcset');image.removeAttribute('sizes');
+   if(!image.complete)await new Promise(resolve=>{image.onload=resolve;image.onerror=resolve;setTimeout(resolve,1800);});
   }));
-  const height=Math.max(1,node.getBoundingClientRect().height,clone.scrollHeight);
-  await Promise.all([...clone.querySelectorAll('img')].map(img=>img.complete?Promise.resolve():new Promise(resolve=>{img.onload=resolve;img.onerror=resolve;setTimeout(resolve,1800);})));
-  // html-to-image clones inline styles. Reset offscreen placement on its rendered copy.
-
-  const pixelRatio=Math.min(2,Math.sqrt(4000000/(width*height)));
-  const toBlob=render||(await import('html-to-image')).toBlob;
-  const blob=await toBlob(clone,{width,height,style:{position:'relative',left:'0',top:'0',transform:'none',margin:'0',opacity:'1',visibility:'visible',width:width+'px',height:height+'px'},pixelRatio,backgroundColor:'#0b1220',skipFonts:true,cacheBust:false,
-   imagePlaceholder:'data:image/svg+xml,'+encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="80" height="80"><rect width="80" height="80" fill="#183643"/><circle cx="40" cy="28" r="14" fill="#abc2c9"/><path d="M12 78a28 28 0 0 1 56 0" fill="#abc2c9"/></svg>')});
+  const scale=Math.min(2,Math.sqrt(4000000/(width*height)));
+  const renderer=render||(await import('html2canvas')).default;
+  const canvas=await renderer(clone,{width,height,scale,backgroundColor:'#0b1220',useCORS:true,allowTaint:false,logging:false,imageTimeout:4000,scrollX:0,scrollY:0});
+  if(canvas.width<180||canvas.height<200||canvas.height/canvas.width>5)throw Error('The card image could not be rendered. Please retry.');
+  const context=canvas.getContext('2d'),colours=new Set();
+  for(let y=1;y<16;y++)for(let x=1;x<12;x++){
+   const pixel=context.getImageData(Math.floor(canvas.width*x/12),Math.floor(canvas.height*y/16),1,1).data;
+   if(pixel[3]>0)colours.add([pixel[0]>>3,pixel[1]>>3,pixel[2]>>3].join(','));
+  }
+  if(colours.size<4)throw Error('The card image was blank. Please reopen the card and retry.');
+  const blob=await new Promise(resolve=>canvas.toBlob(resolve,'image/png'));
   if(!blob?.size)throw Error('Could not prepare the card image.');
   return blob;
  }finally{clone.remove();}

@@ -1,3 +1,4 @@
+import {useClubNotificationNotice} from "./ClubNotificationBell.jsx";
 import {createPortal} from "react-dom";
 import "./FieldSeasonInvitations.css";
 import "./ClubAdminNoticeHeader.css";
@@ -186,15 +187,9 @@ export default function ClubChallengeInbox({clubId, userId, promptOnly = false, 
     } catch (error) {setError(error.message);}
     finally {setBusy(false);}
   }
+  useClubNotificationNotice('club-challenges',{clubId,count:allowed&&promptOnly?pendingInvitations.length:0,title:'Club challenges',onOpen:()=>openReview(pendingInvitations[0])});
   if (!allowed) return null;
   return <>
-    {promptOnly && pendingInvitations.length > 0 && createPortal(
-      <div className="tk-admin-notification-dock club-challenge-notification-dock">
-        <button type="button" className="tk-admin-notification-bell" onClick={() => openReview(pendingInvitations[0])}
-          aria-label={`Open Club challenges, ${pendingInvitations.length} awaiting reply`} title="Club challenge invitations">
-          <span aria-hidden="true">🔔</span><em className="tk-admin-notification-count">{pendingInvitations.length}</em>
-        </button>
-      </div>, document.body)}
     {!promptOnly && <section className={managementOnly ? "club-challenge-inbox exhibition-management" : "club-challenge-inbox card"} aria-label="Exhibition matches">
     {!managementOnly && <h3>Exhibition referee booth</h3>}
     {!managementOnly && !matches.length && <p>No challenges yet. Open the Hub to challenge another Club.</p>}

@@ -2,8 +2,8 @@ import {shouldPresentChatNotification} from "../chatNotificationPreferences.js";
 import { Capacitor, registerPlugin } from "@capacitor/core";
 import { PushNotifications } from "@capacitor/push-notifications";
 import { LocalNotifications } from "@capacitor/local-notifications";
-import { doc, getDoc, serverTimestamp, setDoc } from "firebase/firestore";
-import { auth, db } from "../../firebaseConfig.js";
+import { doc, serverTimestamp, setDoc } from "firebase/firestore";
+import { auth, db, getActiveFirebaseFunctionsBaseUrl } from "../../firebaseConfig.js";
 
 // Deduplicate the retained native event and the pending launch fallback.
 const openedNotifications = new Map();
@@ -129,10 +129,7 @@ export async function initialiseNativePushNotifications({
         try {
           if(auth.currentUser?.uid!==authUser.uid)return;
           const registrationId = `${authUser.uid}_${deviceId}`;
-          await setDoc(doc(db,"notificationRegistrations",deviceId),{
-            token,enabled:true,firebaseUid:authUser.uid,deviceId,
-            platform:Capacitor.getPlatform(),rendererVersion:"2",liveScoreVersion:nativeCapabilities.liveScore===1?"1":"0",updatedAt:serverTimestamp(),
-          });
+          await deviceRequest({action:'register',deviceId,token,platform:Capacitor.getPlatform(),liveScoreVersion:nativeCapabilities.liveScore===1?'1':'0'});
           if(!activeClubId)return;
           await setDoc(
             doc(
@@ -204,6 +201,7 @@ export async function initialiseNativePushNotifications({
         );
 
         try {
+          if(notification.data?.type==='guest_scout_invitation')window.dispatchEvent(new Event('guest-scout-refresh'));
           await showForegroundNotification(notification);
         } catch (error) {
           console.error(
@@ -273,7 +271,7 @@ export async function initialiseNativePushNotifications({
 
   let permission = await PushNotifications.checkPermissions();
 
-  if (permission.receive === "prompt") {
+  if (["prompt","prompt-with-rationale"].includes(permission.receive)) {
     permission = await PushNotifications.requestPermissions();
   }
 
@@ -289,7 +287,13 @@ export async function initialiseNativePushNotifications({
 
 export async function disableNativeNotificationRegistration(){
   const uid=auth.currentUser?.uid;if(!uid||!Capacitor.isNativePlatform())return;
-  const ref=doc(db,"notificationRegistrations",getOrCreateDeviceId()),snapshot=await getDoc(ref);
-  if(snapshot.exists()&&snapshot.data().firebaseUid===uid)await setDoc(ref,{enabled:false,updatedAt:serverTimestamp()},{merge:true});
+  await deviceRequest({action:'disable',deviceId:getOrCreateDeviceId()});
   await PushNotifications.unregister();
+}
+
+async function deviceRequest(body){
+ const user=auth.currentUser;if(!user?.emailVerified)throw Error('Sign in first.');
+ const response=await fetch(`${getActiveFirebaseFunctionsBaseUrl({allowExplicit:false})}/notificationDevice`,{method:'POST',headers:{'Content-Type':'application/json',Authorization:`Bearer ${await user.getIdToken()}`},body:JSON.stringify(body),signal:AbortSignal.timeout(20000)});
+ const result=await response.json();if(auth.currentUser?.uid!==user.uid)throw Error('Your account changed. Reopen this check.');
+ if(!response.ok||result.error)throw Error(result.error||'Phone registration failed.');return result;
 }

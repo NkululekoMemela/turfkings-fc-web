@@ -1,3 +1,3 @@
 import {activeFirebaseProjectId} from '../firebaseConfig.js';
-// Enable the production rollout explicitly only after its services/rules are promoted.
-export const guestScoutingEnabled=activeFirebaseProjectId==='five-asides-near-me-staging'||import.meta.env.VITE_GUEST_SCOUTING==='1';
+// Scouting is available in the production and DEV applications.
+export const guestScoutingEnabled=['five-asides-near-me','five-asides-near-me-staging'].includes(activeFirebaseProjectId)||import.meta.env.VITE_GUEST_SCOUTING==='1';
