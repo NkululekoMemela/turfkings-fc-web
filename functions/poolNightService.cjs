@@ -58,10 +58,23 @@ async function handle({db,user,body}){
   const ref=db.doc(`poolNights/${code}`),snapshot=await tx.get(ref);if(!snapshot.exists)fail("That night was not found.");
   const current=snapshot.data();if(current.version!==1)fail("This night needs a newer app.");
   const owner=isAdmin(current,user.uid),member=current.members?.[user.uid];
+  const needsHistory=(owner||member?.status==="approved")&&!(action==="load"&&body.revision===current.revision);
+  const history=needsHistory?(await tx.get(db.doc("poolNights/_champions"))).data():null;
+  const {championCounts,championHistory}=await import("./poolChampions.mjs");
+  if(action==="championResult"){
+   if(!owner&&member?.status!=="approved")fail("Join this night before viewing champion history.");
+   const target=String(body.titleCode||"");
+   const entries=Object.values(championHistory(history?.titles,current.pool.players,code,current.createdAt)).flat();
+   if(!/^[A-F0-9]{10}$/.test(target)||!entries.some(entry=>!entry.manual&&entry.code===target))fail("This tournament is not in the champion history.");
+   const past=(await tx.get(db.doc(`poolNights/${target}`))).data();
+   if(!past||(past.lifecycle!=="ended"&&!(past.lifecycle==="deleted"&&past.deleteReason==="retention")))fail("Completed standings are unavailable for this title.");
+   const rows=engine.poolStandings(past.pool.players,past.pool.matches.filter(m=>m.verification==="verified"));
+   return {title:past.title||"Pool night",code:target,rows:rows.map(({name,wins,losses,difference})=>({name,wins,losses,difference}))};
+  }
   const view=night=>{
    if(!owner&&night.members?.[user.uid]?.status!=="approved")return {code,title:night.title,revision:night.revision,membership:night.members?.[user.uid]?.status||"none"};
    if(action==="load"&&body.revision===night.revision)return {code,revision:night.revision,unchanged:true};
-   return {code,...night,membership:"approved",canRecoverAdmin:isPlatformSuperAdmin(user)&&night.members?.[user.uid]?.status==="approved"};
+   return {code,...night,championCounts:championCounts(history?.titles,night.pool.players,code,night.createdAt),championHistory:championHistory(history?.titles,night.pool.players,code,night.createdAt),membership:"approved",canRecoverAdmin:isPlatformSuperAdmin(user)&&night.members?.[user.uid]?.status==="approved"};
   };
   if(action==="load")return view(current);
   if(current.lifecycle==="deleted")fail("This night was deleted. Its creator may restore it during the recovery period.");
@@ -81,11 +94,11 @@ async function handle({db,user,body}){
    const next={...current,createdByUid:creatorUid(current),superAdminUid:user.uid,ownerUid:body.mode==="primary"?user.uid:current.ownerUid,revision:current.revision+1,updatedAt:Date.now(),audit:[...(current.audit||[]),{id:randomUUID(),action:"recoverAdmin",mode:body.mode,byUid:user.uid,previousOwnerUid:current.ownerUid,nextOwnerUid:body.mode==="primary"?user.uid:current.ownerUid,at:Date.now()}]};
    tx.set(ref,next);return view(next);
   }
-  if(current.lifecycle==="ended"&&!["verify","correct","completeScore","transferAdmin"].includes(action))fail("This tournament has ended. Its scores are saved.");
+  if(current.lifecycle==="ended"&&!["verify","correct","deleteMatch","completeScore","transferAdmin"].includes(action))fail("This tournament has ended. Its scores are saved.");
   if(require("./poolBilling.cjs").decisionRequired(current,user.uid)){const error=new Error("Choose a contribution option to continue: pay, ask a teammate, use a token, or pay next time.");error.code="POOL_CONTRIBUTION_REQUIRED";throw error;}
   if(body.revision!==current.revision)fail("The night changed on another phone. Refresh and try again.");
   let next={...current,pool:{...current.pool}};
-  const adminOnly=new Set(["approveMember","rejectMember","settings","presence","cancel","verify","correct","transferAdmin","removePlayer"]);
+  const adminOnly=new Set(["approveMember","rejectMember","settings","presence","cancel","verify","correct","deleteMatch","transferAdmin","removePlayer"]);
   if(adminOnly.has(action)&&!owner)fail("Only the night admin can do that.");
   if(action==="removePlayer"){
    const target=String(body.uid||"");
@@ -130,31 +143,48 @@ async function handle({db,user,body}){
    next.pool.matches=next.pool.matches.map(item=>item.id===game.id?{...item,verification:"needsScore",submittedByUid:user.uid,submittedAt:Date.now()}:item);
   }else if(action==="completeScore"){
    const game=next.pool.matches.find(item=>item.id===body.matchId&&item.verification==="needsScore");if(!game)fail("This game’s scores have already been entered.");
-   if(!["score","black","foul"].includes(body.finish))fail("Choose the finish type.");
-   const result=engine.poolResult(game,body.scoreA,body.scoreB,body.winner,body.finish==="black",body.finish==="foul");
+   if(!["score","black","foul","bothBlackFoul","cleanBreak"].includes(body.finish))fail("Choose the finish type.");
+   const result=engine.poolResult(game,body.scoreA,body.scoreB,body.winner,["black","bothBlackFoul"].includes(body.finish),["foul","bothBlackFoul"].includes(body.finish),body.finish==="cleanBreak");
    next.pool.matches=next.pool.matches.map(item=>item.id===game.id?{...item,...result,verification:"pending",submittedByUid:user.uid,submittedAt:Date.now()}:item);
   }else if(action==="submit"){
    const game=next.pool.active.find(item=>item.id===body.matchId);if(!game)fail("This game has already finished or changed.");
-   if(!["score","black","foul"].includes(body.finish))fail("Choose the finish type.");
-   const result=engine.poolResult(game,body.scoreA,body.scoreB,body.winner,body.finish==="black",body.finish==="foul");
+   if(!["score","black","foul","bothBlackFoul","cleanBreak"].includes(body.finish))fail("Choose the finish type.");
+   const result=engine.poolResult(game,body.scoreA,body.scoreB,body.winner,["black","bothBlackFoul"].includes(body.finish),["foul","bothBlackFoul"].includes(body.finish),body.finish==="cleanBreak");
    next.pool=engine.finishPoolGame(next.pool,game.id,result);
    next.pool.matches=next.pool.matches.map(item=>item.id===game.id?{...item,verification:"pending",submittedByUid:user.uid,submittedAt:Date.now()}:item);
   }else if(action==="cancel"){
    if(!next.pool.active.some(game=>game.id===body.matchId))fail("This game is no longer active.");
    next.pool.active=next.pool.active.filter(game=>game.id!==body.matchId);
+  }else if(action==="deleteMatch"){
+   const index=next.pool.matches.findIndex(item=>item.id===body.matchId);
+   if(index<0)fail("This recorded match no longer exists.");
+   const game=next.pool.matches[index];
+   // Keep coin accounting independent of the corrected results history.
+   next.pool.gamesSpent=next.pool.gamesSpent??next.pool.matches.length;
+   next.pool.coinCheckpoint=next.pool.coinCheckpoint??next.pool.matches.length;
+   next.pool.matches=next.pool.matches.filter((_,position)=>position!==index);
+   next.pool.players=next.pool.players.map(player=>player.joinedAtGame>index
+    ?{...player,joinedAtGame:player.joinedAtGame-1}:player);
+   next.audit=[...(current.audit||[]),{id:randomUUID(),action,matchId:game.id,byUid:user.uid,at:Date.now(),before:game}];
   }else if(action==="verify"||action==="correct"){
    const game=next.pool.matches.find(item=>item.id===body.matchId);if(!game)fail("Choose a recorded game.");
    if(action==="verify"&&game.verification!=="pending")fail("This result is already verified.");
    let result=game;
    if(action==="correct"){
-    if(!["score","black","foul"].includes(body.finish))fail("Choose the finish type.");
-    result=engine.poolResult(game,body.scoreA,body.scoreB,body.winner,body.finish==="black",body.finish==="foul");
+    if(!["score","black","foul","bothBlackFoul","cleanBreak"].includes(body.finish))fail("Choose the finish type.");
+    result=engine.poolResult(game,body.scoreA,body.scoreB,body.winner,["black","bothBlackFoul"].includes(body.finish),["foul","bothBlackFoul"].includes(body.finish),body.finish==="cleanBreak");
    }
    next.pool.matches=next.pool.matches.map(item=>item.id===game.id?{...result,verification:"verified",verifiedByUid:user.uid,verifiedAt:Date.now()}:item);
-   next.audit=[...(current.audit||[]),{id:randomUUID(),action,matchId:game.id,byUid:user.uid,at:Date.now(),before:{scoreA:game.scoreA,scoreB:game.scoreB,winner:game.winner,blackBall:game.blackBall,blackFoul:game.blackFoul}}];
+   next.audit=[...(current.audit||[]),{id:randomUUID(),action,matchId:game.id,byUid:user.uid,at:Date.now(),before:{scoreA:game.scoreA,scoreB:game.scoreB,winner:game.winner,blackBall:game.blackBall,blackFoul:game.blackFoul,cleanBreak:game.cleanBreak===true}}];
   }else fail("Choose a valid pool action.");
-  if(next.lifecycle!=="ended"&&["submit","finishUnscored","completeScore"].includes(action))next.lastActivityAt=Date.now();
-  if(next.lifecycle==="ended"&&["verify","correct"].includes(action)){next.finalStandings=engine.poolStandings(next.pool.players,next.pool.matches.filter(m=>m.verification==="verified"));next.pendingAtEnd=next.pool.matches.filter(m=>m.verification!=="verified").length;}
+  if(["submit","finishUnscored"].includes(action)){
+   next.lastMatchPlayedAt=next.pool.matches.at(-1).finishedAt;
+  }
+  if(next.lifecycle!=="ended"&&["start","cancel","submit","finishUnscored","deleteMatch"].includes(action)){
+   if(action==="deleteMatch")next.lastMatchPlayedAt=require("./poolLifecycle.cjs").lastGameAt(current);
+   next.lastActivityAt=require("./poolLifecycle.cjs").idleSince(next);
+  }
+  if(next.lifecycle==="ended"&&["verify","correct","deleteMatch"].includes(action)){next.finalStandings=engine.poolStandings(next.pool.players,next.pool.matches.filter(m=>m.verification==="verified"));next.pendingAtEnd=next.pool.matches.filter(m=>m.verification!=="verified").length;}
   next={...next,revision:current.revision+1,updatedAt:Date.now()};
   if(Buffer.byteLength(JSON.stringify(next))>800000)fail("This night is full. Start a new night.");
   tx.set(ref,next);
