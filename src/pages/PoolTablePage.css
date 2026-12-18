@@ -76,3 +76,32 @@
 .pool-premium .pool-saved-night.is-active{border-left:4px solid #8bcf9d}
 
 .pool-contribution-backdrop[data-required]{z-index:20000}
+
+.pool-setup-actions{margin-top:16px}
+
+.pool-player-medal{display:block;margin-top:6px}
+
+.pool-title-history{box-sizing:border-box;width:min(540px,calc(100% - 24px));max-height:85dvh;overflow:auto;padding:clamp(14px,5vw,24px);border:1px solid #426653;border-radius:18px;background:#10231c;color:#eff7ee;font:.9rem/1.5 system-ui,sans-serif;box-shadow:0 20px 60px #0009}
+.pool-title-history::backdrop{background:#060e0bc4;backdrop-filter:blur(3px)}
+.pool-title-history h2{margin:0 0 12px;font-size:1.35rem}
+.pool-title-history p{margin:0 0 12px;color:#b9cdc1;overflow-wrap:anywhere}
+.pool-title-history>div{padding:12px;background:#162c23;border:1px solid #344d40;border-radius:12px}
+.pool-title-history button{min-height:40px;padding:7px 12px;border:1px solid #426653;border-radius:9px;background:#192d24;color:#eff7ee;font:inherit;font-weight:650;cursor:pointer}
+.pool-title-history>div>button{background:#b6df8f;color:#15271b}
+.pool-title-history button:focus-visible{outline:2px solid #b6df8f;outline-offset:2px}
+.pool-title-history form{display:flex;justify-content:flex-end;margin-top:12px}
+.pool-title-history table{width:100%;table-layout:fixed;border-collapse:collapse;margin-bottom:12px;font-size:.85rem}
+.pool-title-history :is(th,td){padding:8px 4px;text-align:right;border-bottom:1px solid #344d40}
+.pool-title-history th:first-child{width:55%;text-align:left;overflow-wrap:anywhere}
+.pool-title-history thead{background:#20382c}
+.pool-title-history tbody tr:nth-child(even){background:#162c23}
+.pool-title-history tbody tr:first-child th{color:#d4eca7}
+
+.pool-shared-result > .pool-delete-match{display:block;margin-top:14px}
+.fanm-premium-select__panel[aria-label="Choose how the game ended"]{background:#10231c;border-color:#426653;color:#eff7ee;font: .9rem/1.4 system-ui,sans-serif}
+.fanm-premium-select__panel[aria-label="Choose how the game ended"] .field-staff-picker__options{padding:0;gap:10px;background:transparent;border:0}
+.fanm-premium-select__panel[aria-label="Choose how the game ended"] .field-staff-picker__option{min-height:54px;background:#192f25;border-color:#426653}
+.fanm-premium-select__panel[aria-label="Choose how the game ended"] .field-staff-picker__option[aria-selected="true"]{background:#284332;border-color:#b6df8f}
+@media(min-width:560px){
+ .fanm-premium-select__panel[aria-label="Choose how the game ended"] .field-staff-picker__options{grid-template-columns:repeat(2,minmax(0,1fr))}
+}

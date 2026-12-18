@@ -1,33 +1,57 @@
 export const POOL_STORAGE_KEY = 'fanm-pool-table-v1';
 export const emptyPool = () => ({version:1,players:[],matches:[],challenge:null});
+export function poolStreakLabel(player) {
+  const count=Math.max(player?.streak||0,player?.bestStreak>=5?player.bestStreak:0);
+  return count>=3?streakBadges(count)+' '+count+' wins in a row':'';
+}
 export function streakBadges(streak) {
-  return '🔥'.repeat(Math.max(0,streak-2));
+  if(streak<3)return '';
+  const ogres=Math.min(3,Math.max(0,streak-4));
+  return '👹'.repeat(ogres)+'🔥'.repeat(3-ogres);
 }
 
 export function poolStandings(players,matches) {
-  const rows=new Map(players.map(p=>[p.id,{...p,played:0,wins:0,losses:0,ballsFor:0,ballsAgainst:0,difference:0,streak:0,bestStreak:0,earnedBadges:''}]));
+  const rows=new Map(players.map(p=>[p.id,{...p,played:0,wins:0,losses:0,ballsFor:0,ballsAgainst:0,difference:0,streak:0,bestStreak:0,cleanBreak:false,earnedBadges:''}]));
   for(const m of matches) {
     const a=rows.get(m.a),b=rows.get(m.b);if(!a||!b||![m.a,m.b].includes(m.winner))continue;
     a.played++;b.played++;
     const winner=rows.get(m.winner),loser=m.winner===m.a?b:a;
     winner.wins++;loser.losses++;
+    if(m.cleanBreak===true&&!m.blackBall&&!m.blackFoul&&(m.winner===m.a?m.scoreA===7&&m.scoreB===0:m.scoreB===7&&m.scoreA===0))winner.cleanBreak=true;
     winner.streak++;winner.bestStreak=Math.max(winner.bestStreak,winner.streak);
     loser.earnedBadges+=streakBadges(loser.streak);loser.streak=0;
     a.ballsFor+=m.scoreA;a.ballsAgainst+=m.scoreB;b.ballsFor+=m.scoreB;b.ballsAgainst+=m.scoreA;
     if(!m.blackBall||m.blackFoul){a.difference+=m.scoreA-m.scoreB;b.difference+=m.scoreB-m.scoreA;}
   }
-  return [...rows.values()].map(p=>({...p,badges:streakBadges(p.streak)})).sort((a,b)=>b.wins-a.wins||b.difference-a.difference||a.name.localeCompare(b.name));
+  const groups=new Map(),headToHead=new Map();
+  for(const row of rows.values()){
+    if(!groups.has(row.wins))groups.set(row.wins,[]);
+    groups.get(row.wins).push(row);
+    headToHead.set(row.id,0);
+  }
+  for(const m of matches){
+    if(![m.a,m.b].includes(m.winner))continue;
+    const a=rows.get(m.a),b=rows.get(m.b);
+    if(a&&b&&a.wins===b.wins)headToHead.set(m.winner,headToHead.get(m.winner)+1);
+  }
+  return [...groups.entries()].sort((a,b)=>b[0]-a[0]).flatMap(([,group])=>
+    group.sort((a,b)=>headToHead.get(b.id)-headToHead.get(a.id)||b.difference-a.difference||a.name.localeCompare(b.name))
+      .map(p=>({...p,fireMedal:p.bestStreak>=5,badges:streakBadges(p.streak)})));
 }
-export function poolResult(challenge,scoreA,scoreB,winner,blackBall,blackFoul=false) {
+export function poolResult(challenge,scoreA,scoreB,winner,blackBall,blackFoul=false,cleanBreak=false) {
   if(!challenge || challenge.a===challenge.b)throw Error('Choose two different players.');
-  if((blackFoul||blackBall)&&![challenge.a,challenge.b].includes(winner))throw Error('Choose the winner.');
-  if(blackFoul)return {...challenge,scoreA:winner===challenge.a?7:0,scoreB:winner===challenge.b?7:0,winner,blackBall:false,blackFoul:true};
-  if(blackBall)return {...challenge,scoreA:0,scoreB:0,winner,blackBall:true,blackFoul:false};
+  if((blackFoul||blackBall||cleanBreak)&&![challenge.a,challenge.b].includes(winner))throw Error('Choose the winner.');
+  if(cleanBreak){
+    if(blackBall||blackFoul)throw Error("A clean break cannot include a foul or a both-on-black finish.");
+    return {...challenge,scoreA:winner===challenge.a?7:0,scoreB:winner===challenge.b?7:0,winner,cleanBreak:true,blackBall:false,blackFoul:false};
+  }
+  if(blackBall)return {...challenge,cleanBreak:false,scoreA:0,scoreB:0,winner,blackBall:true,blackFoul:Boolean(blackFoul)};
+  if(blackFoul)return {...challenge,cleanBreak:false,scoreA:winner===challenge.a?7:0,scoreB:winner===challenge.b?7:0,winner,blackBall:false,blackFoul:true};
   const a=Number(scoreA),b=Number(scoreB);
   if(scoreA===''||scoreB===''||![a,b].every(n=>Number.isInteger(n)&&n>=0&&n<=7))throw Error('Enter each player’s coloured balls, from 0 to 7.');
   const automatic=normalPoolWinner(challenge,scoreA,scoreB);
   if(!automatic)throw Error('For a normal finish, one player must have 7 balls and the other 0–6. If both reached black, choose Both players played black.');
-  return {...challenge,scoreA:a,scoreB:b,winner:automatic,blackBall:false,blackFoul:false};
+  return {...challenge,cleanBreak:false,scoreA:a,scoreB:b,winner:automatic,blackBall:false,blackFoul:false};
 }
 
 export function poolMatchBadges(players,matches) {

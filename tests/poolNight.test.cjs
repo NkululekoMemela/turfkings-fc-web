@@ -90,7 +90,7 @@ test('attention inbox is returned to both admins but not other players and clean
 test('deletion requires creator, ended night, exact typed code and fresh revision; restoration preserves results',async()=>{const s=await setup();await s.update(player,'join');await s.update(host,'approveMember',{uid:player.uid});await assert.rejects(s.update(host,'deleteNight',{confirmation:s.night.code}),/End the tournament/);await s.update(host,'transferAdmin',{uid:player.uid});await s.update(host,'endNight');await assert.rejects(s.update(player,'deleteNight',{confirmation:s.night.code}),/Only the tournament creator/);await assert.rejects(s.update(host,'deleteNight',{confirmation:'WRONG'}),/exact night code/);const before=structuredClone(s.night.pool);await s.update(host,'deleteNight',{confirmation:s.night.code});assert.equal(s.night.lifecycle,'deleted');await assert.rejects(s.update(host,'start',{table:1}),/deleted/);await s.update(host,'restoreNight');assert.equal(s.night.lifecycle,'ended');assert.deepEqual(s.night.pool,before);});
 test('automatic cleanup skips active tournaments and archives completed nights only after seven days',async()=>{const s=await setup();const retention=require('../functions/poolRetention.cjs');const ref=s.f.records.get('poolNights/'+s.night.code);ref.createdAt=Date.now()-10*retention.week;assert.equal(retention.expired(ref),false);await s.update(host,'endNight');const ended=s.f.records.get('poolNights/'+s.night.code);assert.equal(retention.expired(ended),false);ended.endedAt=Date.now()-retention.week-1;const result=await retention.archive(s.f.db,s.night.code,{automatic:true});assert.equal(result.lifecycle,'deleted');const listed=await s.call(host,{action:'list'});assert.equal(listed.nights[0].deleted,true);assert.equal(listed.nights[0].canRestore,true);assert.ok(listed.nights[0].createdAt);});
 test('expired recovery refuses restore and never removes payment records',async()=>{const s=await setup();await s.update(host,'endNight');await s.update(host,'deleteNight',{confirmation:s.night.code});const night=s.f.records.get('poolNights/'+s.night.code);night.deletedAt=Date.now()-8*24*3600000;night.contribution={state:'deferred',responsibleUid:host.uid};await assert.rejects(s.update(host,'restoreNight'),/recovery period/);assert.equal(s.f.records.get('poolNights/'+s.night.code).contribution.state,'deferred');});
-test('a night remains active at six hours, can recover an earlier five-hour auto-close, and only expires after seven idle days',async()=>{const s=await setup();const ref=s.f.records.get('poolNights/'+s.night.code),life=require('../functions/poolLifecycle.cjs');ref.createdAt=Date.now()-6*3600000;assert.equal((await life.close(s.f.db,s.night.code,{automatic:true})).lifecycle,'active');ref.lifecycle='ended';ref.endReason='inactive';ref.endedAt=Date.now();ref.unfinishedAtEnd=[];const resumed=await s.call(host,{action:'resumeNight',code:s.night.code,revision:ref.revision});assert.equal(resumed.lifecycle,'active');assert.equal(resumed.code,s.night.code);assert.equal(resumed.pool.matches.length,0);assert.equal(life.idleMs,7*24*3600000);});
+test('a night remains active at six hours, can recover an earlier five-hour auto-close, and uses a 24-hour idle rule',async()=>{const s=await setup();const ref=s.f.records.get('poolNights/'+s.night.code),life=require('../functions/poolLifecycle.cjs');ref.createdAt=Date.now()-6*3600000;assert.equal((await life.close(s.f.db,s.night.code,{automatic:true})).lifecycle,'active');ref.lifecycle='ended';ref.endReason='inactive';ref.endedAt=Date.now();ref.unfinishedAtEnd=[];const resumed=await s.call(host,{action:'resumeNight',code:s.night.code,revision:ref.revision});assert.equal(resumed.lifecycle,'active');assert.equal(resumed.code,s.night.code);assert.equal(resumed.pool.matches.length,0);assert.equal(life.idleMs,24*3600000);});
 test('verified platform super admin can join as second admin, take primary control and retain authority after handover',async()=>{
  const s=await setup(),superUser={uid:'platform',email:'nkululekolerato@gmail.com',email_verified:true,name:'Super admin'};
  await s.update(superUser,'join');await s.update(host,'approveMember',{uid:superUser.uid});
@@ -105,4 +105,101 @@ test('normal members cannot claim platform authority and super admin must partic
  await assert.rejects(s.update(player,'recoverAdmin',{mode:'primary',superAdminUid:player.uid}),/verified platform super admin/);
  await assert.rejects(s.update({...player,email:'nkululekolerato@gmail.com',email_verified:false},'recoverAdmin',{mode:'primary'}),/verified/);
  await assert.rejects(s.call({uid:'absent',email:'nkululekolerato@gmail.com',email_verified:true},{action:'recoverAdmin',code:s.night.code,revision:s.night.revision,mode:'primary'}),/host must approve/);
+});
+
+test('admin deletes a recorded match, preserving coins and other results',async()=>{
+ const s=await setup();
+ await s.update(player,'join');await s.update(host,'approveMember',{uid:player.uid});
+ await s.update(host,'start',{table:1,a:host.uid,b:player.uid});
+ const firstId=s.night.pool.active[0].id;
+ await s.update(player,'submit',{matchId:firstId,finish:'score',scoreA:7,scoreB:3});
+ await s.update(host,'verify',{matchId:firstId});
+ await s.update(other,'join');await s.update(host,'approveMember',{uid:other.uid});
+ await s.update(host,'start',{table:1,a:host.uid,b:other.uid});
+ const secondId=s.night.pool.active[0].id;
+ await assert.rejects(s.update(host,'deleteMatch',{matchId:secondId}),/recorded match/);
+ await assert.rejects(s.update(player,'deleteMatch',{matchId:firstId}),/Only the night admin/);
+ await s.update(host,'submit',{matchId:secondId,finish:'score',scoreA:3,scoreB:7});
+ await s.update(host,'verify',{matchId:secondId});
+ await s.update(host,'endNight');
+ const before=s.night;
+ await assert.rejects(s.update(host,'deleteMatch',{matchId:firstId,revision:before.revision-1}),/changed on another phone/);
+ await s.update(host,'deleteMatch',{matchId:firstId});
+ assert.deepEqual(s.night.pool.matches.map(m=>m.id),[secondId]);
+ for(const key of ['coins','gamesSpent','coinCheckpoint'])assert.equal(s.night.pool[key],before.pool[key]);
+ assert.equal(s.night.pool.players.find(p=>p.id===other.uid).joinedAtGame,0);
+ assert.equal(s.night.finalStandings.find(p=>p.id===host.uid).wins,0);
+ assert.equal(s.night.finalStandings.find(p=>p.id===other.uid).wins,1);
+ assert.equal(s.night.audit.at(-1).before.id,firstId);
+});
+
+test('both on black: a foul counts a win at 0–0 and can correct a prior 7–0',async()=>{
+ const s=await setup();
+ await s.update(player,'join');await s.update(host,'approveMember',{uid:player.uid});
+ await s.update(host,'start',{table:1,a:host.uid,b:player.uid});
+ const matchId=s.night.pool.active[0].id;
+ await s.update(player,'submit',{matchId,finish:'foul',winner:host.uid});
+ assert.deepEqual(s.night.pool.matches.map(m=>[m.scoreA,m.scoreB]),[[7,0]]);
+ await s.update(host,'endNight');
+ await s.update(host,'correct',{matchId,finish:'bothBlackFoul',winner:host.uid});
+ const [m]=s.night.pool.matches;
+ assert.deepEqual([m.scoreA,m.scoreB,m.winner,m.blackBall,m.blackFoul],[0,0,host.uid,true,true]);
+ const row=s.night.finalStandings.find(r=>r.id===host.uid);
+ assert.deepEqual([row.wins,row.difference],[1,0]);
+});
+
+test('a verified clean break and five-win medal survive a later loss',async()=>{
+ const s=await setup();await s.update(player,'join');await s.update(host,'approveMember',{uid:player.uid});
+ for(let i=0;i<6;i++){
+  await s.update(host,'start',{table:1,a:host.uid,b:player.uid});
+  const matchId=s.night.pool.active[0].id;
+  await s.update(host,'submit',i===0?{matchId,finish:'cleanBreak',winner:host.uid}:{matchId,finish:'score',scoreA:i===5?2:7,scoreB:i===5?7:2});
+  await s.update(host,'verify',{matchId});
+ }
+ await s.update(host,'endNight');
+ const row=s.night.finalStandings.find(p=>p.id===host.uid);
+ assert.deepEqual([row.wins,row.streak,row.fireMedal,row.cleanBreak],[5,0,true,true]);
+ const first=s.night.pool.matches[0];
+ assert.deepEqual([first.scoreA,first.scoreB,first.winner],[7,0,host.uid]);
+});
+test('head-to-head breaks ties before ball difference and groups multi-player ties',async()=>{
+ for(const engine of [await import('../functions/poolEngine.mjs'),await import('../src/core/poolTable.mjs')]){
+  const players=['a','b','c','d'].map(id=>({id,name:id}));
+  const match=(a,b,winner,loserPoints)=>({a,b,winner,scoreA:winner===a?7:loserPoints,scoreB:winner===b?7:loserPoints});
+  const games=[match('b','a','b',6),match('a','c','a',0),match('b','d','b',6),match('a','d','a',0)];
+  assert.deepEqual(engine.poolStandings(players,games).slice(0,2).map(r=>r.id),['b','a']);
+  const cycle=[match('a','b','a',4),match('b','c','b',6),match('c','a','c',1)];
+  assert.deepEqual(engine.poolStandings(players,cycle).slice(0,3).map(r=>r.id),['c','b','a']);
+ }
+});
+
+test('auto-closes after 24 hours from actual play, not late scoring, and protects a recently started game',async()=>{
+ const s=await setup(),life=require('../functions/poolLifecycle.cjs');
+ const night=s.f.records.get('poolNights/'+s.night.code),now=Date.now(),played=now-24*3600000-1;
+ night.createdAt=played-1000;
+ night.pool.matches=[{id:'played',a:'host',b:'player',winner:null,verification:'needsScore',finishedAt:played,submittedAt:now-1000}];
+ night.pool.active=[{id:'active',table:1,createdAt:now-60000}];
+ assert.equal((await life.close(s.f.db,s.night.code,{automatic:true,now})).lifecycle,'active');
+ night.pool.active=[];
+ assert.equal((await life.close(s.f.db,s.night.code,{automatic:true,now:played+24*3600000})).lifecycle,'active');
+ const closed=await life.close(s.f.db,s.night.code,{automatic:true,now});
+ assert.equal(closed.lifecycle,'ended');
+ assert.equal(closed.pendingAtEnd,1);
+ assert.equal(closed.pool.matches[0].id,'played');
+});
+
+test('champion history opens eligible completed standings without exposing the night record',async()=>{
+ const s=await setup();await s.update(player,'join');await s.update(host,'approveMember',{uid:player.uid});
+ const titleCode='AAAAAAAAAB',now=s.night.createdAt;
+ const night={lifecycle:'ended',title:'Previous final',pool:{players:[{id:host.uid,name:'Host'},{id:player.uid,name:'Alex'}],matches:[{a:host.uid,b:player.uid,winner:host.uid,scoreA:7,scoreB:2,verification:'verified'}]},members:{privateUid:{name:'Private'}}};
+ s.f.records.set('poolNights/'+titleCode,night);
+ s.f.records.set('poolNights/_champions',{titles:[{code:titleCode,winnerUid:host.uid,last:now-1,games:16}]});
+ await assert.rejects(s.call(other,{action:'championResult',code:s.night.code,titleCode}),/Join this night/);
+ await assert.rejects(s.call(player,{action:'championResult',code:s.night.code,titleCode:'AAAAAAAAAC'}),/not in the champion history/);
+ const result=await s.call(player,{action:'championResult',code:s.night.code,titleCode});
+ assert.deepEqual(Object.keys(result).sort(),['code','rows','title']);
+ assert.equal(result.rows[0].wins,1);
+ assert.equal(result.rows[0].id,undefined);
+ night.lifecycle='active';
+ await assert.rejects(s.call(player,{action:'championResult',code:s.night.code,titleCode}),/unavailable/);
 });
