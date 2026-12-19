@@ -71,10 +71,33 @@ async function handle({db,user,body}){
    const rows=engine.poolStandings(past.pool.players,past.pool.matches.filter(m=>m.verification==="verified"));
    return {title:past.title||"Pool night",code:target,rows:rows.map(({name,wins,losses,difference})=>({name,wins,losses,difference}))};
   }
+  const pastChampionships=[];
+  const candidates=(history?.titles||[])
+   .filter(t=>t.source!=="manual"&&t.code!==code&&/^[A-F0-9]{10}$/.test(t.code)
+    &&t.winnerUid&&Number.isFinite(t.last)&&t.last<current.createdAt)
+   .sort((a,b)=>b.last-a.last||a.code.localeCompare(b.code));
+  const seenChampionships=new Set();
+  for(const title of candidates){
+   if(seenChampionships.has(title.code))continue;
+   seenChampionships.add(title.code);
+   const past=(await tx.get(db.doc(`poolNights/\${title.code}`))).data();
+   if(!past||(past.lifecycle!=="ended"&&!(past.lifecycle==="deleted"&&past.deleteReason==="retention")))continue;
+   const played=new Set((past.pool?.matches||[])
+    .filter(m=>m.verification==="verified"&&m.a!==m.b&&[m.a,m.b].includes(m.winner))
+    .flatMap(m=>[m.a,m.b]));
+   if(played.has(title.winnerUid))pastChampionships.push({title,played});
+  }
   const view=night=>{
    if(!owner&&night.members?.[user.uid]?.status!=="approved")return {code,title:night.title,revision:night.revision,membership:night.members?.[user.uid]?.status||"none"};
    if(action==="load"&&body.revision===night.revision)return {code,revision:night.revision,unchanged:true};
-   return {code,...night,championCounts:championCounts(history?.titles,night.pool.players,code,night.createdAt),championHistory:championHistory(history?.titles,night.pool.players,code,night.createdAt),membership:"approved",canRecoverAdmin:isPlatformSuperAdmin(user)&&night.members?.[user.uid]?.status==="approved"};
+   const roster=new Set(night.pool.players.filter(p=>!p.removed).map(p=>p.id));
+   const reigning=pastChampionships.find(({played})=>{
+    let overlap=0;
+    for(const uid of roster)if(played.has(uid))overlap++;
+    return overlap*2>roster.size;
+   });
+   const reigningChampionUid=roster.has(reigning?.title.winnerUid)?reigning.title.winnerUid:null;
+   return {code,...night,reigningChampionUid,championCounts:championCounts(history?.titles,night.pool.players,code,night.createdAt),championHistory:championHistory(history?.titles,night.pool.players,code,night.createdAt),membership:"approved",canRecoverAdmin:isPlatformSuperAdmin(user)&&night.members?.[user.uid]?.status==="approved"};
   };
   if(action==="load")return view(current);
   if(current.lifecycle==="deleted")fail("This night was deleted. Its creator may restore it during the recovery period.");
